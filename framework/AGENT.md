@@ -143,6 +143,21 @@ no cuenta la iteración.
 Usá lo instalado. No instales nada sin anotarlo en `herramientas.md` y avisar.
 Si una herramienta falla, leé el error; no la reinstales.
 
+## Exploits y búsqueda
+- Para buscar exploits locales: `searchsploit <producto/versión>` o
+  `searchsploit --cve <CVE>`. Para obtener la ruta sin portapapeles:
+  `searchsploit -j <EDB-ID>` (campo `Path`). Para copiarlo a la caja:
+  `exploit-fetch get <EDB-ID>` (recomendado, copia a `notes/exploits/`).
+- `exploit-fetch search <términos>` lista resultados y
+  `exploit-fetch update` ejecuta `searchsploit -u`. Si el ID no está en la base
+  local, `exploit-fetch get` intenta descargarlo de Exploit-DB.
+- Evitá `searchsploit -p` en comandos capturados por el harness: intenta copiar
+  la ruta a xclip y puede quedar colgado. Usá `-j` o `exploit-fetch`.
+- `searchsploit` ya está instalado en el host; no lo reinstales.
+- Prohibido `find /` y `grep -R /`: acotá a `/usr/share/exploitdb`,
+  `~/wordlists` o la carpeta de la caja, y usá `timeout`. El guard de Pi bloquea
+  las búsquedas sobre la raíz y capea cada comando bash.
+
 ## Prohibiciones
 - No escanear fuera del target.
 - No escribir hallazgo sin artefacto.

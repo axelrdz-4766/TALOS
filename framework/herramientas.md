@@ -24,6 +24,15 @@ recolección, `rdp-type`, `probe-egress.ps1`, `binder.py`/`bcli.py`,
 `ssh-retry`). Wordlists: variable `WORDLISTS` (por defecto
 `~/wordlists/seclists`).
 
+## Exploits y búsqueda de PoCs
+- `searchsploit` (Exploit-DB local): `searchsploit <producto>`, `--cve <CVE>`,
+  `-j <ID>` para obtener la ruta exacta en JSON, `-u` para actualizar la base.
+  Evitar `-p` en pipes (lanza xclip y puede colgar); usar `-j`.
+- `tools/exploit-fetch` (alias local `exploit-fetch`): `search`, `get <ID>`
+  (copia a `notes/exploits/` o descarga si no está local) y `update`.
+- No hace falta `find /` para localizar exploits: la base vive en
+  `/usr/share/exploitdb` y `searchsploit -j <ID>` devuelve la ruta exacta.
+
 ## Notas de instalación
 - Python bajo PEP 668: `uv tool install` o `pipx`, nunca `pip` global.
 - `ncat` no acepta `-e` como OpenBSD `nc`; para one-liners usar la variante

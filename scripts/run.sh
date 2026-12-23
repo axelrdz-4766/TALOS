@@ -18,7 +18,7 @@ FRAMEWORK="$REPO_ROOT/framework"
 # shellcheck source=scripts/banner.sh
 . "$REPO_ROOT/scripts/banner.sh"
 # harness.env aporta defaults; las variables ya definidas en el entorno mandan.
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS VENICE_API_KEY PI_TOOL_OUTPUT_CHARS)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS VENICE_API_KEY PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -42,6 +42,10 @@ MAX_ITERS="${MAX_ITERS:-60}"
 ITER_TIMEOUT="${ITER_TIMEOUT:-900}"
 AUTONOMY="${AUTONOMY:-low}"
 WORDLISTS="${WORDLISTS:-$HOME/wordlists/seclists}"
+TALOS_BASH_TIMEOUT="${TALOS_BASH_TIMEOUT:-180}"
+TALOS_TOOL_RESERVE="${TALOS_TOOL_RESERVE:-60}"
+export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE
+export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 
 USE_COLOR=0
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then USE_COLOR=1; fi
@@ -125,6 +129,7 @@ if [ "$TUI_MODE" -eq 1 ]; then
   python3 "$REPO_ROOT/scripts/validate.py" "$campaign" || true
   cd "$campaign" || exit 1
   exec "$PI_BIN" --no-context-files --no-extensions --no-mcp --no-skills \
+    --extension "$FRAMEWORK/extensions/bash-guard.ts" \
     --tools "bash,read,write,edit" \
     --provider "$PI_PROVIDER" --model "$PI_MODEL" --thinking "$PI_THINKING" \
     --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"
@@ -156,6 +161,7 @@ log() {
 PI_ARGS=(
   "$PI_BIN" --mode json --no-session
   --no-context-files --no-extensions --no-mcp --no-skills
+  --extension "$FRAMEWORK/extensions/bash-guard.ts"
   --tools "bash,read,write,edit"
   --provider "$PI_PROVIDER" --model "$PI_MODEL" --thinking "$PI_THINKING"
   --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"

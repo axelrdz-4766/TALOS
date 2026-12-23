@@ -183,6 +183,30 @@ El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej
 entrega la terminal a Pi. `talos --h` / `talos --help` muestran el banner y la
 ayuda completa.
 
+## Guard de timeouts y exploits
+
+`run.sh` carga la extensión `framework/extensions/bash-guard.ts` (hook
+`tool_call` de Pi). El guard:
+
+- pone y recorta el `timeout` de cada comando bash: cap por defecto 180 s
+  (`TALOS_BASH_TIMEOUT`), y nunca más que el tiempo restante de la iteración;
+- reserva los últimos 60 s (`TALOS_TOOL_RESERVE`) para que el agente escriba
+  estado y cierre;
+- bloquea `find /` y `grep -R /` sobre la raíz, que son los comandos que más
+  veces agotan una iteración.
+
+Para buscar y traer exploits de Exploit-DB:
+
+```bash
+exploit-fetch search marimo 0.20.4
+exploit-fetch get 52673          # copia a notes/exploits/ (o descarga si falta)
+exploit-fetch update             # searchsploit -u
+```
+
+`searchsploit` debe estar instalado (Exploit-DB local). `exploit-fetch` es el
+wrapper del repo en `tools/exploit-fetch`. El agente ya recibe estas reglas en
+`AGENT.md` y `herramientas.md`.
+
 ## Ver en vivo lo que hace Pi
 
 El loop corre en tu terminal, en primer plano: Pi se ejecuta como subproceso en
@@ -249,12 +273,12 @@ disciplina del operador.
 ## Estructura
 
 ```
-framework/     AGENT.md, metodologia.md, herramientas.md, templates/, playbooks/
+framework/     AGENT.md, metodologia.md, herramientas.md, templates/, playbooks/, extensions/
 scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py,
                analyze.py, review.sh, migrate_campaign.py, record_iteration.py,
                report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
-               binder.py, bcli.py, ssh-retry
+               binder.py, bcli.py, ssh-retry, exploit-fetch
 tests/         pruebas stdlib del validador
 docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva
 evidence/      exports sanitizados verificables

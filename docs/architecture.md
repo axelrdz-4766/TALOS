@@ -17,6 +17,8 @@
 | `scripts/analyze.py` | genera `ANALYSIS.md` y el esqueleto de `POSTMORTEM.md` |
 | `scripts/review.sh` | arma `logs/review-context-*.md` para revisar una campaña |
 | `scripts/talos` | CLI corta (`talos --ip ... --name ... [--YOLO]`) |
+| `framework/extensions/bash-guard.ts` | guard de Pi: cap de timeout, deadline de iteración y bloqueo de `find /` |
+| `tools/exploit-fetch` | search/copy/download de Exploit-DB al directorio de la caja |
 | `scripts/migrate_campaign.py` | convierte cajas legacy (bullets, tablas viejas) a SCHEMA 2 |
 | `scripts/report.py` | tabla agregada de campañas |
 | `scripts/export_evidence.py` | export sanitizado + grafo + manifiesto |
