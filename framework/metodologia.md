@@ -196,6 +196,17 @@ Orden por coste/rollback: 1) WinRM; 2) SMB/WMI si el puerto existe; 3) RDP con
 archivo (`Ctrl+O` → `cmd.exe`). Se anota el peldaño usado; no se repite uno
 fallido sin cambiar de parámetro.
 
+### P18. Escalera de barrido de puertos
+No se lanza el full 1-65535 de entrada. En el target externo: primero top-1000
+(`--top-ports 1000`) o top-100 (`-F`); el `-p-` va en background si hace falta.
+En SSRF/loopback o servicios lentos (cada request cuesta un fetch): top-100 /
+top-1000 comunes -> lista curada de puertos internos -> full por lotes solo si
+hay hipótesis fuerte, midiendo la tasa con una muestra y con checkpoint. Un
+barrido que no cabe en el presupuesto de iteración (default 900 s) se parte o
+se descarta; nunca se deja un comando bloqueante de cientos de segundos sin
+progreso visible. Arrancando por la lista corta se evita el error de lanzar 65k
+puertos contra un backend de ~7 req/s.
+
 ## Validación de precondiciones (la hace el harness)
 `scripts/validate.py` rechaza la ejecución cuando:
 - una intención OPEN no cita hechos, o cita IDs inexistentes
@@ -247,7 +258,7 @@ motivo `TIMEOUT` o se continúa según movimiento. Los hechos parciales quedan.
 | Fase | Entra con | Sale con |
 | --- | --- | --- |
 | F0 INTAKE | — | objetivo escrito, alcance, AUTONOMY |
-| F1 RECON | F0 | barrido completo, puertos como VERIFIED |
+| F1 RECON | F0 | barrido completo, puertos como VERIFIED (escalera P18: top primero) |
 | F2 ENUM | puertos VERIFIED | fingerprint `VER:` con versión + mapeo CVE por servicio |
 | F3 HIPÓTESIS | fingerprint de un servicio | intención con comando, predicado y predicción |
 | F3.5 ESCRITORIO | fingerprint de app de escritorio/quiosco | shell o app autostart enumerada, punto de cesión a otro proceso identificado |

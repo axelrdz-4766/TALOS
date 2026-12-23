@@ -98,6 +98,11 @@ como `GATE_APROBADO` automático.
   si no cabe, usá lista acotada (top-ports/curadas) o partí en lotes con
   checkpoint. Si un barrido falla por timeout, registralo FAILED y no repitas el
   mismo barrido sin cambiar primitiva/params (DEADENDS).
+- Escalera de puertos: primero top-1000 (`--top-ports 1000`) o top-100 (`-F`)
+  y, si corresponde, `-p-` en background. En SSRF/loopback o servicios lentos:
+  top-100/top-1000 comunes -> lista curada de puertos internos -> full por
+  lotes solo si hay hipótesis fuerte y el presupuesto alcanza. Nunca saltar al
+  full 1-65535 sin medir la tasa primero.
 - Scripts de escaneo: liberar stdout desde el inicio (`python3 -u` o
   `print(..., flush=True)`), progreso cada N y artefacto con encabezado antes de
   arrancar; si el harness corta, el archivo no puede quedar vacío.
