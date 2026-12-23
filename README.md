@@ -128,6 +128,10 @@ sanitizada. En el entorno privado las campañas viven fuera del repo
   van a `<repo>/campaigns/`.
 - Para usar otra carpeta de campañas: `CAMPAIGNS_DIR=/ruta/campanas talos ...`
   (o definirla en `harness.env`).
+- Si `CAMPAIGNS_DIR` tiene un `herramientas.md` propio y/o una carpeta
+  `_playbooks/` (inventario y knowledge privados), las cajas nuevas enlazan esas
+  versiones en vez de las genéricas del repo. Así el repo comparte protocolo,
+  scripts y plantillas, y el privado conserva su inventario local.
 
 ## Cómo funciona
 

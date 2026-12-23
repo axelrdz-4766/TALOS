@@ -7,6 +7,7 @@ set -uo pipefail
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 FRAMEWORK="$REPO_ROOT/framework"
 CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
+CAMPAIGNS_DIR=$(realpath -m "$CAMPAIGNS_DIR")
 AUTONOMY="${AUTONOMY:-low}"
 
 IP="${1:-}"
@@ -31,10 +32,18 @@ link_rel() {
   rel=$(realpath --relative-to="$dir" "$src")
   ln -sfn "$rel" "$dir/$name"
 }
+# En un entorno privado, CAMPAIGNS_DIR puede tener su propio inventario de
+# herramientas y playbooks (p. ej. ~/HTB/herramientas.md y ~/HTB/_playbooks).
+# Si existen, las cajas nuevas enlazan esos; si no, los genéricos del repo.
+HERRAMIENTAS_SRC="$FRAMEWORK/herramientas.md"
+[ -e "$CAMPAIGNS_DIR/herramientas.md" ] && HERRAMIENTAS_SRC="$CAMPAIGNS_DIR/herramientas.md"
+PLAYBOOKS_SRC="$FRAMEWORK/playbooks"
+[ -d "$CAMPAIGNS_DIR/_playbooks" ] && PLAYBOOKS_SRC="$CAMPAIGNS_DIR/_playbooks"
+
 link_rel "$FRAMEWORK/AGENT.md" "AGENT.md"
 link_rel "$FRAMEWORK/metodologia.md" "metodologia.md"
-link_rel "$FRAMEWORK/herramientas.md" "herramientas.md"
-link_rel "$FRAMEWORK/playbooks" "_playbooks"
+link_rel "$HERRAMIENTAS_SRC" "herramientas.md"
+link_rel "$PLAYBOOKS_SRC" "_playbooks"
 
 FECHA=$(date -Is)
 sed -i "s|{{IP}}|$IP|g; s|{{SLUG}}|$slug|g; s|{{FECHA}}|$FECHA|g; s|{{AUTONOMY}}|$AUTONOMY|g" \
