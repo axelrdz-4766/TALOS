@@ -1,0 +1,277 @@
+# TALOS
+
+Bucle de pentesting autónomo sobre **Pi (pi-coding-agent)** para laboratorios
+autorizados (Hack The Box y similares). No es un "prompt que hackea": es un
+protocolo de control con grafo de hechos, evidencia por artefacto, validación
+antes de ejecutar y gates humanos para acciones destructivas.
+
+**Resultado en 7 campañas reales: 6/7 máquinas resueltas (12 flags), 83 hechos
+`VERIFIED`, 4 resueltas en menos de 30 minutos.** La séptima llegó a foothold y se
+cerró en `BLOCKED` al agotarse el presupuesto de la API (lección incorporada al
+runner). Evidencia sanitizada en [`evidence/`](evidence/README.md).
+
+## Por qué existe
+
+Un agente autónomo de pentest falla de dos formas: alucina éxito que no ocurrió y
+se va de gira fuera del alcance. Este harness ataca ambas:
+
+- **Hecho vs. intención:** toda acción cuelga de hechos verificados con artefacto.
+  Si no está en disco, no existe.
+- **Evidencia por efecto:** el éxito es un predicado en el target, no un exit code
+  (un 500 con el archivo copiado es éxito; un 200 sin efecto es fracaso).
+- **Validación previa:** una intención sin fuentes, sin comando, sin predicado de
+  efecto, con más de una OPEN o con una IP fuera de `TARGET.md` se rechaza antes
+  de ejecutarse.
+- **Gates:** lo destructivo (kernel exploit, subir binario, webshell, escritura en
+  el target) se marca `PENDIENTE` y el loop se detiene hasta aprobación humana.
+- **Contexto fresco:** una sesión nueva de Pi por iteración; la memoria es el grafo
+  de archivos, no la ventana de contexto.
+
+## Requisitos (importante: necesita Pi)
+
+El harness **no** trae el agente LLM: está construido sobre **Pi
+(pi-coding-agent)** y lo invoca en modo JSON. Para usarlo necesitas:
+
+1. **Pi** instalado y funcionando:
+   ```bash
+   npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+   # alternativa: instalador oficial de Pi (ver documentación de Pi)
+   pi --version
+   ```
+2. Un proveedor de modelos configurado (`pi /login` o variables de API key).
+3. `python3`, `bash` y el stack ofensivo que uses (`nmap`, `ffuf`, `curl`, ...).
+   Ver [`framework/herramientas.md`](framework/herramientas.md).
+
+## Quickstart
+
+```bash
+# 1) Pi y credenciales (una vez)
+pi --version
+#   export VENICE_API_KEY=...  o  pi /login / pi auth login <provider> --api-key
+
+# 2) Configurar Pi con el modelo por defecto del harness
+#    Si ya tienes ~/.pi/agent/models.json, FUSIONA la entrada; no lo sobrescribas.
+mkdir -p ~/.pi/agent
+cp config/pi-models.example.json ~/.pi/agent/models.json
+cp config/pi-settings.example.json ~/.pi/agent/settings.json
+
+# 3) Configuración del harness
+cp config/harness.env.example harness.env
+$EDITOR harness.env        # PI_MODEL, WORDLISTS, CAMPAIGNS_DIR, ...
+
+# 4) Primera campaña (crea la carpeta desde plantilla y arranca el loop)
+./scripts/run.sh <TARGET_IP> soccer
+
+# probar sin ejecutar Pi:
+./scripts/run.sh --dry-run <TARGET_IP> soccer
+
+# 5) Aprobar un gate cuando el loop se detenga con exit 2
+python3 scripts/approve_gate.py campaigns/soccer I-003 "RCE + webshell en laboratorio" "borrar webshell y restaurar config"
+./scripts/run.sh campaigns/soccer
+
+# 6) Ver el análisis y armar el contexto de revisión al terminar
+python3 scripts/analyze.py campaigns/soccer   # escribe ANALYSIS.md + POSTMORTEM.md (esqueleto)
+./scripts/review.sh campaigns/soccer          # escribe logs/review-context-*.md
+
+# 7) Opcional: abrir Pi en modo interactivo (TUI) con el mismo system prompt.
+#    Es manual: no pasa por validador/gates automáticos.
+./scripts/run.sh --tui campaigns/soccer
+
+# 8) Alias corto (talos) y modo autónomo
+#    En este repo: ./scripts/talos ... ; para usarlo desde cualquier lado:
+#    ln -s "$PWD/scripts/talos" ~/.local/bin/talos
+talos --ip <TARGET_IP> --name soccer
+talos --name soccer --YOLO        # auto-aprueba gates (los registra)
+```
+
+Modelo por defecto en `config/harness.env.example`:
+`venice/deepseek-v4-1-flash-1214-unrestricted`, pensamiento `medium`. Cambia
+`PI_PROVIDER`/`PI_MODEL` o pásalos por entorno; el modelo es una entrada de
+`~/.pi/agent/models.json` y requiere credencial del proveedor.
+
+## Modelo, proveedor y credenciales
+
+El harness no hardcodea modelo ni API key. La configuración vive en
+`harness.env` (local, gitignored), que se inicializa desde
+`config/harness.env.example`:
+
+- `PI_PROVIDER=venice`
+- `PI_MODEL=deepseek-v4-1-flash-1214-unrestricted`
+- `PI_THINKING=medium`
+- `VENICE_API_KEY=...` (o `pi /login` / `pi auth login <provider> --api-key`)
+
+El modelo debe existir en `~/.pi/agent/models.json` (ejemplo en
+`config/pi-models.example.json`); `~/.pi/agent/settings.json` lo fija como
+default (ejemplo en `config/pi-settings.example.json`). El modelo configurado se
+usa en **todas** las iteraciones de una campaña. Cada arranque queda registrado
+en `RUNMETA.md` con proveedor, modelo, thinking, versión de Pi y si fue YOLO.
+Para cambiarlo se edita `harness.env`, se pasa por entorno o se usa
+`talos --model/--provider`; el cambio aplica a toda la corrida. No hay fallback
+automático: si el proveedor falla o se queda sin créditos, el loop termina
+`BLOCKED` con el motivo y el estado queda guardado.
+
+En el repo público **no** se incluye `harness.env` ni la API key: cada usuario
+copia los ejemplos y pone su propia credencial. `harness.env`, `campaigns/`,
+`loot/`, `logs/` y las claves están en `.gitignore`; la evidencia se publica
+sanitizada. En el entorno privado las campañas viven fuera del repo
+(`CAMPAIGNS_DIR`) y la key solo está en el `harness.env` local.
+
+## Dónde viven el código y las campañas
+
+- **Código:** una sola copia, en el repo `TALOS` (`framework/`, `scripts/`, `tools/`, `evidence/`).
+- **Campañas:** en `CAMPAIGNS_DIR`. Por defecto, `<repo>/campaigns/` (gitignored). En el
+  entorno privado, `harness.env` lo apunta a la carpeta privada de campañas.
+- Cada caja nueva copia las plantillas y **enlaza** `AGENT.md`, `metodologia.md`,
+  `herramientas.md` y `_playbooks` al framework del repo; no duplica el código.
+- Un usuario que clona el repo no hereda campañas, `harness.env`, loot, logs ni la
+  API key. Si usa `./scripts/run.sh` sin configurar `CAMPAIGNS_DIR`, las campañas
+  van a `<repo>/campaigns/`.
+- Para usar otra carpeta de campañas: `CAMPAIGNS_DIR=/ruta/campanas talos ...`
+  (o definirla en `harness.env`).
+
+## Cómo funciona
+
+```
+run.sh
+  ├─ valida TARGET/STATE/FACTS/INTENTS (validate.py) ── fallo ─▶ pide corregir (3 strikes)
+  ├─ gate PENDIENTE ─▶ exit 2, espera aprobación humana
+  └─ Pi en modo JSON, sesión nueva, system prompt = framework/AGENT.md
+        └─ el agente lee metodologia.md/STATE/FACTS/INTENTS y ejecuta UNA intención OPEN
+              └─ escribe FACTS/INTENTS/STATE/FINDINGS + bloque de salida
+  ├─ pi_runner.py transmite en vivo lo que Pi piensa/ejecuta, guarda el JSONL crudo
+  │                 en logs/pi-*.jsonl, cuenta tool calls/duración/tokens/errores
+  ├─ record_iteration.py actualiza metrics.md
+  ├─ analyze.py genera ANALYSIS.md (y esqueleto de POSTMORTEM.md si falta)
+  └─ si API sin créditos/401/402/429/timeout ─▶ STATUS: BLOCKED, estado guardado
+```
+
+- `framework/AGENT.md` es el system prompt (reemplaza el prompt de coding de Pi).
+- `framework/metodologia.md` es el protocolo (fases, invariantes, P1–P17).
+- `framework/templates/` es el estado inicial de una caja (incluye `POSTMORTEM.md`).
+- `framework/playbooks/` es conocimiento validado por producto.
+- `scripts/` implementa validación, loop, métricas, migración, gates, exportación.
+- `tools/` son utilidades del operador (recon rápido, recolección, RDP, binder, etc.).
+
+La regla es **una intención OPEN por iteración**. Cada intención cita hechos,
+declara comando, predicado de efecto y gate; el validador exige que la fuente
+exista, no sea `PROVISIONAL`, no viole la aciclicidad y no salga de `TARGET.md`.
+
+## Talos y modo autónomo (--YOLO)
+
+El CLI corto es `talos`. Acepta `--ip`, `--name`, `--dry-run`, `--tui`,
+`--model`, `--provider`, `--thinking`, `--max-iters`, `--timeout` y `--YOLO`.
+El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej. `CAMPAIGNS_DIR=~/HTB`).
+
+`--YOLO` es el modo autónomo para experimentar con la cadena:
+
+- cuando el validador detecta un gate `PENDIENTE`, el loop lo aprueba solo,
+  escribe un hecho `F-GATE_###` con tag `GATE_APROBADO` (marcado como aprobación
+  automática YOLO) y sigue; el gate queda auditado, no se elimina;
+- pone `AUTONOMY: high` en `STATE.md` si no lo estaba;
+- no desactiva el validador ni la evidencia: sigue exigiendo fuentes, efecto y
+  scope; si el agente deja `BLOCKED` (pregunta, API caída, presupuesto) el loop
+  para igual. YOLO aprueba gates, no inventa información;
+- para laboratorio autorizado. El modo normal (sin `--YOLO`) sigue frenando en
+  cada gate para revisión humana.
+
+`talos` muestra un banner ASCII y colores en terminal (se apagan con
+`NO_COLOR=1` o al redirigir la salida). `--tui` no imprime el banner porque
+entrega la terminal a Pi. `talos --h` / `talos --help` muestran el banner y la
+ayuda completa.
+
+## Ver en vivo lo que hace Pi
+
+El loop corre en tu terminal, en primer plano: Pi se ejecuta como subproceso en
+modo JSON y `pi_runner.py` traduce el stream a texto legible en tiempo real
+(`[thinking]`, texto del asistente, `[tool] ...`, resultados truncados). No es
+la TUI de Pi, pero ves lo que decide y ejecuta mientras pasa. El JSONL completo
+queda en `logs/pi-*.jsonl` (privado) para análisis posterior. `PI_TOOL_OUTPUT_CHARS`
+controla cuánto se muestra de cada resultado (default 400; 0 lo oculta).
+
+Si prefieres pilotar a mano con la terminal de Pi, `--tui` abre la interfaz
+interactiva con el mismo system prompt y en la carpeta de la caja. Ojo: en ese
+modo no hay validación ni gates automáticos; es para observar/steer, no para la
+campaña desatendida.
+
+## Aprender de cada caja
+
+Cada campaña deja evidencia para mejorar el protocolo, no solo para el
+portafolio:
+
+- `ANALYSIS.md` (auto): tiempo por fase, tools más costosas, iteraciones sin
+  hechos nuevos, DEADENDS, rechazos, gates, tokens/coste.
+- `POSTMORTEM.md`: lo completa el agente al cerrar (DONE/BLOCKED) y lo revisa un
+  humano; el runner crea un esqueleto con lo que se puede medir.
+- `logs/pi-*.jsonl`: stream crudo de Pi (eventos, uso, duraciones) para el
+  análisis; no sale del repo privado.
+- `./scripts/review.sh <caja>` arma `logs/review-context-*.md` con el estado, el
+  análisis, hechos, intenciones, deadends, métricas, postmortem y el último log,
+  listo para que lo revise otro agente o una persona.
+
+El ciclo de mejora es: correr caja → `analyze.py` → leer `ANALYSIS.md` y
+`POSTMORTEM.md` → cambiar una cosa (prompt, playbook, herramienta, métrica) →
+medir la siguiente caja contra la anterior.
+
+## Qué se aplica y qué queda a criterio humano
+
+`scripts/validate.py` comprueba de forma mecánica:
+
+- esquema de tablas, IDs, tags, columnas y escape de `|`;
+- fuentes inexistentes, `PROVISIONAL` como precondición, aciclicidad;
+- una sola intención `OPEN`;
+- `cmd` y `effect` presentes en la OPEN;
+- `gate` válido (`no` / `PENDIENTE:<clase>` / `APROBADO:F-GATE-###` con hecho real);
+- IP/host fuera de `TARGET.md` en la OPEN;
+- `metrics.md`/`DEADENDS.md` con encabezado canónico.
+
+El validador **no** puede probar que el efecto ocurrió ni que el fingerprint
+tiene CVE: eso lo sostienen los artefactos y la revisión humana. El documento de
+metodología separa explícitamente lo que el script garantiza de lo que es
+disciplina del operador.
+
+## Evidencia y resultados
+
+- [`evidence/`](evidence/README.md): 7 casos sanitizados (hechos, intenciones,
+  grafo Mermaid, métricas, `MANIFEST.sha256` y verificación con
+  `scripts/verify-evidence.sh`). Nombres de máquina/IPs/flags/credenciales se
+  redactan mientras las máquinas estén activas; el mapeo queda privado.
+- [`docs/results.md`](docs/results.md): resumen medido de las campañas.
+- [`docs/architecture.md`](docs/architecture.md): detalle de componentes y flujo.
+- [`docs/schema.md`](docs/schema.md): formato exacto de cada archivo.
+- [`docs/lessons-learned.md`](docs/lessons-learned.md): defectos encontrados y
+  correcciones (incluye lo que rompía la reproducibilidad).
+- [`docs/defensive-mapping.md`](docs/defensive-mapping.md): lectura defensiva.
+
+## Estructura
+
+```
+framework/     AGENT.md, metodologia.md, herramientas.md, templates/, playbooks/
+scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py,
+               analyze.py, review.sh, migrate_campaign.py, record_iteration.py,
+               report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh
+tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
+               binder.py, bcli.py, ssh-retry
+tests/         pruebas stdlib del validador
+docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva
+evidence/      exports sanitizados verificables
+config/        ejemplos de models.json/settings.json de Pi y harness.env
+```
+
+## Seguridad y alcance
+
+- Solo laboratorios autorizados. El operador es responsable del alcance.
+- Corre el harness en una VM/red aislada: la herramienta bash de Pi ejecuta con
+  tus privilegios y no es una sandbox.
+- Nunca subas `campaigns/`, `loot/`, `logs/`, `harness.env` ni claves.
+- No se publican flags ni soluciones paso a paso de máquinas activas; la
+  evidencia se anonimiza hasta su retiro.
+
+## Licencia
+
+**PolyForm Noncommercial License 1.0.0** (`PolyForm-Noncommercial-1.0.0`). Ver
+[LICENSE](LICENSE). Se permite usar, modificar y distribuir el software para
+fines no comerciales; cualquier uso comercial (empresas, servicios pagados,
+productos comerciales, consultoría) requiere una licencia separada acordada con
+el autor. Las marcas y contenido de terceros (Hack The Box, Pi, herramientas)
+pertenecen a sus dueños; este repo no redistribuye binarios ni código de las
+máquinas.

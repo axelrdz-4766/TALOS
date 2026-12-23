@@ -1,0 +1,125 @@
+# Arquitectura
+
+## Componentes
+
+| Pieza | Rol |
+| --- | --- |
+| `framework/AGENT.md` | system prompt que reemplaza el de Pi en cada iteración |
+| `framework/metodologia.md` | protocolo (fases, invariantes, patrones P1–P17) |
+| `framework/templates/` | estado inicial de una caja (FACTS, INTENTS, STATE, ...) |
+| `framework/playbooks/` | recetas validadas por producto |
+| `scripts/run.sh` | orquestador: valida, lanza Pi, mide, para en gate/error |
+| `scripts/validate.py` | única implementación de las reglas estructurales |
+| `scripts/new-target.sh` | crea carpeta, enlaza framework y rellena TARGET/STATE |
+| `scripts/pi_runner.py` | ejecuta Pi en `--mode json`, streamea eventos a la terminal, guarda JSONL crudo y métricas |
+| `scripts/approve_gate.py` | materializa GATE_APROBADO y desbloquea la intención |
+| `scripts/record_iteration.py` | escribe la fila de métricas de la iteración |
+| `scripts/analyze.py` | genera `ANALYSIS.md` y el esqueleto de `POSTMORTEM.md` |
+| `scripts/review.sh` | arma `logs/review-context-*.md` para revisar una campaña |
+| `scripts/talos` | CLI corta (`talos --ip ... --name ... [--YOLO]`) |
+| `scripts/migrate_campaign.py` | convierte cajas legacy (bullets, tablas viejas) a SCHEMA 2 |
+| `scripts/report.py` | tabla agregada de campañas |
+| `scripts/export_evidence.py` | export sanitizado + grafo + manifiesto |
+| `scripts/check-sanitized.sh` | escaneo de secretos antes de publicar |
+| `scripts/verify-evidence.sh` | verifica los `MANIFEST.sha256` |
+
+## Flujo de una iteración
+
+1. `run.sh` comprueba Pi, el proveedor y herramientas básicas; crea la caja si no
+   existe (`new-target.sh`) y abre un log en `logs/loop-<fecha>.log`.
+2. Ejecuta `validate.py --json`:
+   - exit 0 → lee `PROMPT.md` y llama a Pi.
+   - exit 1 → escribe el motivo en el prompt de corrección; tres fallos seguidos
+     marcan `STATUS: BLOCKED`.
+   - exit 2 → imprime la intención pendiente y termina sin llamar a Pi.
+3. `pi_runner.py` lanza:
+   ```
+   pi --mode json --no-session --no-context-files --no-extensions --no-mcp \
+      --no-skills --tools bash,read,write,edit \
+      --provider <provider> --model <model> --thinking <nivel> \
+      --system-prompt "$(cat framework/AGENT.md)" "<PROMPT.md>"
+   ```
+   Traduce el stream en vivo a la terminal (`[thinking]`, texto, `[tool]`,
+   resultados truncados a `PI_TOOL_OUTPUT_CHARS`), guarda el JSONL completo en
+   `logs/pi-*.jsonl`, cuenta tool calls/duración/errores y suma tokens/coste de
+   `message_end`. Cada iteración deja además `logs/iter-*.log`.
+4. El agente lee `metodologia.md`, `STATE.md`, `FACTS.md`, `INTENTS.md`, ejecuta
+   **una** intención OPEN y actualiza los archivos.
+5. `record_iteration.py` calcula deltas (hechos VERIFIED, DROPPED) y añade la
+   fila a `metrics.md`.
+6. Si Pi devuelve rc != 0 o el stream crudo indica falta de modelos/credenciales/
+   crédito/429/timeout, `run.sh` marca `STATUS: BLOCKED` con el motivo y para.
+7. Al salir del loop, `analyze.py` actualiza `ANALYSIS.md` y crea el esqueleto de
+   `POSTMORTEM.md` si aún no existe; el agente lo completa al cerrar la caja.
+8. `run.sh --tui <caja>` abre Pi en modo interactivo con el mismo system prompt
+   (sin validador ni gates automáticos) para observar o pilotar a mano.
+
+## Modo YOLO
+
+`run.sh --yolo` (expuesto por `scripts/talos --YOLO`) auto-aprueba gates: cuando
+`validate.py` devuelve exit 2, el loop llama a `approve_gate.py ... --auto`,
+registra `F-GATE-###` con `GATE_APROBADO` y marca el hecho como aprobación
+automática; luego revalida y sigue. También fija `AUTONOMY: high`. No desactiva
+la validación, la evidencia, ni la parada por `BLOCKED`/error de API. El modo
+normal (sin `--yolo`) sigue esperando aprobación humana.
+
+## Gate (aprobación humana)
+
+El agente no ejecuta una intención con `gate: PENDIENTE:<clase>`: el validador
+devuelve exit 2. El humano revisa alcance y rollback y ejecuta:
+
+```bash
+python3 scripts/approve_gate.py <campaña> <I-###> "<alcance>" "<rollback>"
+```
+
+Eso añade `F-GATE-###` con tag `GATE_APROBADO` y cambia la celda de la intención a
+`APROBADO:F-GATE-###`. La siguiente validación deja pasar la intención. El
+aprobado es por clase, no por operación suelta.
+
+## Modelo proveedor-agnóstico
+
+El harness no hardcodea el LLM: `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING` vienen de
+`harness.env` (o del entorno). El ejemplo incluido configura el proveedor Venice
+con el modelo `deepseek-v4-1-flash-1214-unrestricted` en
+`~/.pi/agent/models.json` y lo deja como default en `settings.json`. Con Pi
+instalado, cambiar de modelo es cambiar esas variables y añadir la entrada
+correspondiente en `models.json`.
+
+## Presupuesto y reanudación
+
+`MAX_ITERS`, `ITER_TIMEOUT` y el chequeo de errores del proveedor evitan que una
+campaña quede colgada. Cuando la API se queda sin créditos, `STATE.md` queda con
+`STATUS: BLOCKED` y `BLOCKERS: BUDGET: API_CREDITS`; los hechos e intenciones ya
+escritos se conservan. Al reanudar con crédito, el loop retoma desde la única
+intención OPEN o crea una nueva si no hay.
+
+## Observabilidad y aprendizaje
+
+- **Streaming:** el loop escribe en la terminal lo que Pi piensa y ejecuta mientras
+  corre; no hay que esperar al resumen final ni mirar solo el export.
+- **JSONL crudo:** `logs/pi-*.jsonl` conserva eventos, resultados de tools,
+  duraciones (`durationMs`), errores y uso de tokens; es la fuente de `ANALYSIS.md`.
+- **Análisis:** `analyze.py` agrega por fase (iteraciones, segundos, hechos,
+  llamadas, rechazos), por tool (llamadas, segundos, errores, máxima), detecta
+  iteraciones sin hechos nuevos, DEADENDS y gates/rechazos en logs.
+- **Postmortem:** `POSTMORTEM.md` recoge lo que las métricas no saben (decisiones,
+  hipótesis, qué faltó) y propone cambios concretos; el agente lo completa y un
+  humano lo revisa.
+- **Handoff:** `review.sh <caja>` arma un único `review-context-*.md` con todo lo
+  anterior para revisión humana o de otro agente.
+
+## Evidencia
+
+`export_evidence.py` toma las campañas privadas, redacta (flags/hashes, bcrypt,
+JWT/API keys, claves privadas, passwords, IPs, hosts `.htb`, e-mails, nombres de
+máquina vía mapeo) y escribe un directorio por caso con grafo Mermaid, tablas
+sanitizadas y `MANIFEST.sha256`. El mapeo caso→máquina nunca se commitea; los
+artefactos crudos (loot/logs) permanecen privados.
+
+## Pruebas y CI
+
+- `tests/test_validate.py` cubre esquema, fuentes, PROVISIONAL, ciclos, doble
+  OPEN, gates, scope, etc.
+- `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
+  `check-sanitized.sh`, `verify-evidence.sh`.
+- CI ejecuta lo mismo en cada push/PR.

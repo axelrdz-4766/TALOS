@@ -1,0 +1,6 @@
+{
+  "lastChangelogVersion": "1.10.0",
+  "defaultProvider": "venice",
+  "defaultModel": "venice/deepseek-v4-1-flash-1214-unrestricted",
+  "defaultThinkingLevel": "medium"
+}

@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# run.sh — bucle de pentest autónomo sobre un target de laboratorio autorizado.
+#
+# uso:
+#   ./scripts/run.sh <IP> [nombre]      crea (o reanuda) la caja y ejecuta el loop
+#   ./scripts/run.sh <slug-o-carpeta>   reanuda una campaña existente
+#   ./scripts/run.sh --dry-run <IP>     valida y muestra el comando sin llamar a Pi
+#   ./scripts/run.sh --tui <IP|slug>    abre Pi interactivo (TUI) con el system prompt
+#
+# Requiere Pi (pi-coding-agent) instalado y con un proveedor configurado.
+# Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS,
+#            ITER_TIMEOUT, CAMPAIGNS_DIR, AUTONOMY, WORDLISTS,
+#            PI_TOOL_OUTPUT_CHARS.
+set -uo pipefail
+
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+FRAMEWORK="$REPO_ROOT/framework"
+# shellcheck source=scripts/banner.sh
+. "$REPO_ROOT/scripts/banner.sh"
+# harness.env aporta defaults; las variables ya definidas en el entorno mandan.
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS VENICE_API_KEY PI_TOOL_OUTPUT_CHARS)
+declare -A _env_was_set=() _env_old=()
+for v in "${CONFIG_VARS[@]}"; do
+  if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
+done
+if [ -f "$REPO_ROOT/harness.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "$REPO_ROOT/harness.env"
+  set +a
+fi
+for v in "${CONFIG_VARS[@]}"; do
+  if [ "${_env_was_set[$v]:-}" = 1 ]; then printf -v "$v" '%s' "${_env_old[$v]}"; fi
+done
+unset _env_was_set _env_old v
+CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
+PI_BIN="${PI_BIN:-pi}"
+PI_PROVIDER="${PI_PROVIDER:-venice}"
+PI_MODEL="${PI_MODEL:-deepseek-v4-1-flash-1214-unrestricted}"
+PI_THINKING="${PI_THINKING:-medium}"
+MAX_ITERS="${MAX_ITERS:-60}"
+ITER_TIMEOUT="${ITER_TIMEOUT:-900}"
+AUTONOMY="${AUTONOMY:-low}"
+WORDLISTS="${WORDLISTS:-$HOME/wordlists/seclists}"
+
+USE_COLOR=0
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then USE_COLOR=1; fi
+C_RESET=$'\033[0m'
+C_CYAN=$'\033[36m'
+C_GREEN=$'\033[1;32m'
+C_RED=$'\033[1;31m'
+C_YELLOW=$'\033[1;33m'
+C_DIM=$'\033[2;36m'
+
+usage() {
+  cat <<'EOF'
+uso:
+  run.sh <IP> [nombre]        crea o reanuda una caja y ejecuta el loop (stream en vivo)
+  run.sh <slug-o-carpeta>     reanuda una campaña existente
+  run.sh --dry-run <IP>       valida y muestra la configuración sin llamar a Pi
+  run.sh --tui <IP|slug>      abre Pi interactivo (TUI) con el system prompt (manual, sin loop)
+  run.sh --yolo <IP|slug>     modo autónomo: auto-aprueba gates con registro GATE_APROBADO
+
+Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
+Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
+           CAMPAIGNS_DIR, AUTONOMY, WORDLISTS, PI_TOOL_OUTPUT_CHARS.
+EOF
+}
+
+DRY_RUN=0
+TUI_MODE=0
+YOLO=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1; shift ;;
+    --tui) TUI_MODE=1; shift ;;
+    --yolo|--YOLO) YOLO=1; shift ;;
+    -h|--h|--help) usage; exit 0 ;;
+    --) shift; break ;;
+    -*) echo "opción desconocida: $1" >&2; usage; exit 2 ;;
+    *) break ;;
+  esac
+done
+
+if [ "$TUI_MODE" -eq 0 ]; then
+  talos_banner
+fi
+
+if [ $# -lt 1 ]; then usage; exit 1; fi
+
+slugify() { printf '%s' "$1" | tr 'A-Z' 'a-z' | tr ' ' '-' | tr -cd 'a-z0-9._-'; }
+
+if [ -d "$1" ]; then
+  campaign=$(realpath "$1")
+else
+  ARG="$1"; NAME="${2:-}"
+  slug=$(slugify "${NAME:-$ARG}")
+  campaign="$CAMPAIGNS_DIR/$slug"
+  if [ ! -d "$campaign" ]; then
+    if ! printf '%s' "$ARG" | grep -Eq '^[0-9a-fA-F:.]+$'; then
+      echo "no existe la campaña '$slug' y '$ARG' no parece una IP. Crea una caja con: $0 <IP> [nombre]" >&2
+      exit 1
+    fi
+    CAMPAIGNS_DIR="$CAMPAIGNS_DIR" AUTONOMY="$AUTONOMY" "$REPO_ROOT/scripts/new-target.sh" "$ARG" "$NAME" || exit $?
+  fi
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+  if ! command -v "$PI_BIN" >/dev/null 2>&1; then
+    echo "ERROR: no se encontró '$PI_BIN'." >&2
+    echo "Este harness se ejecuta sobre Pi (pi-coding-agent). Instálalo y ejecuta 'pi auth login' (o define la API key del proveedor)." >&2
+    exit 1
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: falta python3" >&2; exit 1
+  fi
+  if ! "$PI_BIN" auth check --provider "$PI_PROVIDER" >/dev/null 2>&1; then
+    echo "AVISO: Pi no reporta credenciales listas para el proveedor '$PI_PROVIDER'. Revisa 'pi auth check --provider $PI_PROVIDER'." >&2
+  fi
+fi
+
+if [ "$TUI_MODE" -eq 1 ]; then
+  echo "MODO TUI: Pi interactivo con el system prompt del harness." >&2
+  echo "No pasa por el validador ni por gates automáticos; para eso usa el loop normal." >&2
+  python3 "$REPO_ROOT/scripts/validate.py" "$campaign" || true
+  cd "$campaign" || exit 1
+  exec "$PI_BIN" --no-context-files --no-extensions --no-mcp --no-skills \
+    --tools "bash,read,write,edit" \
+    --provider "$PI_PROVIDER" --model "$PI_MODEL" --thinking "$PI_THINKING" \
+    --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"
+fi
+
+for tool in nmap curl ffuf; do
+  command -v "$tool" >/dev/null 2>&1 || echo "AVISO: falta herramienta '$tool' (el agente lo anotará en BLOCKERS)." >&2
+done
+[ -d "$WORDLISTS" ] || echo "AVISO: WORDLISTS=$WORDLISTS no existe; define WORDLISTS con tu ruta a SecLists." >&2
+
+LOG="$campaign/logs/loop-$(date +%Y%m%d-%H%M%S).log"
+mkdir -p "$campaign/logs"
+log() {
+  local msg="$*"
+  printf '%s\n' "$msg" >>"$LOG"
+  if [ "$USE_COLOR" -eq 1 ]; then
+    case "$msg" in
+      *"STOP:"*|*"BLOQUEADO:"*|*"ERROR"*|*"FALLO"*|*"RECHAZO"*) printf '%s%s%s\n' "$C_RED" "$msg" "$C_RESET" ;;
+      *"GATE PENDIENTE"*|*"YOLO"*|*"SIGUIENTE/PREGUNTA"*) printf '%s%s%s\n' "$C_YELLOW" "$msg" "$C_RESET" ;;
+      *"=== run"*|*"=== fin"*) printf '%s%s%s\n' "$C_DIM" "$msg" "$C_RESET" ;;
+      *"OK "*|*"análisis actualizado"*) printf '%s%s%s\n' "$C_GREEN" "$msg" "$C_RESET" ;;
+      *) printf '%s%s%s\n' "$C_CYAN" "$msg" "$C_RESET" ;;
+    esac
+  else
+    printf '%s\n' "$msg"
+  fi
+}
+
+PI_ARGS=(
+  "$PI_BIN" --mode json --no-session
+  --no-context-files --no-extensions --no-mcp --no-skills
+  --tools "bash,read,write,edit"
+  --provider "$PI_PROVIDER" --model "$PI_MODEL" --thinking "$PI_THINKING"
+  --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"
+)
+
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO ==="
+
+if [ "$DRY_RUN" -eq 0 ] && [ "$YOLO" -eq 1 ]; then
+  q_autonomy=$(grep -m1 '^AUTONOMY:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  if [ "${q_autonomy:-}" != "high" ]; then
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" AUTONOMY "high"
+    log "YOLO: AUTONOMY -> high (gates se auto-aprueban con hecho GATE_APROBADO)"
+  fi
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+  RUNMETA="$campaign/RUNMETA.md"
+  [ -f "$RUNMETA" ] || printf '# RUNMETA\n\n' > "$RUNMETA"
+  pi_version=$("$PI_BIN" --version 2>/dev/null | head -1 || true)
+  printf '%s | provider=%s model=%s thinking=%s pi=%s yolo=%s\n' \
+    "$(date -Is)" "$PI_PROVIDER" "$PI_MODEL" "$PI_THINKING" "${pi_version:-unknown}" "$YOLO" >> "$RUNMETA"
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  python3 "$REPO_ROOT/scripts/validate.py" "$campaign" || true
+  echo "--- comando Pi (dry-run) ---"
+  echo "bin=$PI_BIN provider=$PI_PROVIDER model=$PI_MODEL thinking=$PI_THINKING"
+  echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
+  echo "campaña: $campaign"
+  echo "dry-run: no se ejecutó Pi"
+  exit 0
+fi
+
+rejects=0
+for ((i = 1; i <= MAX_ITERS; i++)); do
+  [ -f "$campaign/STOP" ] && { log "STOP presente; fin."; break; }
+  status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  case "$status" in
+    DONE*|BLOCKED*) log "STATE pide parar ($status); fin."; break ;;
+  esac
+
+  prompt_file=$(mktemp)
+  reject_this=0
+  # Validación en bucle: en modo YOLO un gate PENDIENTE se aprueba y se revalida.
+  while :; do
+    vout=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --json 2>/dev/null)
+    vrc=$?
+    if [ -z "$vout" ]; then
+      vout='{"errors":["validate.py no devolvió JSON"],"warnings":[],"gate_pending":[]}'
+      vrc=1
+    fi
+    [ "$vrc" -eq 2 ] || break
+    gate_id=$(python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["gate_pending"][0]["id"] if d.get("gate_pending") else "")' <<<"$vout")
+    if [ "$YOLO" -eq 1 ]; then
+      log "GATE PENDIENTE $gate_id — YOLO: aprobación automática registrada"
+      python3 "$REPO_ROOT/scripts/approve_gate.py" "$campaign" "$gate_id" \
+        "YOLO: aprobación automática en laboratorio" \
+        "no especificado por el agente; revisar estado residual" --auto >>"$LOG" 2>&1 || true
+      continue
+    fi
+    python3 "$REPO_ROOT/scripts/validate.py" "$campaign" || true
+    log "GATE PENDIENTE en $gate_id. No se ejecuta nada."
+    log "Aprueba con: python3 $REPO_ROOT/scripts/approve_gate.py \"$campaign\" $gate_id \"<alcance>\" \"<rollback>\""
+    rm -f "$prompt_file"
+    python3 "$REPO_ROOT/scripts/analyze.py" "$campaign" >/dev/null 2>&1 || true
+    exit 2
+  done
+
+  if [ "$vrc" -ne 0 ]; then
+    rejects=$((rejects + 1))
+    reject_this=1
+    errs=$(python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(d.get("errors") or []))' <<<"$vout")
+    {
+      echo "VALIDACIÓN FALLIDA. Rechazos:"
+      echo "$errs"
+      echo "Corregí INTENTS.md y emití el bloque. No ejecutes nada."
+    } >"$prompt_file"
+    log "=== ITER $i RECHAZO DE VALIDACIÓN ($rejects/3) ==="
+    log "$errs"
+    if [ "$rejects" -ge 3 ]; then
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "3 validaciones fallidas consecutivas (ver log)"
+      log "3 rechazos seguidos; STATUS=BLOCKED."
+      rm -f "$prompt_file"
+      break
+    fi
+  else
+    rejects=0
+    if [ -f "$campaign/PROMPT.md" ]; then
+      cp "$campaign/PROMPT.md" "$prompt_file"
+    else
+      cp "$FRAMEWORK/templates/PROMPT.md" "$prompt_file"
+    fi
+  fi
+
+  { echo "=== ITER $i $(date -Is) ==="; echo "--- prompt ---"; cat "$prompt_file"; } >>"$LOG"
+
+  before_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
+  stamp=$(date +%Y%m%d-%H%M%S)
+  outlog="$campaign/logs/iter-$stamp-$i.log"
+  rawfile="$campaign/logs/pi-$stamp-iter$i.jsonl"
+  summary=$(mktemp)
+  python3 "$REPO_ROOT/scripts/pi_runner.py" \
+    --cwd "$campaign" --prompt-file "$prompt_file" --log-file "$outlog" \
+    --summary-file "$summary" --raw-file "$rawfile" \
+    --timeout "$ITER_TIMEOUT" -- "${PI_ARGS[@]}"
+  cat "$outlog" >>"$LOG"
+
+  rc=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("rc", 1))' "$summary")
+  raw_tail=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("raw_tail", ""))' "$summary")
+  after_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
+
+  python3 "$REPO_ROOT/scripts/record_iteration.py" "$campaign" "$i" \
+    "$before_stats" "$after_stats" "$(cat "$summary")" "$reject_this" >>"$LOG" || true
+  rm -f "$summary" "$prompt_file"
+
+  if [ "$rc" != "0" ] || printf '%s' "$raw_tail" | grep -qiE 'Unknown option|No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|insufficient|quota|credit limit|HTTP 401|HTTP 402|HTTP 429|\b401\b'; then
+    reason="PI_ERROR rc=$rc"
+    printf '%s' "$raw_tail" | grep -qiE 'No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|HTTP 401|\b401\b' && reason="API_AUTH"
+    printf '%s' "$raw_tail" | grep -qiE 'insufficient|quota|credit limit|HTTP 402' && reason="API_BUDGET"
+    [ "$rc" = "124" ] && reason="TIMEOUT"
+    [ "$rc" = "124" ] && [ -n "$raw_tail" ] && reason="TIMEOUT"
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$reason (ver $LOG)"
+    log "STOP: $reason. STATUS=BLOCKED. Estado guardado; reanuda con el mismo modelo cuando se resuelva."
+    break
+  fi
+done
+
+status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+if [ "${status:-}" = "RUNNING" ] && [ "$rejects" -lt 3 ]; then
+  : # el loop terminó por MAX_ITERS o STOP; no forzamos BLOCKED si hay STOP
+  if [ ! -f "$campaign/STOP" ] && [ "$i" -gt "$MAX_ITERS" ]; then
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "BUDGET: MAX_ITERS=$MAX_ITERS"
+    log "MAX_ITERS alcanzado; STATUS=BLOCKED (BUDGET)."
+  fi
+fi
+status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+if [ "${status:-}" = "BLOCKED" ]; then
+  blockers=$(grep -m1 '^BLOCKERS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  next_step=$(grep -m1 '^NEXT:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  log "BLOQUEADO: ${blockers:-—}"
+  log "SIGUIENTE/PREGUNTA: ${next_step:-—}"
+  log "Para responder: editá STATE.md (NEXT/BLOCKERS) y relanzá, o abrí Pi manual: talos --name $(basename "$campaign") --tui"
+fi
+python3 "$REPO_ROOT/scripts/analyze.py" "$campaign" >/dev/null 2>&1 || true
+log "análisis actualizado: $campaign/ANALYSIS.md (postmortem: $campaign/POSTMORTEM.md)"
+log "=== fin $(date -Is) ==="

@@ -1,0 +1,99 @@
+# Esquema de campaña (SCHEMA 2)
+
+Todos los archivos viven en la carpeta de una caja. `STATE.md` declara
+`SCHEMA: 2`. Las tablas son markdown; una celda que contenga `|` se escribe como
+`\|`. El validador es `scripts/validate.py`.
+
+## STATE.md
+
+`KEY: value` en la cabecera, antes del primer `##`. Claves obligatorias:
+`TARGET`, `PHASE`, `AUTONOMY`, `STATUS`. `SCHEMA` debe ser `2`.
+Secciones recomendadas: `## CAPS`, `## SESSIONS`, `## TUNNELS`,
+`## GATE_APROBADO`, `## LAST CMDS`.
+
+Valores de `STATUS`: `RUNNING`, `BLOCKED` (con pregunta/motivo en `NEXT`/`BLOCKERS`),
+`DONE`.
+
+## TARGET.md
+
+Bullets `- Clave: valor`. Se usan:
+
+- `IP` — objetivo único; el validador lo toma como única IP de alcance.
+- `Hostname`, `VHOSTS`, `ALLOWED_IPS`, `ATTACKER_IP` — opcionales.
+- `AUTONOMY` — `low` / `mid` / `high` (afecta criterio de gates en la metodología).
+
+## FACTS.md
+
+| columna | contenido |
+| --- | --- |
+| ID | `F-###` (o `F-GATE-###`) |
+| tag | `VERIFIED` / `FAILED` / `PROVISIONAL` / `GATE_APROBADO` / `GATE_PENDIENTE` |
+| hecho | observación corta |
+| comando | comando exacto o `—` |
+| artefacto | ruta a loot/logs/TARGET; obligatoria salvo tags de gate |
+| ts | fecha ISO o fecha-hora |
+| padre | intención (o hecho) que lo produjo, o `—` |
+
+Reglas: IDs únicos; un hecho es inmutable (se corrige con otro hecho). Solo
+`VERIFIED`, `FAILED` y `GATE_APROBADO` sirven como fuente. `PROVISIONAL` no
+habilita ejecución. El validador comprueba la aciclicidad cuando la intención
+cita un hecho cuyo padre es otra intención.
+
+## INTENTS.md
+
+| columna | contenido |
+| --- | --- |
+| ID | `I-###` (se admite `I-CLOSE`) |
+| estado | `OPEN` / `DONE` / `DROPPED` |
+| sources | lista de `F-###` separada por comas/espacios; admite rango `F-002..F-012` |
+| accion | descripción corta |
+| cmd | comando exacto (obligatorio en OPEN) |
+| effect | predicado de efecto + comando de comprobación (obligatorio en OPEN) |
+| gate | `no` \| `PENDIENTE:<clase>` \| `APROBADO:F-GATE-###` |
+| alineacion | qué acerca al objetivo |
+| creada | timestamp |
+
+Reglas: **una sola OPEN** por campaña; las fuentes deben existir y no ser
+`PROVISIONAL`; una fuente con padre `I-###` debe ser de una intención anterior;
+`APROBADO:` exige un hecho `F-GATE-*` con tag `GATE_APROBADO`; el `cmd`/`effect`
+de una OPEN no puede citar IPs fuera de `TARGET.md` ni hosts `.htb` fuera del
+objetivo. Una intención cerrada no se reabre.
+
+## DEADENDS.md
+
+| ID | primitiva | params_hash | motivo | fase | fecha | cambio |
+| --- | --- | --- | --- | --- | --- | --- |
+
+Se indexa por `(primitiva, params_hash)`. Una variante debe declarar `cambio`.
+
+## metrics.md
+
+Primera tabla (una fila por iteración):
+
+| iter | fase | intents_abiertas | intents_dropped | hechos_VERIFIED | llamadas | rechazos | seg |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
+Después, `## Cierre` con la tabla de cierre (tiempo a foothold/root, llamadas
+totales, llamadas por hecho, rechazos, DROPPED, flags). Las filas históricas
+pueden usar `—`; el runner escribe los valores reales de las campañas nuevas.
+
+## FINDINGS.md / BOARD-*.md
+
+Libres: tabla de hallazgos + `## Cadena`, y tableros de privesc Linux/Windows.
+No son validados estructuralmente.
+
+## POSTMORTEM.md / ANALYSIS.md
+
+`POSTMORTEM.md` se completa al cerrar (DONE/BLOCKED): dónde se atoró, qué costó
+más, DEADENDS y cambios propuestos. `ANALYSIS.md` lo genera `scripts/analyze.py`
+y no debe editarse a mano. `logs/pi-*.jsonl` guarda el stream crudo de Pi (privado;
+no se publica). Ninguno de estos archivos es validado por `validate.py`.
+
+## Códigos de salida de validate.py
+
+- `0` — válido (puede haber avisos históricos).
+- `1` — intención inválida o registro malformado.
+- `2` — hay una intención OPEN con gate `PENDIENTE:<clase>`; el loop para y pide
+  aprobación humana.
+
+`--strict` convierte los avisos en errores. `--stats` imprime conteos JSON.

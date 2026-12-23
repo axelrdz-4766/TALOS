@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# new-target.sh — crea una caja nueva a partir de las plantillas del framework.
+# uso: new-target.sh <IP> [nombre]
+# env: CAMPAIGNS_DIR (default: <repo>/campaigns), AUTONOMY (default: low)
+set -uo pipefail
+
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+FRAMEWORK="$REPO_ROOT/framework"
+CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
+AUTONOMY="${AUTONOMY:-low}"
+
+IP="${1:-}"
+NAME="${2:-}"
+[ -n "$IP" ] || { echo "uso: new-target.sh <IP> [nombre]" >&2; exit 1; }
+
+slug=$(printf '%s' "${NAME:-$IP}" | tr 'A-Z' 'a-z' | tr ' ' '-' | tr -cd 'a-z0-9._-')
+[ -n "$slug" ] || { echo "slug inválido" >&2; exit 1; }
+dir="$CAMPAIGNS_DIR/$slug"
+if [ -e "$dir" ]; then
+  echo "ya existe $dir (reanudar con run.sh <slug>)" >&2
+  exit 3
+fi
+
+mkdir -p "$dir"/{loot,logs,notes}
+cp -an "$FRAMEWORK/templates/." "$dir"/ 2>/dev/null || true
+
+# Enlaces relativos al framework (portables si se mueve el repo/campañas).
+link_rel() {
+  local src="$1" name="$2"
+  local rel
+  rel=$(realpath --relative-to="$dir" "$src")
+  ln -sfn "$rel" "$dir/$name"
+}
+link_rel "$FRAMEWORK/AGENT.md" "AGENT.md"
+link_rel "$FRAMEWORK/metodologia.md" "metodologia.md"
+link_rel "$FRAMEWORK/herramientas.md" "herramientas.md"
+link_rel "$FRAMEWORK/playbooks" "_playbooks"
+
+FECHA=$(date -Is)
+sed -i "s|{{IP}}|$IP|g; s|{{SLUG}}|$slug|g; s|{{FECHA}}|$FECHA|g; s|{{AUTONOMY}}|$AUTONOMY|g" \
+  "$dir/TARGET.md" "$dir/OBJECTIVE.md" "$dir/STATE.md" "$dir/POSTMORTEM.md"
+
+echo "LISTO $slug $IP AUTONOMY $AUTONOMY"
+echo "carpeta: $dir"

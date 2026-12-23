@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Pre-execution validation for a campaign (FACTS/INTENTS/TARGET/STATE).
+
+Exit codes
+    0  valid (or only warnings)
+    1  invalid intent / malformed campaign record
+    2  at least one OPEN intent has a pending human gate
+
+The rules enforced here are intentionally structural. Whether a command really
+produced its claimed effect is a human/agent discipline and is checked by the
+evidence artifacts, not by this script.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from campaign_lib import (  # noqa: E402
+    DEADEND_COLUMNS,
+    FACT_COLUMNS,
+    INTENT_COLUMNS,
+    METRIC_COLUMNS,
+    TableError,
+    norm_header,
+    read_kv,
+    read_state,
+    read_table,
+)
+
+FACT_TAGS = {"VERIFIED", "FAILED", "PROVISIONAL", "GATE_APROBADO", "GATE_PENDIENTE"}
+SOURCE_OK = {"VERIFIED", "FAILED", "GATE_APROBADO"}
+INTENT_STATES = {"OPEN", "DONE", "DROPPED"}
+REQUIRED_STATE = ["TARGET", "PHASE", "AUTONOMY", "STATUS"]
+IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+HTB_HOST_RE = re.compile(r"\b[a-zA-Z0-9][a-zA-Z0-9._-]*\.htb\b", re.I)
+FACT_ID_RE = re.compile(r"^F-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+INTENT_ID_RE = re.compile(r"^I-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+RANGE_RE = re.compile(r"^(F-\d+)\.\.(F-\d+)$")
+
+
+def parse_sources(value: str) -> list[str]:
+    out: list[str] = []
+    for part in re.split(r"[,\s]+", value.strip()):
+        if not part or part in {"—", "-"}:
+            continue
+        m = RANGE_RE.match(part)
+        if m:
+            a = int(m.group(1)[2:])
+            b = int(m.group(2)[2:])
+            if b >= a and b - a <= 500:
+                for n in range(a, b + 1):
+                    out.append(f"F-{n:03d}")
+                continue
+        out.append(part)
+    return out
+
+
+def numeric_id(item_id: str) -> int | None:
+    m = re.search(r"(\d+)", item_id)
+    return int(m.group(1)) if m else None
+
+
+def _rows(header: list[str], rows: list[list[str]], expected: list[str], errors: list[str], name: str):
+    if norm_header(header) != norm_header(expected):
+        errors.append(
+            f"{name}: encabezado inválido. Esperado {expected}, recibido {header}. "
+            "Si la caja es legacy, ejecuta scripts/migrate_campaign.py."
+        )
+    return rows
+
+
+def load(campaign: Path) -> dict:
+    errors: list[str] = []
+    warnings: list[str] = []
+    facts: dict[str, dict] = {}
+    intents: dict[str, dict] = {}
+
+    if not campaign.is_dir():
+        return {
+            "errors": [f"no existe la carpeta {campaign}"],
+            "warnings": [],
+            "facts": {},
+            "intents": {},
+            "state": {},
+            "gate_pending": [],
+            "target": {},
+        }
+
+    # ---------------- FACTS ----------------
+    facts_path = campaign / "FACTS.md"
+    if not facts_path.exists():
+        errors.append("FACTS.md no existe")
+    else:
+        try:
+            header, rows = read_table(facts_path)
+        except TableError as exc:
+            errors.append(f"FACTS.md: {exc}")
+            header, rows = [], []
+        _rows(header, rows, FACT_COLUMNS, errors, "FACTS.md")
+        for n, cells in enumerate(rows, 1):
+            if len(cells) != len(FACT_COLUMNS):
+                errors.append(
+                    f"FACTS.md fila {n}: {len(cells)} columnas, se esperan {len(FACT_COLUMNS)} "
+                    "(escapa los pipes internos como \\|)"
+                )
+                cells = (cells + [""] * len(FACT_COLUMNS))[: len(FACT_COLUMNS)]
+            fid, tag, hecho, comando, artefacto, ts, padre = cells
+            if not FACT_ID_RE.match(fid):
+                errors.append(f"FACTS.md fila {n}: ID inválido '{fid}'")
+            if fid in facts:
+                errors.append(f"FACTS.md: ID duplicado {fid}")
+            if tag not in FACT_TAGS:
+                errors.append(f"{fid}: tag inválido '{tag}' (permitidos: {sorted(FACT_TAGS)})")
+            if not hecho or hecho in {"—", "-"}:
+                errors.append(f"{fid}: 'hecho' vacío")
+            if not artefacto and tag in {"VERIFIED", "FAILED"}:
+                errors.append(f"{fid}: hecho {tag} sin artefacto")
+            facts[fid] = {
+                "id": fid,
+                "tag": tag,
+                "hecho": hecho,
+                "comando": comando,
+                "artefacto": artefacto,
+                "ts": ts,
+                "padre": padre,
+            }
+
+    # ---------------- INTENTS ----------------
+    intents_path = campaign / "INTENTS.md"
+    if not intents_path.exists():
+        errors.append("INTENTS.md no existe")
+    else:
+        try:
+            header, rows = read_table(intents_path)
+        except TableError:
+            # An empty campaign (only template header) is allowed: read_table
+            # works because the header rows are a table.
+            header, rows = [], []
+            errors.append("INTENTS.md: no se encontró tabla válida")
+        _rows(header, rows, INTENT_COLUMNS, errors, "INTENTS.md")
+        for n, cells in enumerate(rows, 1):
+            if len(cells) != len(INTENT_COLUMNS):
+                errors.append(
+                    f"INTENTS.md fila {n}: {len(cells)} columnas, se esperan {len(INTENT_COLUMNS)} "
+                    "(escapa los pipes internos como \\|)"
+                )
+                cells = (cells + [""] * len(INTENT_COLUMNS))[: len(INTENT_COLUMNS)]
+            iid, estado, sources, accion, cmd, effect, gate, alineacion, creada = cells
+            if not INTENT_ID_RE.match(iid):
+                errors.append(f"INTENTS.md fila {n}: ID inválido '{iid}'")
+            if iid in intents:
+                errors.append(f"INTENTS.md: ID duplicado {iid}")
+            if estado not in INTENT_STATES:
+                errors.append(f"{iid}: estado inválido '{estado}'")
+            intents[iid] = {
+                "id": iid,
+                "estado": estado,
+                "sources": sources,
+                "accion": accion,
+                "cmd": cmd,
+                "effect": effect,
+                "gate": gate,
+                "alineacion": alineacion,
+                "creada": creada,
+            }
+
+    # ---------------- STATE / TARGET ----------------
+    state = read_state(campaign / "STATE.md")
+    for key in REQUIRED_STATE:
+        if not state.get(key):
+            errors.append(f"STATE.md: falta '{key}: ...'")
+    if state.get("SCHEMA") and state.get("SCHEMA") != "2":
+        errors.append(f"STATE.md: SCHEMA={state.get('SCHEMA')} incompatible; esta versión usa SCHEMA: 2")
+
+    target = read_kv(campaign / "TARGET.md")
+    target_ip = ""
+    m = IPV4_RE.search(target.get("ip", ""))
+    if m:
+        target_ip = m.group(0)
+    allowed_ips: set[str] = {"127.0.0.1", "0.0.0.0"}
+    if target_ip:
+        allowed_ips.add(target_ip)
+    for extra_key in ("allowed_ips", "attacker_ip", "vhosts"):
+        for ip in IPV4_RE.findall(target.get(extra_key, "")):
+            allowed_ips.add(ip)
+    allowed_hosts: set[str] = set()
+    for key in ("hostname", "vhosts", "allowed_hosts"):
+        for host in HTB_HOST_RE.findall(target.get(key, "")):
+            allowed_hosts.add(host.lower())
+
+    # ---------------- semantic checks ----------------
+    open_intents: list[str] = []
+    gate_pending: list[dict] = []
+
+    for iid, it in intents.items():
+        state_name = it["estado"]
+        if state_name == "OPEN":
+            open_intents.append(iid)
+        sources = parse_sources(it["sources"])
+        if not sources:
+            if state_name == "OPEN":
+                errors.append(f"{iid}: OPEN sin SOURCES")
+            else:
+                warnings.append(f"{iid}: sin SOURCES (intento histórico)")
+        for src in sources:
+            fact = facts.get(src)
+            if fact is None:
+                errors.append(f"{iid}: fuente inexistente {src}")
+                continue
+            if fact["tag"] not in SOURCE_OK:
+                msg = f"{iid}: fuente {src} tiene tag {fact['tag']} (no sirve como precondición)"
+                if state_name == "OPEN":
+                    errors.append(msg)
+                else:
+                    warnings.append(msg)
+            # Aciclicidad: un hecho producido por una intención posterior no
+            # puede sostener esta intención.
+            padre = fact["padre"]
+            if padre.startswith("I-"):
+                if padre not in intents:
+                    msg = f"{iid}: {src} cita la intención padre inexistente {padre}"
+                    (errors if state_name == "OPEN" else warnings).append(msg)
+                else:
+                    a, b = numeric_id(padre), numeric_id(iid)
+                    if a is not None and b is not None and a >= b:
+                        msg = f"{iid}: ciclo/orden inválido con {src} (padre {padre})"
+                        (errors if state_name == "OPEN" else warnings).append(msg)
+
+        if state_name != "OPEN":
+            if not it["cmd"] or it["cmd"] in {"—", "-"}:
+                warnings.append(f"{iid}: cmd vacío (intento histórico)")
+            if not it["effect"] or it["effect"] in {"—", "-"}:
+                warnings.append(f"{iid}: effect vacío (intento histórico)")
+            continue
+
+        # OPEN intent: everything that runs must be declared and scoped.
+        if not it["cmd"] or it["cmd"] in {"—", "-"}:
+            errors.append(f"{iid}: OPEN sin cmd")
+        if not it["effect"] or it["effect"] in {"—", "-"}:
+            errors.append(f"{iid}: OPEN sin predicado de efecto (columna effect)")
+
+        gate = it["gate"].strip()
+        upper = gate.upper()
+        if upper.startswith("PENDIENTE"):
+            gate_pending.append({"id": iid, "class": gate.split(":", 1)[1].strip() if ":" in gate else gate})
+        elif upper.startswith("APROBADO"):
+            gate_fact = gate.split(":", 1)[1].strip() if ":" in gate else ""
+            f = facts.get(gate_fact)
+            if f is None:
+                errors.append(f"{iid}: gate APROBADO cita {gate_fact or '(vacío)'} que no existe")
+            elif f["tag"] != "GATE_APROBADO":
+                errors.append(f"{iid}: {gate_fact} existe pero su tag es {f['tag']}, no GATE_APROBADO")
+        elif upper in {"", "—", "-"}:
+            errors.append(f"{iid}: OPEN debe declarar gate: no | PENDIENTE:<clase> | APROBADO:F-GATE-###")
+        elif upper.startswith("NO"):
+            pass
+        else:
+            errors.append(f"{iid}: valor de gate inválido '{gate}'")
+
+        scope_text = f"{it['cmd']} {it['effect']}"
+        for ip in IPV4_RE.findall(scope_text):
+            if ip not in allowed_ips:
+                errors.append(f"{iid}: IP fuera de alcance {ip} (TARGET.md)")
+        if allowed_hosts:
+            for host in HTB_HOST_RE.findall(scope_text):
+                if host.lower() not in allowed_hosts:
+                    errors.append(f"{iid}: host fuera de alcance {host} (TARGET.md)")
+
+    if len(open_intents) > 1:
+        errors.append(
+            "más de una intención OPEN en la misma campaña: "
+            + ", ".join(sorted(open_intents))
+            + " (regla: una intención por iteración)"
+        )
+    if state.get("STATUS", "").upper().startswith("DONE") and open_intents:
+        errors.append("STATE STATUS=DONE pero hay intenciones OPEN: " + ", ".join(sorted(open_intents)))
+
+    # ---------------- side tables ----------------
+    for fname, expected in (("DEADENDS.md", DEADEND_COLUMNS), ("metrics.md", METRIC_COLUMNS)):
+        path = campaign / fname
+        if not path.exists():
+            warnings.append(f"{fname} no existe")
+            continue
+        try:
+            header, rows = read_table(path)
+        except TableError as exc:
+            errors.append(f"{fname}: {exc}")
+            continue
+        if norm_header(header) != norm_header(expected):
+            errors.append(f"{fname}: encabezado inválido. Esperado {expected}, recibido {header}")
+            continue
+        for n, cells in enumerate(rows, 1):
+            if len(cells) != len(expected):
+                errors.append(
+                    f"{fname} fila {n}: {len(cells)} columnas, se esperan {len(expected)} "
+                    "(escapa los pipes internos como \\|)"
+                )
+
+    return {
+        "errors": errors,
+        "warnings": warnings,
+        "facts": facts,
+        "intents": intents,
+        "state": state,
+        "gate_pending": gate_pending,
+        "target": target,
+        "open_intents": open_intents,
+    }
+
+
+def stats(result: dict) -> dict:
+    facts = result["facts"]
+    intents = result["intents"]
+    state = result["state"]
+    return {
+        "facts_total": len(facts),
+        "facts_verified": sum(1 for f in facts.values() if f["tag"] == "VERIFIED"),
+        "facts_failed": sum(1 for f in facts.values() if f["tag"] == "FAILED"),
+        "facts_provisional": sum(1 for f in facts.values() if f["tag"] == "PROVISIONAL"),
+        "intents_total": len(intents),
+        "intents_open": sum(1 for i in intents.values() if i["estado"] == "OPEN"),
+        "intents_done": sum(1 for i in intents.values() if i["estado"] == "DONE"),
+        "intents_dropped": sum(1 for i in intents.values() if i["estado"] == "DROPPED"),
+        "phase": state.get("PHASE", ""),
+        "status": state.get("STATUS", ""),
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Validate a campaign directory.")
+    ap.add_argument("campaign", nargs="?", default=".", help="carpeta de la caja (default: cwd)")
+    ap.add_argument("--json", action="store_true", help="salida JSON")
+    ap.add_argument("--strict", action="store_true", help="los warnings también fallan")
+    ap.add_argument("--stats", action="store_true", help="imprime solo métricas de conteo")
+    args = ap.parse_args()
+
+    campaign = Path(args.campaign).resolve()
+    result = load(campaign)
+    st = stats(result)
+
+    if args.stats:
+        print(json.dumps(st, ensure_ascii=False))
+        return 0
+
+    errors = list(result["errors"])
+    warnings = list(result["warnings"])
+    if args.strict:
+        errors += [f"[strict] {w}" for w in warnings]
+        warnings = []
+
+    code = 1 if errors else (2 if result["gate_pending"] else 0)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "ok": code == 0,
+                    "exit_code": code,
+                    "errors": errors,
+                    "warnings": warnings,
+                    "gate_pending": result["gate_pending"],
+                    "stats": st,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        for w in warnings:
+            print(f"AVISO: {w}")
+        for e in errors:
+            print(f"ERROR: {e}")
+        for g in result["gate_pending"]:
+            print(f"GATE PENDIENTE: {g['id']} — {g['class']}")
+        if code == 0:
+            print(
+                f"OK {campaign.name}: {st['facts_verified']} hechos VERIFIED, "
+                f"{st['intents_open']} intención OPEN, fase {st['phase']}"
+            )
+        elif code == 2:
+            print("La intención requiere aprobación humana (gate).")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: python unit tests
+        run: python3 -m unittest discover -s tests -v
+      - name: python compile
+        run: python3 -m py_compile scripts/*.py tests/*.py
+      - name: shell syntax
+        run: bash -n scripts/*.sh tools/*.sh
+      - name: shellcheck (errors only)
+        run: shellcheck -S error scripts/*.sh tools/*.sh
+      - name: secret scan
+        run: bash scripts/check-sanitized.sh
+      - name: evidence integrity
+        run: bash scripts/verify-evidence.sh

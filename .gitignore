@@ -1,0 +1,9 @@
+# Campañas privadas: nunca se publican (flags, creds, claves, tráfico).
+campaigns/
+harness.env
+.env
+*.tgz
+*.tar.gz
+__pycache__/
+*.pyc
+.DS_Store

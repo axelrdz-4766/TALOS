@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# talos — interfaz corta al harness (se ejecuta sobre Pi).
+#
+# uso:
+#   talos --ip <IP> --name <nombre> [--YOLO] [--dry-run] [--tui]
+#   talos --name <nombre> [--YOLO]          # reanuda una caja existente
+#
+# flags:
+#   --ip IP              IP del objetivo (crea la caja si no existe)
+#   --name NOMBRE        nombre/slug de la caja
+#   --YOLO               modo autónomo: auto-aprueba gates (los registra)
+#   --dry-run            valida y muestra la configuración sin llamar a Pi
+#   --tui                abre Pi interactivo (manual, sin validador/gates)
+#   --model / --provider / --thinking / --max-iters / --timeout
+#
+# Requiere Pi instalado y credenciales del proveedor (pi auth check).
+set -uo pipefail
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=scripts/banner.sh
+. "$REPO_ROOT/scripts/banner.sh"
+
+usage() {
+  cat <<'EOF'
+talos — harness de pentest autónomo sobre Pi (laboratorio autorizado)
+
+uso:
+  talos --ip <IP> --name <nombre> [--YOLO]
+  talos --name <nombre> [--YOLO]           reanuda una caja existente
+  talos --ip <IP> --name <nombre> --dry-run
+
+flags:
+  --ip IP             IP del objetivo (crea la caja si no existe)
+  --name NOMBRE       nombre/slug de la caja
+  --YOLO              modo autónomo: auto-aprueba gates y registra GATE_APROBADO
+  --dry-run           valida y muestra la configuración sin llamar a Pi
+  --tui               abre Pi en modo interactivo (manual, sin loop)
+  --model M           proveedor/modelo (default: harness.env)
+  --provider P        proveedor de Pi
+  --thinking N        off|minimal|low|medium|high|xhigh|max
+  --max-iters N       tope de iteraciones (default 60)
+  --timeout N         timeout por iteración en segundos (default 900)
+  -h, --h, --help     esta ayuda
+EOF
+}
+
+IP=""; NAME=""; MODE_ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ip) [ $# -ge 2 ] || { echo "falta valor para --ip" >&2; exit 2; }; IP="$2"; shift 2 ;;
+    --ip=*) IP="${1#*=}"; shift ;;
+    --name) [ $# -ge 2 ] || { echo "falta valor para --name" >&2; exit 2; }; NAME="$2"; shift 2 ;;
+    --name=*) NAME="${1#*=}"; shift ;;
+    --YOLO|--yolo) MODE_ARGS+=(--yolo); shift ;;
+    --dry-run|--tui) MODE_ARGS+=("$1"); shift ;;
+    --model) [ $# -ge 2 ] || exit 2; export PI_MODEL="$2"; shift 2 ;;
+    --provider) [ $# -ge 2 ] || exit 2; export PI_PROVIDER="$2"; shift 2 ;;
+    --thinking) [ $# -ge 2 ] || exit 2; export PI_THINKING="$2"; shift 2 ;;
+    --max-iters) [ $# -ge 2 ] || exit 2; export MAX_ITERS="$2"; shift 2 ;;
+    --timeout) [ $# -ge 2 ] || exit 2; export ITER_TIMEOUT="$2"; shift 2 ;;
+    -h|--h|--help) talos_banner 1; usage; exit 0 ;;
+    --) shift; break ;;
+    -*) echo "opción desconocida: $1" >&2; usage; exit 2 ;;
+    *) echo "argumento inesperado: $1 (usá --ip/--name)" >&2; usage; exit 2 ;;
+  esac
+done
+
+if [ -z "$IP" ] && [ -z "$NAME" ]; then
+  talos_banner 1
+  usage >&2
+  exit 1
+fi
+
+if [ -n "$IP" ] && [ -n "$NAME" ]; then
+  exec "$REPO_ROOT/scripts/run.sh" "${MODE_ARGS[@]}" "$IP" "$NAME"
+elif [ -n "$IP" ]; then
+  exec "$REPO_ROOT/scripts/run.sh" "${MODE_ARGS[@]}" "$IP"
+else
+  exec "$REPO_ROOT/scripts/run.sh" "${MODE_ARGS[@]}" "$NAME"
+fi

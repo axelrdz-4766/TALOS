@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Shared parsing/writing helpers for the campaign files.
+
+The campaign record is deliberately plain markdown: the model reads it cheaply
+and a human can audit it. This module is the single place that knows how the
+tables are split on pipes and how cells are escaped.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+FACT_COLUMNS = ["ID", "tag", "hecho", "comando", "artefacto", "ts", "padre"]
+INTENT_COLUMNS = [
+    "ID",
+    "estado",
+    "sources",
+    "accion",
+    "cmd",
+    "effect",
+    "gate",
+    "alineacion",
+    "creada",
+]
+DEADEND_COLUMNS = ["ID", "primitiva", "params_hash", "motivo", "fase", "fecha", "cambio"]
+METRIC_COLUMNS = [
+    "iter",
+    "fase",
+    "intents_abiertas",
+    "intents_dropped",
+    "hechos_VERIFIED",
+    "llamadas",
+    "rechazos",
+    "seg",
+]
+
+SEP_CELL = "---"
+
+
+class TableError(ValueError):
+    pass
+
+
+def escape_cell(value: str) -> str:
+    """Escape a cell for a markdown table row."""
+    return str(value).replace("|", "\\|").replace("\n", " ").strip()
+
+
+def split_md_row(line: str) -> list[str]:
+    """Split a markdown table row on unescaped pipes.
+
+    Only ``\\|`` is treated as an escape. Other backslashes (Windows paths,
+    regexes) are preserved so commands survive a round trip.
+    """
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    cells: list[str] = []
+    cur: list[str] = []
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if ch == "\\" and i + 1 < len(s) and s[i + 1] == "|":
+            cur.append("|")
+            i += 2
+            continue
+        if ch == "|":
+            cells.append("".join(cur).strip())
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    cells.append("".join(cur).strip())
+    return cells
+
+
+def is_separator(cells: list[str]) -> bool:
+    if not cells:
+        return False
+    return all(c and set(c) <= set("-: ") and "-" in c for c in cells)
+
+
+def render_table(header: list[str], rows: list[list[str]]) -> str:
+    out = ["| " + " | ".join(escape_cell(c) for c in header) + " |"]
+    out.append("| " + " | ".join(SEP_CELL for _ in header) + " |")
+    for row in rows:
+        cells = list(row) + [""] * (len(header) - len(row))
+        out.append("| " + " | ".join(escape_cell(c) for c in cells[: len(header)]) + " |")
+    return "\n".join(out)
+
+
+def find_first_table(text: str) -> tuple[int, int] | None:
+    """Return (start_line, end_line_exclusive) of the first contiguous table."""
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip().startswith("|"):
+            start = i
+            break
+    if start is None:
+        return None
+    end = start
+    while end < len(lines) and lines[end].strip().startswith("|"):
+        end += 1
+    return start, end
+
+
+def parse_table_block(block_lines: list[str]) -> tuple[list[str], list[list[str]]]:
+    if not block_lines:
+        raise TableError("empty table")
+    header = split_md_row(block_lines[0])
+    idx = 1
+    if len(block_lines) > 1 and is_separator(split_md_row(block_lines[1])):
+        idx = 2
+    rows: list[list[str]] = []
+    for line in block_lines[idx:]:
+        cells = split_md_row(line)
+        if is_separator(cells):
+            continue
+        rows.append(cells)
+    return header, rows
+
+
+def read_table(path: Path) -> tuple[list[str], list[list[str]]]:
+    text = path.read_text(encoding="utf-8")
+    span = find_first_table(text)
+    if span is None:
+        raise TableError(f"{path}: no markdown table found")
+    lines = text.splitlines()
+    return parse_table_block(lines[span[0] : span[1]])
+
+
+def replace_first_table(path: Path, header: list[str], rows: list[list[str]]) -> None:
+    """Replace the first markdown table in the file, preserving all other text."""
+    text = path.read_text(encoding="utf-8")
+    span = find_first_table(text)
+    if span is None:
+        raise TableError(f"{path}: no markdown table found")
+    lines = text.splitlines()
+    start, end = span
+    new_lines = lines[:start] + render_table(header, rows).splitlines() + lines[end:]
+    path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
+def norm_header(header: list[str]) -> list[str]:
+    return [c.strip().lower() for c in header]
+
+
+def read_state(path: Path) -> dict[str, str]:
+    """Parse the `KEY: value` lines at the top of STATE.md."""
+    state: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return state
+    for line in text.splitlines():
+        if line.startswith("##"):
+            break
+        if ":" in line and not line.lstrip().startswith(("-", "*", "|")):
+            key, _, value = line.partition(":")
+            state[key.strip()] = value.strip()
+    return state
+
+
+def read_kv(path: Path) -> dict[str, str]:
+    """Parse `- Key: value` bullets (used by TARGET.md)."""
+    data: dict[str, str] = {}
+    if not path.exists():
+        return data
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("- ", "* ")):
+            stripped = stripped[2:].strip()
+        if ":" not in stripped:
+            continue
+        key, _, value = stripped.partition(":")
+        key = key.strip().lower()
+        if key:
+            data[key] = value.strip()
+    return data

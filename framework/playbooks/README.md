@@ -1,0 +1,11 @@
+# PLAYBOOKS — catálogo por producto/servicio
+
+Un archivo por producto (`freepbx.md`, `wordpress.md`, ...). Formato fijo:
+Huella → Rutas → Vectores probados (tabla con resultado) → Privesc conocida →
+Gotchas. Solo se anota material validado en una caja; nada de teoría sin
+ejecutar. Al cerrar una caja, actualizar el playbook si hicimos un hallazgo
+nuevo.
+
+## Índice
+- [freepbx.md](freepbx.md) — FreePBX/Asterisk (SQLi→RCE, privesc por incron/dahdi)
+- [printer-stack.md](printer-stack.md) — stack de impresión LPD/PJL (RCE → FS → FD relay)

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# rdp-type — sube un archivo a una sesion RDP tipeando base64 en la consola cmd.
+# uso: rdp-type ARCHIVO RUTA_REMOTA [WINDOW_ID]
+# pre: xfreerdp conectado en $DISPLAY, consola cmd enfocada, tesseract+ffmpeg.
+# verifica md5 por bloque en el target (Get-FileHash) y reintenta; ensambla y verifica.
+set -u
+X=${XDOTOOL:-$HOME/.local/opt/usr/bin/xdotool}
+FF=$(command -v ffmpeg); TS=$(command -v tesseract)
+F=$1; R=$2; W=${3:-$($X search --onlyvisible --name FreeRDP 2>/dev/null | head -1)}
+[ -f "$F" ] || { echo "no existe $F"; exit 1; }
+[ -n "$W" ] || { echo "sin ventana FreeRDP"; exit 1; }
+D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
+base64 -w0 "$F" > "$D/all.b64"
+python3 - "$D" <<'EOF'
+import sys
+d=sys.argv[1]; b=open(d+'/all.b64').read(); n=1000
+for i in range(0,len(b),n): open('%s/p%04d'%(d,i//n),'w').write(b[i:i+n])
+EOF
+RN="rdpt_$$"; TOTAL=$(ls "$D"/p* | wc -l)
+$X windowfocus --sync "$W"
+$X type --clearmodifiers --delay 3 "mkdir %TEMP%\\$RN 2>nul" >/dev/null; $X key Return >/dev/null; sleep 1
+ocr(){ $FF -loglevel error -f x11grab -video_size 1280x720 -i "$DISPLAY" -frames:v 1 -y "$D/s.png" 2>/dev/null
+       magick "$D/s.png" -crop 1280x400+0+0 +repage -resize 150% "$D/sc.png" 2>/dev/null
+       $TS "$D/sc.png" - --psm 6 2>/dev/null | grep -oE 'YES|ES|NO' | head -1; }
+i=0
+for p in "$D"/p*; do
+  i=$((i+1)); B=$(basename "$p")
+  EXP=$(python3 -c "import base64,hashlib,sys;print(hashlib.md5(base64.b64decode(open(sys.argv[1]).read())).hexdigest())" "$p")
+  C=$(cat "$p"); ok=0
+  for t in 1 2 3 4 5; do
+    $X type --clearmodifiers --delay 3 "powershell -c \"[IO.File]::WriteAllBytes(\\\"%TEMP%\\$RN\\$B.bin\\\",[Convert]::FromBase64String('$C')); \$h=(Get-FileHash \\\"%TEMP%\\$RN\\$B.bin\\\" -Algorithm MD5).Hash.Replace('-','').ToLower(); if(\$h -eq '$EXP'){'YES'}else{'NO'}\"" >/dev/null
+    $X key Return >/dev/null; sleep 2.2
+    r=$(ocr); { [ "$r" = YES ] || [ "$r" = ES ]; } && { ok=1; break; }
+  done
+  [ $ok -eq 1 ] || { echo "FALLO bloque $i/$TOTAL"; exit 2; }
+done
+$X type --clearmodifiers --delay 4 "copy /y /b %TEMP%\\$RN\\p*.bin \"$R\"" >/dev/null; $X key Return >/dev/null; sleep 2
+MD5=$(md5sum "$F" | cut -d' ' -f1)
+$X type --clearmodifiers --delay 4 "powershell -c \"\$h=(Get-FileHash '$R' -Algorithm MD5).Hash.Replace('-','').ToLower(); if(\$h -eq '$MD5'){'YES'}else{'NO'}\"" >/dev/null; $X key Return >/dev/null; sleep 2.5
+R=$(ocr); { [ "$R" = YES ] || [ "$R" = ES ]; } && { echo "OK $R md5=$MD5"; exit 0; } || { echo "HASH FINAL DISTINTO"; exit 3; }
