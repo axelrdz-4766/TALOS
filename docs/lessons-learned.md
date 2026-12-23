@@ -50,6 +50,13 @@ como guía para no repetirlos.
   acción necesita un hecho respaldado por artefacto; el validador no ejecuta nada
   que venga solo del texto del target.
 
+- **Costo de un barrido mal dimensionado:** un scan de 65k puertos por SSRF con
+  tiempo por request del orden de 100–150 ms no cabe en una iteración de 900 s
+  (son horas). El agente puso `timeout: 700` en el comando, se quedó sin tiempo
+  para razonar y `pi_runner` cortó la iteración. Regla nueva: medir tasa con una
+  muestra, usar lista acotada/lotes y cap de 120–180 s por comando. También se
+  corrigió el prompt que prohibía abrir F3 aunque F2 estuviera agotada.
+
 ## Evidencia y publicación
 
 - **Nunca publicar flags, credenciales, claves, IPs ni nombres de máquinas

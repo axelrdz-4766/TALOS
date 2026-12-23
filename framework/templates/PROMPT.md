@@ -13,4 +13,6 @@ Al terminar: actualizá FACTS.md, INTENTS.md, STATE.md y el tablero, y emití el
 bloque de salida completo. Si esta iteración deja la caja en DONE o BLOCKED,
 completá también POSTMORTEM.md antes de cerrar.
 
-No repitas lo que está en LAST CMDS. No abras fase nueva. No saltees gate.
+No repitas lo que está en LAST CMDS. No saltees fases: podés cerrar la fase
+actual y abrir la siguiente cuando se cumplan los criterios de salida de
+metodologia.md (actualizá PHASE en STATE.md). No saltees gate.

@@ -53,6 +53,10 @@ F0 INTAKE → F1 RECON → F2 ENUM → F3 HIPÓTESIS → F4 EXPLOIT → F5 FOOTH
 Criterios de entrada y salida en `metodologia.md`. No se saltean fases. No se
 avanza con intenciones abiertas de la fase anterior.
 
+Podés cerrar la fase actual y abrir la siguiente cuando se cumplan sus criterios
+de salida (actualizá `PHASE` en `STATE.md`). Si `STATE.NEXT` ya pide el salto,
+hacelo; no te quedes repitiendo enumeración de una fase agotada.
+
 ## Gates
 Obligatorios siempre, aunque `AUTONOMY` sea `high`:
 - explotación que pueda tumbar el servicio
@@ -85,6 +89,22 @@ como `GATE_APROBADO` automático.
    información nueva.
 4. Nunca dos iteraciones seguidas sin escribir en disco.
 5. Si el mismo error aparece dos veces, el problema es el comando.
+
+## Presupuesto y registros
+- Una iteración completa (razonamiento + tools) tiene timeout total (default
+  900 s). No gastes la mayor parte en un solo comando.
+- Cap por comando: 120-180 s, con `timeout` explícito. Antes de un barrido masivo
+  (p. ej. 65k puertos vía SSRF), medí la tasa con una muestra y estimá el tiempo;
+  si no cabe, usá lista acotada (top-ports/curadas) o partí en lotes con
+  checkpoint. Si un barrido falla por timeout, registralo FAILED y no repitas el
+  mismo barrido sin cambiar primitiva/params (DEADENDS).
+- Scripts de escaneo: liberar stdout desde el inicio (`python3 -u` o
+  `print(..., flush=True)`), progreso cada N y artefacto con encabezado antes de
+  arrancar; si el harness corta, el archivo no puede quedar vacío.
+- No edites `metrics.md` ni `ANALYSIS.md`: los escribe el harness. Si querés
+  anotar tiempos o hallazgos, usá `notes/` o `FACTS.md`.
+- Para operar la caja no hace falta leer el código del harness (`validate.py`,
+  `run.sh`); las reglas están en `metodologia.md`, `AGENT.md` y `PROMPT.md`.
 
 ## Contadores de fallo
 - **F1 Éxito prematuro:** nada de DONE sin hecho VERIFIED de esa ejecución.
