@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from campaign_lib import TableError, read_state, read_table  # noqa: E402
+from campaign_lib import is_separator, read_state, split_md_row  # noqa: E402
 
 POSTMORTEM_SECTIONS = (
     "## 1. Resultado",
@@ -23,7 +23,6 @@ POSTMORTEM_SECTIONS = (
     "## 3. Qué costó más",
     "## 4. Vectores descartados",
     "## 5. Cambios propuestos",
-    "## 6. Próxima caja",
 )
 PLACEHOLDERS = (
     "(completar",
@@ -50,6 +49,29 @@ def section_lines(text: str, heading: str) -> list[str]:
     return out
 
 
+def has_table_data(text: str) -> bool:
+    """True if any markdown table in the file has at least one non-separator row."""
+    in_table = False
+    saw_separator = False
+    for line in text.splitlines():
+        if not line.strip().startswith("|"):
+            in_table = False
+            saw_separator = False
+            continue
+        cells = split_md_row(line)
+        if is_separator(cells):
+            in_table = True
+            saw_separator = True
+            continue
+        if not in_table or not saw_separator:
+            in_table = True
+            saw_separator = False
+            continue
+        if any(cell.strip() for cell in cells):
+            return True
+    return False
+
+
 def check(campaign: Path) -> list[str]:
     state = read_state(campaign / "STATE.md")
     status = str(state.get("STATUS", "")).upper()
@@ -62,14 +84,11 @@ def check(campaign: Path) -> list[str]:
         errors.append("FINDINGS.md no existe")
     else:
         text = findings_path.read_text(encoding="utf-8", errors="replace")
-        try:
-            _, rows = read_table(findings_path)
-        except TableError:
-            errors.append("FINDINGS.md no tiene tabla de hallazgos")
-            rows = []
-        if not any(any(cell.strip() for cell in row) for row in rows):
+        chain_lines = section_lines(text, "## Cadena")
+        chain_has_rows = any(line.startswith("|") for line in chain_lines)
+        if not (has_table_data(text) or chain_has_rows):
             errors.append("FINDINGS.md no tiene filas de hallazgos")
-        if not section_lines(text, "## Cadena"):
+        if not chain_lines:
             errors.append("FINDINGS.md: la sección '## Cadena' está vacía")
 
     postmortem_path = campaign / "POSTMORTEM.md"

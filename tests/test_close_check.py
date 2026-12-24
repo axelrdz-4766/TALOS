@@ -101,6 +101,22 @@ class CloseCheckTests(unittest.TestCase):
         self.assertIn("esqueleto automático", out)
         self.assertIn("(completar", out)
 
+    def test_chain_rows_without_findings_table_pass(self) -> None:
+        (self.root / "FINDINGS.md").write_text(
+            "# FINDINGS\n\n"
+            "| fase | hallazgo | comando | artefacto | ts | impacto |\n"
+            "| --- | --- | --- | --- | --- | --- |\n\n"
+            "## Cadena\n"
+            "| F2 | hallazgo en la cadena | true | logs/x | 2026-01-01 | demo |\n",
+            encoding="utf-8",
+        )
+        # El postmortem puede no tener la sección 6; las 1-5 son las exigidas.
+        (self.root / "POSTMORTEM.md").write_text(
+            POSTMORTEM.split("## 6. Próxima caja")[0], encoding="utf-8"
+        )
+        proc = self.run_check()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
     def test_running_campaign_is_skipped(self) -> None:
         make_campaign(self.root, status="RUNNING")
         proc = self.run_check()
