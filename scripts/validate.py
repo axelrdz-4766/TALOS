@@ -20,8 +20,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign_lib import (  # noqa: E402
+    ASSET_COLUMNS,
+    ASSET_COVERAGE,
+    ASSET_TYPES,
     DEADEND_COLUMNS,
     FACT_COLUMNS,
+    HYPOTHESIS_COLUMNS,
+    HYPOTHESIS_STATES,
     INTENT_COLUMNS,
     LEGACY_DEADEND_COLUMNS,
     LEGACY_INTENT_COLUMNS,
@@ -43,6 +48,9 @@ IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 HTB_HOST_RE = re.compile(r"\b[a-zA-Z0-9][a-zA-Z0-9._-]*\.htb\b", re.I)
 FACT_ID_RE = re.compile(r"^F-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
 INTENT_ID_RE = re.compile(r"^I-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+ASSET_ID_RE = re.compile(r"^A-\d+$")
+ASSET_RANGE_RE = re.compile(r"^(A-\d+)\.\.(A-\d+)$")
+HYPOTHESIS_ID_RE = re.compile(r"^H-\d+$")
 RANGE_RE = re.compile(r"^(F-\d+)\.\.(F-\d+)$")
 
 
@@ -59,6 +67,22 @@ def parse_sources(value: str) -> list[str]:
                 for n in range(a, b + 1):
                     out.append(f"F-{n:03d}")
                 continue
+        out.append(part)
+    return out
+
+
+def parse_asset_refs(value: str) -> list[str]:
+    out: list[str] = []
+    for part in re.split(r"[,\s]+", value.strip()):
+        if not part or part in {"—", "-"}:
+            continue
+        match = ASSET_RANGE_RE.match(part)
+        if match:
+            start = int(match.group(1)[2:])
+            end = int(match.group(2)[2:])
+            if end >= start and end - start <= 500:
+                out.extend(f"A-{n:03d}" for n in range(start, end + 1))
+            continue
         out.append(part)
     return out
 
@@ -187,6 +211,153 @@ def load(campaign: Path) -> dict:
                 "alineacion": alineacion,
                 "creada": creada,
                 "familia": familia,
+            }
+
+    # ---------------- ASSETS / HYPOTHESES ----------------
+    assets: dict[str, dict] = {}
+    hypotheses: dict[str, dict] = {}
+    asset_keys: dict[tuple[str, str, str], str] = {}
+    assets_path = campaign / "ASSETS.md"
+    if assets_path.exists():
+        try:
+            header, rows = read_table(assets_path)
+        except TableError as exc:
+            errors.append(f"ASSETS.md: {exc}")
+            header, rows = [], []
+        _rows(header, rows, ASSET_COLUMNS, errors, "ASSETS.md")
+        for n, cells in enumerate(rows, 1):
+            if len(cells) != len(ASSET_COLUMNS):
+                errors.append(
+                    f"ASSETS.md fila {n}: {len(cells)} columnas, se esperan "
+                    f"{len(ASSET_COLUMNS)} (escapa los pipes internos como \\|)"
+                )
+                cells = (cells + [""] * len(ASSET_COLUMNS))[: len(ASSET_COLUMNS)]
+            aid, tipo, valor, padre, origen, evidencia, cobertura, hechos = cells
+            if not ASSET_ID_RE.match(aid):
+                errors.append(f"ASSETS.md fila {n}: ID inválido '{aid}'")
+            if aid in assets:
+                errors.append(f"ASSETS.md: ID duplicado {aid}")
+            if tipo not in ASSET_TYPES:
+                errors.append(f"{aid}: tipo inválido '{tipo}' (permitidos: {sorted(ASSET_TYPES)})")
+            if not valor or valor in {"—", "-"}:
+                errors.append(f"{aid}: 'valor' vacío")
+            if not origen or origen in {"—", "-"}:
+                errors.append(f"{aid}: 'origen' vacío")
+            if not evidencia or evidencia in {"—", "-"}:
+                errors.append(f"{aid}: 'evidencia' vacía")
+            if cobertura not in ASSET_COVERAGE:
+                errors.append(
+                    f"{aid}: cobertura inválida '{cobertura}' "
+                    f"(permitidas: {sorted(ASSET_COVERAGE)})"
+                )
+            parent = padre.strip()
+            if parent in {"", "—", "-"}:
+                parent = "—"
+            normalized_value = valor.strip()
+            if tipo in {"host", "vhost", "service", "subdomain", "cert"}:
+                normalized_value = normalized_value.lower()
+            asset_key = (tipo, normalized_value, parent)
+            if asset_key in asset_keys:
+                errors.append(
+                    f"{aid}: activo duplicado ({tipo}, {valor}, {parent}); "
+                    f"ya existe como {asset_keys[asset_key]}"
+                )
+            else:
+                asset_keys[asset_key] = aid
+            facts_refs = parse_sources(hechos)
+            if not facts_refs:
+                errors.append(f"{aid}: sin hechos que respalden el activo")
+            for fid in facts_refs:
+                if fid not in facts:
+                    errors.append(f"{aid}: hecho inexistente {fid}")
+            assets[aid] = {
+                "id": aid,
+                "tipo": tipo,
+                "valor": valor,
+                "padre": parent,
+                "origen": origen,
+                "evidencia": evidencia,
+                "cobertura": cobertura,
+                "hechos": facts_refs,
+            }
+
+        for aid, asset in assets.items():
+            parent = asset["padre"]
+            if parent != "—" and parent not in assets:
+                errors.append(f"{aid}: padre {parent} inexistente")
+            elif parent == aid:
+                errors.append(f"{aid}: es su propio padre")
+            elif parent != "—":
+                seen = {aid}
+                current = parent
+                while current != "—" and current in assets:
+                    if current in seen:
+                        errors.append(f"{aid}: ciclo en padres de activos ({current})")
+                        break
+                    seen.add(current)
+                    current = assets[current]["padre"]
+
+    hypotheses_path = campaign / "HYPOTHESES.md"
+    if hypotheses_path.exists():
+        try:
+            header, rows = read_table(hypotheses_path)
+        except TableError as exc:
+            errors.append(f"HYPOTHESES.md: {exc}")
+            header, rows = [], []
+        _rows(header, rows, HYPOTHESIS_COLUMNS, errors, "HYPOTHESES.md")
+        for n, cells in enumerate(rows, 1):
+            if len(cells) != len(HYPOTHESIS_COLUMNS):
+                errors.append(
+                    f"HYPOTHESES.md fila {n}: {len(cells)} columnas, se esperan "
+                    f"{len(HYPOTHESIS_COLUMNS)} (escapa los pipes internos como \\|)"
+                )
+                cells = (cells + [""] * len(HYPOTHESIS_COLUMNS))[: len(HYPOTHESIS_COLUMNS)]
+            hid, activos, fuentes, hipotesis, prediccion, prioridad, estado = cells
+            if not HYPOTHESIS_ID_RE.match(hid):
+                errors.append(f"HYPOTHESES.md fila {n}: ID inválido '{hid}'")
+            if hid in hypotheses:
+                errors.append(f"HYPOTHESES.md: ID duplicado {hid}")
+            asset_refs = parse_asset_refs(activos)
+            if not asset_refs:
+                errors.append(f"{hid}: sin activos")
+            for asset_id in asset_refs:
+                if asset_id not in assets:
+                    errors.append(f"{hid}: activo inexistente {asset_id}")
+            fact_refs = parse_sources(fuentes)
+            if not fact_refs:
+                errors.append(f"{hid}: sin fuentes")
+            for fid in fact_refs:
+                if fid not in facts:
+                    errors.append(f"{hid}: fuente inexistente {fid}")
+            if not hipotesis or hipotesis in {"—", "-"}:
+                errors.append(f"{hid}: 'hipotesis' vacía")
+            if not prediccion or prediccion in {"—", "-"}:
+                errors.append(f"{hid}: 'prediccion' vacía")
+            try:
+                priority_value = int(prioridad)
+                if priority_value < 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors.append(f"{hid}: prioridad inválida '{prioridad}' (entero >= 0)")
+            estado_clean = estado.strip()
+            if estado_clean not in HYPOTHESIS_STATES:
+                if estado_clean.startswith("PROMOVIDA:"):
+                    iid = estado_clean.split(":", 1)[1].strip()
+                    if not iid or iid not in intents:
+                        errors.append(f"{hid}: estado {estado_clean} cita una intención inexistente")
+                else:
+                    errors.append(
+                        f"{hid}: estado inválido '{estado}' "
+                        "(permitidos: NUEVA, EN_PRUEBA, DESCARTADA, PROMOVIDA:I-###)"
+                    )
+            hypotheses[hid] = {
+                "id": hid,
+                "activos": asset_refs,
+                "fuentes": fact_refs,
+                "hipotesis": hipotesis,
+                "prediccion": prediccion,
+                "prioridad": prioridad,
+                "estado": estado_clean,
             }
 
     # ---------------- STATE / TARGET ----------------
@@ -365,6 +536,8 @@ def load(campaign: Path) -> dict:
         "warnings": warnings,
         "facts": facts,
         "intents": intents,
+        "assets": assets,
+        "hypotheses": hypotheses,
         "state": state,
         "gate_pending": gate_pending,
         "target": target,
@@ -375,6 +548,8 @@ def load(campaign: Path) -> dict:
 def stats(result: dict) -> dict:
     facts = result["facts"]
     intents = result["intents"]
+    assets = result.get("assets", {})
+    hypotheses = result.get("hypotheses", {})
     state = result["state"]
     return {
         "facts_total": len(facts),
@@ -385,6 +560,12 @@ def stats(result: dict) -> dict:
         "intents_open": sum(1 for i in intents.values() if i["estado"] == "OPEN"),
         "intents_done": sum(1 for i in intents.values() if i["estado"] == "DONE"),
         "intents_dropped": sum(1 for i in intents.values() if i["estado"] == "DROPPED"),
+        "assets_total": len(assets),
+        "assets_sin_probar": sum(1 for a in assets.values() if a["cobertura"] == "SIN_PROBAR"),
+        "hypotheses_total": len(hypotheses),
+        "hypotheses_pending": sum(
+            1 for h in hypotheses.values() if h["estado"] in {"NUEVA", "EN_PRUEBA"}
+        ),
         "phase": state.get("PHASE", ""),
         "status": state.get("STATUS", ""),
     }

@@ -1,8 +1,7 @@
 # Plan de implementación — ideas de ARTEX adaptadas a TALOS
 
 Fecha: 2026-12-23
-Estado: M0.1 (presupuesto), M0.2 (frontera no confiable) y M0.3 (política
-base de tool-call) implementados; M1–M3 propuestos.
+Estado: M0.1–M0.3 implementados y M1.1 implementado; M1.2–M3 propuestos.
 Base: TALOS `main` en `94817dd`; referencia ARTEX v0.7.2 (2026-12-14)
 Decisión de presupuesto: tokens y USD (ambos).
 
@@ -367,6 +366,8 @@ El scope sigue siendo aviso en ambos modos hasta M2.3.
 ### M1 — Reconocimiento y cobertura
 
 #### M1.1. `ASSETS.md` y `HYPOTHESES.md`
+
+**Estado:** implementado (2026-12-23).
 
 **Problema:** los hechos dicen qué se observó, pero no hay un inventario de
 activos con cobertura, ni un lugar para varias hipótesis sin abrir más de una

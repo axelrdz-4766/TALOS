@@ -65,6 +65,9 @@ padre:
 - Si `TARGET_EPOCH` cambia, los hechos e intenciones de la época anterior no
   son fuentes válidas. Re-baseliná desde F1 usando `F-001`; no intentes reutilizar
   hechos de la IP anterior.
+- `ASSETS.md` y `HYPOTHESES.md` complementan el grafo: los activos describen
+  qué existe y su cobertura; las hipótesis son alternativas que no ejecutan.
+  No reemplazan a `FACTS.md`/`INTENTS.md`.
 
 ## Estado seguro
 - No reescribas a mano las tablas de `FACTS.md`, `INTENTS.md` o `DEADENDS.md`.
@@ -75,6 +78,11 @@ padre:
 - Un hecho nuevo cuelga de la única intención OPEN. Un `DONE` exige al menos un
   hecho hijo; el script lo exige y devuelve el ID nuevo. Las tablas del tablero
   y las secciones de `STATE` que no son campos fijos se siguen editando a mano.
+- El ledger de activos e hipótesis se escribe con
+  `$TALOS_ROOT/scripts/recon_state.py` (`asset add/set`, `hyp add/set`). No
+  edites `ASSETS.md`/`HYPOTHESES.md` a mano. Cada activo cita hechos existentes;
+  cada hipótesis cita activos y hechos existentes. Una hipótesis se promueve a
+  intención OPEN cuando toca ejecutarla.
 - El runner guarda `logs/state-manifest.json` y `logs/state-backup/`. La
   validación rechaza borrar/modificar hechos históricos o reescribir/reabrir
   intenciones cerradas. Ante ese error, restaurá la fila desde el manifiesto;

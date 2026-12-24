@@ -9,6 +9,7 @@ Full files remain the source of truth and the digest points to them.
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -22,6 +23,9 @@ MAX_CLOSED_INTENTS = 4
 MAX_DEADENDS = 5
 MAX_HINTS = 3
 MAX_CMD_LINES = 3
+MAX_OPEN_ASSETS = 8
+MAX_PENDING_HYPOTHESES = 6
+COVERAGE_ORDER = ("SIN_PROBAR", "EN_CURSO", "CUBIERTO", "DESCARTADO")
 
 
 def one_line(value, limit: int) -> str:
@@ -130,6 +134,59 @@ def build(campaign: Path) -> str:
             f"- EFFECT: {cell(row, intent_index, 'effect')}",
         ]
 
+    asset_header, asset_rows = read_table_safe(campaign / "ASSETS.md")
+    asset_index = columns(asset_header)
+    if asset_header:
+        counts = Counter(cell(row, asset_index, "cobertura") for row in asset_rows)
+        summary = " · ".join(f"{name}={counts.get(name, 0)}" for name in COVERAGE_ORDER)
+        lines += ["", "## ACTIVOS Y COBERTURA", f"- Total: {len(asset_rows)} · {summary}"]
+        pending_assets = [
+            row for row in asset_rows
+            if cell(row, asset_index, "cobertura") in {"SIN_PROBAR", "EN_CURSO"}
+        ]
+        for row in pending_assets[:MAX_OPEN_ASSETS]:
+            lines.append(
+                f"- {cell(row, asset_index, 'ID')} [{cell(row, asset_index, 'tipo')}] "
+                f"{one_line(cell(row, asset_index, 'valor'), 160)} · "
+                f"cobertura={cell(row, asset_index, 'cobertura')} · "
+                f"padre={cell(row, asset_index, 'padre')} · "
+                f"hechos={cell(row, asset_index, 'hechos')}"
+            )
+        if len(pending_assets) > MAX_OPEN_ASSETS:
+            lines.append(f"- … y {len(pending_assets) - MAX_OPEN_ASSETS} activo(s) pendiente(s) más.")
+
+    hypothesis_header, hypothesis_rows = read_table_safe(campaign / "HYPOTHESES.md")
+    hypothesis_index = columns(hypothesis_header)
+    if hypothesis_header:
+        pending_hypotheses = [
+            row for row in hypothesis_rows
+            if cell(row, hypothesis_index, "estado") in {"NUEVA", "EN_PRUEBA"}
+        ]
+
+        def priority(row: list[str]) -> int:
+            try:
+                return int(cell(row, hypothesis_index, "prioridad"))
+            except ValueError:
+                return 9999
+
+        pending_hypotheses.sort(key=priority)
+        lines += ["", "## HIPÓTESIS PENDIENTES"]
+        if not pending_hypotheses:
+            lines.append("- ninguna")
+        for row in pending_hypotheses[:MAX_PENDING_HYPOTHESES]:
+            lines.append(
+                f"- {cell(row, hypothesis_index, 'ID')} "
+                f"activos={cell(row, hypothesis_index, 'activos')} · "
+                f"prioridad={cell(row, hypothesis_index, 'prioridad')} · "
+                f"estado={cell(row, hypothesis_index, 'estado')} · "
+                f"{one_line(cell(row, hypothesis_index, 'hipotesis'), 300)} "
+                f"(prueba: {one_line(cell(row, hypothesis_index, 'prediccion'), 180)})"
+            )
+        if len(pending_hypotheses) > MAX_PENDING_HYPOTHESES:
+            lines.append(
+                f"- … y {len(pending_hypotheses) - MAX_PENDING_HYPOTHESES} hipótesis más."
+            )
+
     source_ids: list[str] = []
     for row in open_intents:
         source_ids.extend(parse_sources(cell(row, intent_index, "sources", "")))
@@ -206,7 +263,8 @@ def build(campaign: Path) -> str:
     lines += [
         "",
         "## DETALLE COMPLETO",
-        "- Archivos: `STATE.md`, `OBJECTIVE.md`, `FACTS.md`, `INTENTS.md`, `DEADENDS.md`, `HINTS.md`.",
+        "- Archivos: `STATE.md`, `OBJECTIVE.md`, `FACTS.md`, `INTENTS.md`, `DEADENDS.md`, `HINTS.md`, "
+        "`ASSETS.md`, `HYPOTHESES.md`.",
         "- Metodología: `metodologia.md` (consultar la sección necesaria, no releer completa por inercia).",
         "- Tablero: `BOARD-privesc-linux.md` / `BOARD-privesc-windows.md` si la fase es F5/F6.",
         "- Playbooks: `_playbooks/`.",

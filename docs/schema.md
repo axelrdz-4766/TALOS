@@ -76,6 +76,45 @@ de puertos o vhost del mismo barrido no crea una familia nueva.
 Se indexa por `(primitiva, params_hash)`. Una variante debe declarar `cambio`.
 `familia` agrupa variantes del mismo barrido para el presupuesto de intentos.
 
+## ASSETS.md
+
+Inventario de activos y cobertura. Opcional en campañas legacy; si existe, el
+validador lo exige estructuralmente. Lo escribe `scripts/recon_state.py`.
+
+| columna | contenido |
+| --- | --- |
+| ID | `A-###` |
+| tipo | `host`, `port`, `service`, `vhost`, `path`, `api`, `auth`, `cred`, `tunnel`, `share`, `cert`, `subdomain`, `endpoint`, `url` |
+| valor | IP, puerto, URL, nombre, etc. |
+| padre | `A-###` o `—` |
+| origen | herramienta/fuente (`nmap`, `curl`, `js`, `cert`, `manual`, …) |
+| evidencia | ruta a artefacto en `logs/`/`notes/` |
+| cobertura | `SIN_PROBAR` \| `EN_CURSO` \| `CUBIERTO` \| `DESCARTADO` |
+| hechos | uno o más `F-###`; deben existir |
+
+Reglas: IDs únicos; `(tipo, valor, padre)` no se repite (se normaliza a
+minúsculas el valor de hosts/vhosts/services/certs); el padre debe existir y no
+hay ciclos. Cada activo cita al menos un hecho existente. `SIN_PROBAR` no
+significa “no hay vuln”, sino “existe el activo y falta probarlo”.
+
+## HYPOTHESES.md
+
+Cola de hipótesis. No ejecuta nada; una hipótesis se promueve a una intención
+OPEN cuando toca probarla.
+
+| columna | contenido |
+| --- | --- |
+| ID | `H-###` |
+| activos | lista de `A-###` separada por comas/espacios (admite rango `A-001..A-005`) |
+| fuentes | lista de `F-###` separada por comas/espacios |
+| hipotesis | qué se cree y por qué |
+| prediccion | qué resultado la confirmaría o refutaría |
+| prioridad | entero ≥ 0; orden según P7 |
+| estado | `NUEVA` \| `EN_PRUEBA` \| `DESCARTADA` \| `PROMOVIDA:I-###` |
+
+Reglas: activos y fuentes deben existir; una hipótesis con `PROMOVIDA:I-###`
+debe citar una intención existente.
+
 ## metrics.md
 
 Primera tabla (una fila por iteración):

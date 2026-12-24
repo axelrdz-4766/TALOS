@@ -312,16 +312,39 @@ completar los reportes y no acepta el cierre hasta que pasen. El agente no crea
 una intención nueva en esa iteración; sólo cierra la documentación. Una caja
 `DONE`/`BLOCKED` que se reanuda también pasa por este control.
 
+## Ledger de activos e hipótesis
+
+Cada caja nueva incluye `ASSETS.md` y `HYPOTHESES.md`. Son el inventario de
+reconocimiento y la cola de hipótesis, separados del grafo de hechos:
+
+- `ASSETS.md` registra activos (`host`, `port`, `service`, `vhost`, `path`,
+  `api`, `auth`, `cred`, etc.), su padre, origen, evidencia, cobertura
+  (`SIN_PROBAR`, `EN_CURSO`, `CUBIERTO`, `DESCARTADO`) y los hechos que los
+  respaldan.
+- `HYPOTHESES.md` guarda alternativas priorizadas (`NUEVA`, `EN_PRUEBA`,
+  `PROMOVIDA:I-###`, `DESCARTADA`). Una hipótesis no ejecuta nada: se promueve
+  a una intención OPEN cuando toca.
+
+Se escriben con `scripts/recon_state.py` (`asset add/set`, `hyp add/set`), que
+asigna IDs, escapa el Markdown, guarda backup y valida con rollback. El
+validador exige que cada activo tenga hechos existentes y que cada hipótesis
+cite activos y hechos existentes; también rechaza duplicados por
+`(tipo, valor, padre)` y ciclos de padres. Las campañas viejas sin estos
+archivos siguen siendo válidas; se crean al primer uso de `recon_state.py`.
+El digest y `ANALYSIS.md` muestran cobertura, activos pendientes, hipótesis
+abiertas y costo por activo.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con
-`scripts/context_digest.py`: cabecera de STATE, intención OPEN, hechos fuente y
-recientes, últimas intenciones/deadends, pistas humanas y últimos comandos. Lo
-antepone al prompt y el agente lo usa como fuente primaria; los archivos
-completos (FACTS/INTENTS/STATE/HINTS) y `metodologia.md` quedan para consulta por
-sección. En la campaña de referencia el digest ocupó ~13 KB frente a ~199 KB de
-STATE/FACTS/INTENTS/HINTS/metodología completos. Los archivos siguen siendo la
-fuente de verdad.
+`scripts/context_digest.py`: cabecera de STATE, intención OPEN, activos y
+cobertura, hipótesis pendientes, hechos fuente y recientes, últimas
+intenciones/deadends, pistas humanas y últimos comandos. Lo antepone al prompt y
+el agente lo usa como fuente primaria; los archivos completos
+(FACTS/INTENTS/STATE/HINTS/ASSETS/HYPOTHESES) y `metodologia.md` quedan para
+consulta por sección. En la campaña de referencia el digest ocupó ~13 KB frente
+a ~199 KB de STATE/FACTS/INTENTS/HINTS/metodología completos. Los archivos
+siguen siendo la fuente de verdad.
 
 ## Ver en vivo lo que hace Pi
 
@@ -374,6 +397,8 @@ medir la siguiente caja contra la anterior.
 - `cmd` y `effect` presentes en la OPEN;
 - `gate` válido (`no` / `PENDIENTE:<clase>` / `APROBADO:F-GATE-###` con hecho real);
 - IP/host fuera de `TARGET.md` en la OPEN;
+- `ASSETS.md`/`HYPOTHESES.md` (si existen): IDs, tipos, cobertura, estados,
+  referencias a hechos/activos, duplicados y ciclos de padres;
 - `metrics.md`/`DEADENDS.md` con encabezado canónico.
 
 El validador **no** puede probar que el efecto ocurrió ni que el fingerprint
@@ -405,7 +430,7 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh,
                progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
                state_integrity.py, hint.py, context_digest.py, close_check.py,
-               campaign_budget.py
+               campaign_budget.py, recon_state.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe.sh,
                ws-pty.py

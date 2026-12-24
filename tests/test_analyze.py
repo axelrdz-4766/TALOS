@@ -12,8 +12,10 @@ sys.path.insert(0, str(REPO / "scripts"))
 from analyze import build_analysis  # noqa: E402
 from campaign_budget import append_iteration, write_budget  # noqa: E402
 from campaign_lib import (  # noqa: E402
+    ASSET_COLUMNS,
     DEADEND_COLUMNS,
     FACT_COLUMNS,
+    HYPOTHESIS_COLUMNS,
     INTENT_COLUMNS,
     METRIC_COLUMNS,
     render_table,
@@ -118,6 +120,38 @@ class AnalyzeTests(unittest.TestCase):
         self.assertIn("Costo reportado por Pi por hecho VERIFIED", text)
         self.assertEqual(data["budget"]["totals"]["total_tokens"], 800)
         self.assertEqual(data["budget"]["assessment"]["verdict"], "WARN")
+
+    def test_asset_coverage_section_is_rendered(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            (campaign / "ASSETS.md").write_text(
+                "# ASSETS\n\n"
+                + render_table(
+                    ASSET_COLUMNS,
+                    [
+                        ["A-001", "port", "80/tcp", "—", "nmap", "loot/nmap.txt", "SIN_PROBAR", "F-001"],
+                        ["A-002", "service", "http", "A-001", "nmap", "loot/nmap.txt", "CUBIERTO", "F-001"],
+                    ],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "HYPOTHESES.md").write_text(
+                "# HYPOTHESES\n\n"
+                + render_table(
+                    HYPOTHESIS_COLUMNS,
+                    [["H-001", "A-001", "F-001", "probar /status", "200 con JSON", "1", "NUEVA"]],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            text, data = build_analysis(campaign)
+        self.assertIn("## Cobertura de activos", text)
+        self.assertIn("A-001 [port] 80/tcp", text)
+        self.assertIn("Hipótesis abiertas", text)
+        self.assertEqual(len(data["assets"]), 2)
+        self.assertEqual(len(data["hypotheses"]), 1)
 
 
 class AnalyzeHintTests(unittest.TestCase):

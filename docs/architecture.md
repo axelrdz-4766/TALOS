@@ -21,6 +21,7 @@
 | `scripts/context_digest.py` | arma el digest de estado que se antepone al prompt |
 | `scripts/close_check.py` | exige FINDINGS/Cadena y POSTMORTEM completos al cerrar |
 | `scripts/campaign_state.py` | escritura segura del grafo y validación con rollback |
+| `scripts/recon_state.py` | escritura segura de `ASSETS.md` y `HYPOTHESES.md` |
 | `scripts/state_integrity.py` | manifiesto append-only de hechos e intenciones |
 | `scripts/hint.py` | registra pistas humanas y reanuda |
 | `scripts/analyze.py` | genera `ANALYSIS.md` y el esqueleto de `POSTMORTEM.md` |
@@ -64,9 +65,10 @@
 4. El runner antepone al prompt un `# DIGEST DE ESTADO` compacto
    (`scripts/context_digest.py`). El agente lo usa como fuente primaria, lee
    archivos/secciones solo si falta un dato, ejecuta **una** intención OPEN y
-   actualiza el estado. El grafo se escribe con `campaign_state.py`; el runner
-   guarda `logs/state-manifest.json` antes de cada llamada a Pi y verifica
-   después que no se hayan borrado hechos ni reabierto intenciones.
+   actualiza el estado. El grafo se escribe con `campaign_state.py` y el ledger
+   de activos/hipótesis con `recon_state.py`; el runner guarda
+   `logs/state-manifest.json` antes de cada llamada a Pi y verifica después que
+   no se hayan borrado hechos ni reabierto intenciones.
 5. `record_iteration.py` calcula deltas (hechos VERIFIED, DROPPED) y añade la
    fila a `metrics.md`. `progress_guard.py` mantiene la racha de iteraciones sin
    VERIFIED (excluyendo rechazos), inyecta una revisión de cobertura al alcanzar
@@ -117,6 +119,28 @@ se anexa a `logs/tool-policy.log` con timestamp, decisión, regla, modo, cwd y
 comando. Los avisos se agregan como `[TALOS POLICY]` fuera de la frontera de
 salida no confiable. Es una primera capa: el endurecimiento del scope y la
 aprobación por reglas más finas quedan para M2.3.
+
+## Ledger de activos e hipótesis
+
+`ASSETS.md` y `HYPOTHESES.md` complementan el grafo `FACTS → INTENTS`:
+
+- `ASSETS.md` es el inventario de lo que existe (host, puerto, servicio, vhost,
+  path, api, auth, etc.), su padre, origen, evidencia, cobertura y hechos. La
+  cobertura es `SIN_PROBAR`, `EN_CURSO`, `CUBIERTO` o `DESCARTADO`.
+- `HYPOTHESES.md` es la cola de alternativas que no ejecutan por sí solas:
+  `NUEVA`, `EN_PRUEBA`, `PROMOVIDA:I-###` o `DESCARTADA`. Se promueven a una
+  intención OPEN cuando se decide ejecutarlas.
+
+`recon_state.py` es el escritor seguro (`asset add/set`, `hyp add/set`):
+asigna IDs, escapa celdas, guarda backup y valida toda la campaña con
+rollback. `validate.py` rechaza activos sin hechos existentes, duplicados por
+`(tipo, valor, padre)`, padres inexistentes o ciclos, coberturas/tipos
+inválidos, hipótesis sin activos/fuentes o con referencias inexistentes y
+estados inválidos. Las campañas legacy sin los archivos siguen validando.
+
+`context_digest.py` muestra cantidad de activos por cobertura, pendientes y
+hipótesis abiertas; `analyze.py` agrega cobertura, activos sin probar, hipótesis
+abiertas y costo/tokens por activo.
 
 ## Modelo proveedor-agnóstico
 
@@ -183,7 +207,8 @@ artefactos crudos (loot/logs) permanecen privados.
   y el corte por tokens/USD; `tests/test_untrusted_boundary.py` carga la
   extensión con los helpers de Pi 1.10.0 (se omite si Pi/Node no están
   instalados). `tests/test_tool_policy.py` verifica denegaciones, avisos de
-  scope y el log con el mismo mecanismo.
+  scope y el log con el mismo mecanismo. `tests/test_recon_state.py` cubre
+  `ASSETS.md`/`HYPOTHESES.md`, rollback, duplicados y ciclos.
 - `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
   `check-sanitized.sh`, `verify-evidence.sh`.
 - CI ejecuta lo mismo en cada push/PR.

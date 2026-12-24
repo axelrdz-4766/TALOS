@@ -13,8 +13,10 @@ SCRIPTS = REPO / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from campaign_budget import append_iteration, write_budget  # noqa: E402
 from campaign_lib import (  # noqa: E402
+    ASSET_COLUMNS,
     DEADEND_COLUMNS,
     FACT_COLUMNS,
+    HYPOTHESIS_COLUMNS,
     HINT_COLUMNS,
     INTENT_COLUMNS,
     METRIC_COLUMNS,
@@ -114,6 +116,42 @@ class DigestTests(unittest.TestCase):
             self.assertIn("## PRESUPUESTO DE CAMPAÑA", proc.stdout)
             self.assertIn("tokens 850/1000 (85.0%)", proc.stdout)
             self.assertIn("ATENCIÓN: presupuesto cerca del límite", proc.stdout)
+
+    def test_assets_and_pending_hypotheses_are_included(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            (campaign / "ASSETS.md").write_text(
+                "# ASSETS\n\n"
+                + render_table(
+                    ASSET_COLUMNS,
+                    [
+                        ["A-001", "port", "80/tcp", "—", "nmap", "loot/nmap.txt", "SIN_PROBAR", "F-002"],
+                        ["A-002", "service", "http", "A-001", "nmap", "loot/nmap.txt", "CUBIERTO", "F-002"],
+                    ],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "HYPOTHESES.md").write_text(
+                "# HYPOTHESES\n\n"
+                + render_table(
+                    HYPOTHESIS_COLUMNS,
+                    [["H-001", "A-001", "F-002", "probar /status", "200 con JSON", "1", "NUEVA"]],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("## ACTIVOS Y COBERTURA", proc.stdout)
+            self.assertIn("SIN_PROBAR=1 · EN_CURSO=0 · CUBIERTO=1", proc.stdout)
+            self.assertIn("A-001 [port] 80/tcp", proc.stdout)
+            self.assertIn("## HIPÓTESIS PENDIENTES", proc.stdout)
+            self.assertIn("H-001 activos=A-001", proc.stdout)
 
 
 if __name__ == "__main__":

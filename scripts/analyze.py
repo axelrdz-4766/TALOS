@@ -15,7 +15,7 @@ import argparse
 import json
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from statistics import mean, median
@@ -244,6 +244,17 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
     deadends = read_deadends(campaign)
     hints = read_hints(campaign)
     state = result["state"]
+    assets = result.get("assets", {})
+    hypotheses = result.get("hypotheses", {})
+    asset_coverage = Counter(asset["cobertura"] for asset in assets.values())
+    pending_assets = [
+        asset for asset in assets.values()
+        if asset["cobertura"] in {"SIN_PROBAR", "EN_CURSO"}
+    ]
+    pending_hypotheses = [
+        hypothesis for hypothesis in hypotheses.values()
+        if hypothesis["estado"] in {"NUEVA", "EN_PRUEBA"}
+    ]
     runs = scan_run_windows(campaign)
     executed_rows = [row for row in metrics if not is_rejected(row)]
     rejected_rows = [row for row in metrics if is_rejected(row)]
@@ -329,6 +340,10 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         f"{st['facts_failed']} FAILED · {st['facts_provisional']} PROVISIONAL",
         f"- Intenciones: {st['intents_total']} · {st['intents_done']} DONE · "
         f"{st['intents_dropped']} DROPPED · {st['intents_open']} OPEN",
+        f"- Activos: {len(assets)} · " + " · ".join(
+            f"{name}={asset_coverage.get(name, 0)}"
+            for name in ("SIN_PROBAR", "EN_CURSO", "CUBIERTO", "DESCARTADO")
+        ) + f" · Hipótesis pendientes: {len(pending_hypotheses)}",
         f"- Tiempo activo (ventanas de run): {format_duration(runs['active_seconds'])} · "
         f"pausas: {format_duration(runs['paused_seconds'])} · reloj total: {format_duration(runs['wall_seconds'])}"
         + (f" · {runs['runs']} run(s)" if runs["runs"] else ""),
@@ -366,6 +381,60 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
             f"- Costo reportado por Pi por hecho VERIFIED: {cost_per} · tokens por hecho VERIFIED: {tokens_per}",
             "",
         ]
+
+    if (campaign / "ASSETS.md").exists():
+        lines += [
+            "## Cobertura de activos",
+            "",
+            f"- Activos: {len(assets)} · "
+            + " · ".join(
+                f"{name}={asset_coverage.get(name, 0)}"
+                for name in ("SIN_PROBAR", "EN_CURSO", "CUBIERTO", "DESCARTADO")
+            ),
+        ]
+        if pending_assets:
+            lines.append("- Pendientes:")
+            for asset in sorted(pending_assets, key=lambda item: item["id"])[:15]:
+                lines.append(
+                    f"  - {asset['id']} [{asset['tipo']}] {asset['valor']} · "
+                    f"cobertura={asset['cobertura']} · padre={asset['padre']} · "
+                    f"hechos={','.join(asset['hechos'])}"
+                )
+            if len(pending_assets) > 15:
+                lines.append(f"  - … y {len(pending_assets) - 15} activo(s) más.")
+        else:
+            lines.append("- Sin activos pendientes.")
+        if budget.get("available") and assets:
+            total_cost = float(budget["totals"].get("cost_usd") or 0)
+            total_tokens = int(budget["totals"].get("total_tokens") or 0)
+            lines.append(
+                f"- Costo reportado por Pi por activo: ${total_cost / len(assets):.4f} · "
+                f"tokens por activo: {total_tokens / len(assets):.0f}"
+            )
+        lines += [
+            f"- Hipótesis: {len(hypotheses)} · pendientes: {len(pending_hypotheses)}",
+            "",
+        ]
+        if pending_hypotheses:
+            def hypothesis_priority(item: dict) -> int:
+                try:
+                    return int(item["prioridad"])
+                except (TypeError, ValueError):
+                    return 9999
+
+            lines.append("- Hipótesis abiertas:")
+            for hypothesis in sorted(
+                pending_hypotheses,
+                key=lambda item: (hypothesis_priority(item), item["id"]),
+            )[:10]:
+                lines.append(
+                    f"  - {hypothesis['id']} · prioridad={hypothesis['prioridad']} · "
+                    f"estado={hypothesis['estado']} · activos={','.join(hypothesis['activos'])} · "
+                    f"{hypothesis['hipotesis']}"
+                )
+            if len(pending_hypotheses) > 10:
+                lines.append(f"  - … y {len(pending_hypotheses) - 10} hipótesis más.")
+            lines.append("")
 
     lines += ["## Iteraciones por fase", ""]
     if phases:
@@ -469,6 +538,8 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         "deadends": deadends,
         "hints": hints,
         "budget": budget,
+        "assets": assets,
+        "hypotheses": hypotheses,
         "zero_streak": best_streak,
         "runs": runs,
         "executed_iters": len(executed_rows),

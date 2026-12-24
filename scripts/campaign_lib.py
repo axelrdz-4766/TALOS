@@ -35,6 +35,26 @@ METRIC_COLUMNS = [
     "seg",
 ]
 HINT_COLUMNS = ["fecha", "fase", "pista"]
+ASSET_COLUMNS = ["ID", "tipo", "valor", "padre", "origen", "evidencia", "cobertura", "hechos"]
+HYPOTHESIS_COLUMNS = ["ID", "activos", "fuentes", "hipotesis", "prediccion", "prioridad", "estado"]
+ASSET_TYPES = {
+    "host",
+    "port",
+    "service",
+    "vhost",
+    "path",
+    "api",
+    "auth",
+    "cred",
+    "tunnel",
+    "share",
+    "cert",
+    "subdomain",
+    "endpoint",
+    "url",
+}
+ASSET_COVERAGE = {"SIN_PROBAR", "EN_CURSO", "CUBIERTO", "DESCARTADO"}
+HYPOTHESIS_STATES = {"NUEVA", "EN_PRUEBA", "DESCARTADA"}
 
 SEP_CELL = "---"
 

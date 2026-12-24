@@ -28,6 +28,12 @@ cerradas. Emití el bloque de salida completo. Si esta iteración deja la caja e
 DONE o BLOCKED, completá también FINDINGS.md y POSTMORTEM.md antes de cerrar; el
 runner verifica ambos y, si faltan, reabre una iteración documental.
 
+Mantené el ledger de reconocimiento con
+`$TALOS_ROOT/scripts/recon_state.py`: `asset add/set` para `ASSETS.md` y
+`hyp add/set` para `HYPOTHESES.md`. Cada activo debe citar hechos existentes y
+cada hipótesis debe citar activos y hechos existentes. Una hipótesis no se
+ejecuta: se promueve a una intención OPEN cuando toca.
+
 No repitas lo que está en LAST CMDS. No saltees fases: podés cerrar la fase
 actual y abrir la siguiente cuando se cumplan los criterios de salida de
 metodologia.md (actualizá PHASE en STATE.md). No saltees gate.
