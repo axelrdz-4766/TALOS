@@ -1,7 +1,7 @@
 # Plan de implementación — ideas de ARTEX adaptadas a TALOS
 
 Fecha: 2026-12-23
-Estado: M0.1–M0.3, M1.1–M1.4, M2.1–M2.3 y M3.1 implementados; M3.2 propuesto.
+Estado: M0.1–M0.3, M1.1–M1.4, M2.1–M2.3 y M3.1–M3.2 implementados; M2.4 parking lot.
 Base: TALOS `main` en `94817dd`; referencia ARTEX v0.7.2 (2026-12-14)
 Decisión de presupuesto: tokens y USD (ambos).
 
@@ -660,11 +660,23 @@ egress por host; se valida en laboratorio antes de usarlo en una caja real.
 
 #### M3.2. Planner/worker y paralelismo
 
+**Estado:** implementado (2026-12-24).
+
 - Separar planner y worker, o usar modelo por rol, sólo si las métricas
   muestran que el agente único gasta demasiado contexto o no explora
   alternativas.
 - El costo puede subir; ARTEX lo justifica con una plataforma; TALOS debe
   justificarlo con números propios.
+
+**Decisión de implementación:** se implementó la separación **secuencial** y
+opt-in (`TALOS_PLANNER_WORKER=1`), no workers concurrentes. El planner usa
+`framework/PLANNER.md`, herramientas read-only (`read`), cadena opcional
+`TALOS_PLANNER_CHAIN` y devuelve un plan breve; el worker recibe el plan como
+`# PLAN DEL PLANNER` y ejecuta con su cadena (`TALOS_WORKER_CHAIN` o la
+principal). Cada llamada se registra en `spend.jsonl` con `role=planner|worker`
+y el plan queda en `logs/planner-plan-*.md`; `ANALYSIS.md` separa el gasto por
+rol. Si el planner falla, el worker sigue sin plan y el fallo queda visible; el
+costo adicional es intencional y medible. No hay paralelismo por defecto.
 
 ## 7. Orden de ejecución y entregables
 
@@ -681,8 +693,9 @@ M1.1 + M1.2, también implementado: el ledger de activos/hipótesis y la
 metodología de recon v2. M1.3/M1.4, implementados, cierran el aro de cobertura
 con el gate F1/F2 y las métricas/revisión de recon. M2.1–M2.3, implementados,
 suman búsqueda de trazas, failover de modelos y scope bloqueante con allowlist.
-M3.1 agrega un sandbox bubblewrap opcional y off por defecto. M3.2 queda
-condicionado a métricas que justifiquen planner/worker.
+M3.1 agrega un sandbox bubblewrap opcional y off por defecto. M3.2 quedó
+implementado como split secuencial planner/worker opt-in, con cadenas por rol
+y registro de costo; el paralelismo real sigue condicionado a métricas.
 
 ## 8. Riesgos y mitigaciones
 

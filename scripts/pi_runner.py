@@ -78,6 +78,7 @@ def main() -> int:
     tool_calls = 0
     tool_errors = 0
     assistant_messages = 0
+    last_assistant_text = ""
     usage = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "cost": 0.0}
     tool_stats: dict[str, dict] = {}
     raw_lines: list[str] = []
@@ -254,6 +255,8 @@ def main() -> int:
                         if isinstance(c, dict) and c.get("type") == "text"
                     ]
                     final_text = "".join(texts).strip()
+                    if final_text:
+                        last_assistant_text = final_text
                     if final_text and not msg_had_text_delta:
                         out(final_text)
                     thinking_texts = [
@@ -308,6 +311,7 @@ def main() -> int:
         "tool_stats": tool_stats,
         "raw_file": args.raw_file or "",
         "raw_tail": "\n".join(raw_lines[-20:])[:4000],
+        "final_text": last_assistant_text,
     }
     Path(args.summary_file).write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0

@@ -101,6 +101,7 @@ El harness no hardcodea modelo ni API key. La configuración vive en
 - `TALOS_LLM_CHAIN=` (opcional; cadena ordenada
   `provider:model,provider:model`) o `PI_FALLBACKS=` (fallbacks después del
   perfil primario)
+- `TALOS_PLANNER_WORKER=0` (opcional; `1` activa planner/worker secuencial)
 - `VENICE_API_KEY=...` (si está definida en `harness.env`, manda sobre una
   `VENICE_API_KEY` exportada en la shell; si no, Pi usa la del entorno o una
   credencial guardada con `pi /login` / `pi auth login <provider> --api-key`)
@@ -296,6 +297,19 @@ reintenta infinitamente. El failover se ve en el log, en `spend.jsonl` (cada
 intento con `attempt`, `attempt_total` y `failover_reason`) y en una línea
 `model_used` por iteración en `RUNMETA`; si toda la cadena falla, queda
 `STATUS: BLOCKED` con el motivo.
+
+### Planner/worker opcional
+
+Con `TALOS_PLANNER_WORKER=1`, cada iteración normal llama primero a un planner
+con `framework/PLANNER.md` y herramientas read-only (`read`), y después al
+worker con el protocolo completo. El plan se antepone al prompt del worker como
+`# PLAN DEL PLANNER` y queda auditado en `logs/planner-plan-*.md`. Las cadenas
+por rol son opcionales: `TALOS_PLANNER_CHAIN` y `TALOS_WORKER_CHAIN`; si faltan
+usan la cadena principal. Cada llamada se registra en `spend.jsonl` con
+`role=planner|worker`, y `RUNMETA.md` guarda ambas cadenas. Si el planner falla,
+el worker sigue sin plan y el fallo queda visible. Está **off por defecto**,
+duplica las llamadas al modelo y es secuencial: no hay workers concurrentes.
+`ANALYSIS.md` separa el gasto por rol cuando hay planner/worker.
 
 ### Búsqueda en trazas
 
@@ -493,7 +507,7 @@ disciplina del operador.
 ## Estructura
 
 ```
-framework/     AGENT.md, metodologia.md, herramientas.md, templates/, playbooks/, extensions/
+framework/     AGENT.md, PLANNER.md, metodologia.md, herramientas.md, templates/, playbooks/, extensions/
 scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py,
                analyze.py, review.sh, migrate_campaign.py, record_iteration.py,
                report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh,

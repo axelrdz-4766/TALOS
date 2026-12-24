@@ -207,6 +207,8 @@ def _raw_entry(path: Path) -> dict:
         "source": "sync",
         **usage,
     }
+    if "planner" in path.name:
+        entry["role"] = "planner"
     entry["total_tokens"] = sum(entry[key] for key in TOKEN_KEYS)
     return entry
 
@@ -241,6 +243,7 @@ def append_iteration(
     attempt: int = 1,
     attempt_total: int = 1,
     failover_reason: str = "",
+    role: str = "",
 ) -> bool:
     input_tokens = int(summary.get("input_tokens") or 0)
     output_tokens = int(summary.get("output_tokens") or 0)
@@ -272,6 +275,8 @@ def append_iteration(
         entry["attempt"] = int(attempt)
         entry["attempt_total"] = int(attempt_total)
         entry["failover_reason"] = failover_reason
+    if role:
+        entry["role"] = role
     return bool(_append_entries(campaign, [entry]))
 
 
@@ -285,17 +290,32 @@ def totals(entries: list[dict]) -> dict:
         "total_tokens": 0,
         "cost_usd": 0.0,
     }
+    by_role: dict[str, dict] = {}
     for entry in entries:
         result["input_tokens"] += int(entry.get("input_tokens") or 0)
         result["output_tokens"] += int(entry.get("output_tokens") or 0)
         result["cache_read_tokens"] += int(entry.get("cache_read_tokens") or 0)
         result["cache_write_tokens"] += int(entry.get("cache_write_tokens") or 0)
-        if entry.get("total_tokens"):
-            result["total_tokens"] += int(entry.get("total_tokens") or 0)
-        else:
-            result["total_tokens"] += sum(int(entry.get(key) or 0) for key in TOKEN_KEYS)
-        result["cost_usd"] += float(entry.get("cost_usd") or 0)
+        entry_tokens = (
+            int(entry.get("total_tokens") or 0)
+            if entry.get("total_tokens")
+            else sum(int(entry.get(key) or 0) for key in TOKEN_KEYS)
+        )
+        entry_cost = float(entry.get("cost_usd") or 0)
+        result["total_tokens"] += entry_tokens
+        result["cost_usd"] += entry_cost
+        role = str(entry.get("role") or "sin_rol")
+        item = by_role.setdefault(
+            role, {"attempts": 0, "total_tokens": 0, "cost_usd": 0.0}
+        )
+        item["attempts"] += 1
+        item["total_tokens"] += entry_tokens
+        item["cost_usd"] += entry_cost
     result["cost_usd"] = round(result["cost_usd"], 6)
+    result["by_role"] = {
+        role: {**values, "cost_usd": round(values["cost_usd"], 6)}
+        for role, values in sorted(by_role.items())
+    }
     return result
 
 
@@ -403,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     append.add_argument("--attempt", type=int, default=1)
     append.add_argument("--attempt-total", type=int, default=1)
     append.add_argument("--failover-reason", default="")
+    append.add_argument("--role", default="")
 
     check = sub.add_parser("check", help="evaluar presupuesto y devolver 0/10/11")
     check.add_argument("campaign")
@@ -447,6 +468,7 @@ def main(argv: list[str] | None = None) -> int:
                 attempt=args.attempt,
                 attempt_total=args.attempt_total,
                 failover_reason=args.failover_reason,
+                role=args.role,
             )
             if added:
                 data = status(campaign)

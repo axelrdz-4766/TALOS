@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.4)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.5)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -627,3 +627,10 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
 - `run.sh` admite una cadena ordenada de modelos (`TALOS_LLM_CHAIN` o
   `PI_FALLBACKS`), prueba cada perfil una sola vez y registra el cambio; si la
   cadena se agota, bloquea la campaña.
+
+## Diff v3.4 → v3.5 (sandbox y planner/worker opcionales)
+- `TALOS_BASH_SANDBOX=bwrap` ejecuta cada bash en bubblewrap: raíz read-only,
+  caja read-write y red `share`/`none`. Sigue off por defecto.
+- `TALOS_PLANNER_WORKER=1` agrega una llamada read-only de planner antes del
+  worker; el plan se antepone al prompt y queda auditado. Es secuencial, no
+  paralelo, y duplica las llamadas al modelo.

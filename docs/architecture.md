@@ -5,6 +5,7 @@
 | Pieza | Rol |
 | --- | --- |
 | `framework/AGENT.md` | system prompt que reemplaza el de Pi en cada iteración |
+| `framework/PLANNER.md` | system prompt del rol planner (plan breve, read-only) |
 | `framework/metodologia.md` | protocolo (fases, invariantes, patrones P1–P17) |
 | `framework/templates/` | estado inicial de una caja (FACTS, INTENTS, STATE, ...) |
 | `framework/playbooks/` | recetas validadas por producto |
@@ -73,6 +74,9 @@
    de activos/hipótesis con `recon_state.py`; el runner guarda
    `logs/state-manifest.json` antes de cada llamada a Pi y verifica después que
    no se hayan borrado hechos ni reabierto intenciones.
+   Con `TALOS_PLANNER_WORKER=1`, después del digest se ejecuta el planner con
+   `PLANNER.md` y herramientas `read`; su plan se antepone al prompt del worker
+   y se registra con `role=planner` en `spend.jsonl`.
 5. `record_iteration.py` calcula deltas (hechos VERIFIED, DROPPED) y añade la
    fila a `metrics.md`. `progress_guard.py` mantiene la racha de iteraciones sin
    VERIFIED (excluyendo rechazos), inyecta una revisión de cobertura al alcanzar
@@ -215,6 +219,17 @@ motivo. Cuando la cadena se agota, la campaña queda `BLOCKED`; no hay reintento
 infinitos. El perfil primario de la cadena es el que usan `--tui`, el chequeo de
 credenciales y los campos de cabecera de `RUNMETA`.
 
+## Planner/worker opcional
+
+`TALOS_PLANNER_WORKER=1` separa la decisión de la ejecución en dos llamadas
+secuenciales. El planner usa `PLANNER.md`, sólo la herramienta `read`, la
+cadena `TALOS_PLANNER_CHAIN` (o la principal) y devuelve un plan breve; el
+worker recibe ese texto como `# PLAN DEL PLANNER` y ejecuta con
+`TALOS_WORKER_CHAIN`. El plan queda en `logs/planner-plan-*.md`. Cada intento
+de cada rol se anota en `logs/spend.jsonl` con `role=planner|worker`; un fallo
+del planner no detiene al worker, pero queda en el log. Está off por defecto,
+duplica las llamadas y no introduce workers concurrentes.
+
 ## Sandbox opcional
 
 `TALOS_BASH_SANDBOX=off` (default) deja el bash normal. Con `bwrap`, el guard
@@ -271,6 +286,8 @@ artefactos crudos (loot/logs) permanecen privados.
   scope, la allowlist y los falsos positivos (`--resolve`/`Host:`).
   `tests/test_sandbox.py` cubre el wrapper, el guard y (si hay bwrap) el
   filesystem read-only/read-write.
+  `tests/test_planner_worker.py` cubre el plan inyectado, el fallo del planner
+  y el registro de roles/costos.
 - `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
   `check-sanitized.sh`, `verify-evidence.sh`.
 - CI ejecuta lo mismo en cada push/PR.

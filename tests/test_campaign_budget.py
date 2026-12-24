@@ -118,6 +118,38 @@ class CampaignBudgetTests(unittest.TestCase):
             self.assertFalse(second)
             self.assertEqual(len(read_spend(campaign)), 1)
 
+    def test_role_breakdown_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            (campaign / "logs").mkdir(parents=True)
+            write_budget(campaign, max_tokens=1000, max_usd=0, warn_pct=80)
+            append_iteration(
+                campaign,
+                iteration=1,
+                summary=summary(tokens=30, cost=0.01),
+                rejected=False,
+                provider="plan",
+                model="planner-model",
+                raw_file="pi-plan-iter1.jsonl",
+                role="planner",
+            )
+            append_iteration(
+                campaign,
+                iteration=1,
+                summary=summary(tokens=100, cost=0.25),
+                rejected=False,
+                provider="work",
+                model="worker-model",
+                raw_file="pi-work-iter1.jsonl",
+                role="worker",
+            )
+            data = status(campaign)
+            self.assertEqual(data["totals"]["by_role"]["planner"]["attempts"], 1)
+            self.assertEqual(data["totals"]["by_role"]["planner"]["total_tokens"], 30)
+            self.assertAlmostEqual(data["totals"]["by_role"]["planner"]["cost_usd"], 0.01)
+            self.assertEqual(data["totals"]["by_role"]["worker"]["total_tokens"], 100)
+            self.assertEqual(data["totals"]["total_tokens"], 130)
+
     def test_sync_imports_raw_usage_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             campaign = Path(tmp) / "box"

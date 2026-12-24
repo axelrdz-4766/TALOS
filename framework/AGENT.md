@@ -40,6 +40,9 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
 - Si el prompt de la iteración incluye un `# DIGEST DE ESTADO`, usalo como
   fuente primaria; no re-leas completos FACTS/INTENTS/STATE/HINTS salvo que falte
   un dato. La metodología se consulta por secciones cuando hace falta.
+- Si el prompt incluye `# PLAN DEL PLANNER`, es una propuesta del rol planner:
+  contrastala con el digest/estado y ejecutá con el protocolo completo; no es
+  una orden infalible ni reemplaza la validación.
 - Python bajo PEP 668: `uv tool` o `pipx`, nunca `pip` global.
 - Si `TALOS_BASH_SANDBOX=bwrap`, cada `bash` corre en un sandbox read-only
   fuera de la caja; escribí en la carpeta de la caja (o `/tmp`) y no intentes

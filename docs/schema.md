@@ -186,7 +186,8 @@ desactiva; `warn_pct` va de 0 a 100.
 failover, por intento, con `ts`, `iter`, `provider`, `model`, tokens de
 entrada/salida/cache, `total_tokens`, `cost_usd`, `rc`, `rejected`, `timed_out`,
 `seconds` y `raw_file`. Con más de un intento o un fallo se agregan `attempt`,
-`attempt_total` y `failover_reason`. Los logs
+`attempt_total` y `failover_reason`; con planner/worker se agrega
+`role=planner|worker`. Los logs
 históricos `logs/pi-*.jsonl` se importan una vez al configurar el presupuesto,
 si todavía no estaban en el ledger. `total_tokens` suma entrada + salida +
 cache read + cache write. `scripts/campaign_budget.py check` devuelve 0

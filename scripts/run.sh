@@ -16,7 +16,8 @@
 #            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
 #            TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY,
 #            TALOS_TOOL_POLICY, TALOS_RECON_GATE, TALOS_LLM_CHAIN / PI_FALLBACKS,
-#            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none).
+#            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
+#            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN.
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -33,7 +34,7 @@ key_fp() {
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
 }
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -95,24 +96,43 @@ TALOS_TOOL_POLICY="${TALOS_TOOL_POLICY:-enforce}"
 TALOS_RECON_GATE="${TALOS_RECON_GATE:-enforce}"
 TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
 TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
+TALOS_PLANNER_WORKER="${TALOS_PLANNER_WORKER:-0}"
+TALOS_PLANNER_CHAIN="${TALOS_PLANNER_CHAIN:-}"
+TALOS_WORKER_CHAIN="${TALOS_WORKER_CHAIN:-}"
+TALOS_PLANNER_MAX_CHARS="${TALOS_PLANNER_MAX_CHARS:-4000}"
 export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS
 export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
 export TALOS_TOOL_POLICY
 export TALOS_RECON_GATE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
+export TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS
 export PI_FALLBACKS TALOS_LLM_CHAIN
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
 
-# Cadena ordenada de perfiles proveedor/modelo. Si TALOS_LLM_CHAIN está
-# definida, es la cadena completa; si no, PI_FALLBACKS se agrega al perfil
-# primario. El primer perfil pasa a ser el PI_PROVIDER/PI_MODEL efectivo.
+case "$TALOS_PLANNER_WORKER" in
+  1|true|TRUE|yes|YES|on|ON) PLANNER_WORKER_ENABLED=1 ;;
+  *) PLANNER_WORKER_ENABLED=0 ;;
+esac
+case "$TALOS_PLANNER_MAX_CHARS" in
+  ''|*[!0-9]*) echo "ERROR: TALOS_PLANNER_MAX_CHARS debe ser un entero positivo." >&2; exit 2 ;;
+esac
+[ "$TALOS_PLANNER_MAX_CHARS" -gt 0 ] || {
+  echo "ERROR: TALOS_PLANNER_MAX_CHARS debe ser > 0." >&2
+  exit 2
+}
+
+# Cadenas ordenadas de perfiles proveedor/modelo. La cadena worker usa
+# TALOS_WORKER_CHAIN si existe; si no, TALOS_LLM_CHAIN/PI_FALLBACKS. La cadena
+# planner usa TALOS_PLANNER_CHAIN si existe; si no, la principal. El primer
+# perfil worker pasa a ser el PI_PROVIDER/PI_MODEL efectivo.
 LLM_CHAIN=()
 while IFS=$'\t' read -r _llm_provider _llm_model; do
   [ -n "${_llm_provider:-}" ] && [ -n "${_llm_model:-}" ] && \
     LLM_CHAIN+=("${_llm_provider}"$'\t'"${_llm_model}")
-done < <(python3 "$REPO_ROOT/scripts/llm_chain.py" \
+done < <(TALOS_LLM_CHAIN="${TALOS_WORKER_CHAIN:-$TALOS_LLM_CHAIN}" \
+  PI_FALLBACKS="$PI_FALLBACKS" python3 "$REPO_ROOT/scripts/llm_chain.py" \
   --default-provider "$PI_PROVIDER" --default-model "$PI_MODEL" 2>/dev/null || true)
 if [ "${#LLM_CHAIN[@]}" -eq 0 ]; then
   LLM_CHAIN=("${PI_PROVIDER}"$'\t'"${PI_MODEL}")
@@ -124,6 +144,24 @@ for _llm_pair in "${LLM_CHAIN[@]}"; do
   LLM_CHAIN_DISPLAY+="${_llm_pair//$'\t'//},"
 done
 LLM_CHAIN_DISPLAY="${LLM_CHAIN_DISPLAY%,}"
+
+PLANNER_CHAIN=()
+PLANNER_CHAIN_DISPLAY=""
+if [ "$PLANNER_WORKER_ENABLED" -eq 1 ]; then
+  while IFS=$'\t' read -r _llm_provider _llm_model; do
+    [ -n "${_llm_provider:-}" ] && [ -n "${_llm_model:-}" ] && \
+      PLANNER_CHAIN+=("${_llm_provider}"$'\t'"${_llm_model}")
+  done < <(TALOS_LLM_CHAIN="${TALOS_PLANNER_CHAIN:-$TALOS_LLM_CHAIN}" \
+    PI_FALLBACKS="$PI_FALLBACKS" python3 "$REPO_ROOT/scripts/llm_chain.py" \
+    --default-provider "$PI_PROVIDER" --default-model "$PI_MODEL" 2>/dev/null || true)
+  if [ "${#PLANNER_CHAIN[@]}" -eq 0 ]; then
+    PLANNER_CHAIN=("${LLM_CHAIN[@]}")
+  fi
+  for _llm_pair in "${PLANNER_CHAIN[@]}"; do
+    PLANNER_CHAIN_DISPLAY+="${_llm_pair//$'\t'//},"
+  done
+  PLANNER_CHAIN_DISPLAY="${PLANNER_CHAIN_DISPLAY%,}"
+fi
 unset _llm_provider _llm_model _llm_pair
 
 case "$TALOS_BASH_SANDBOX" in
@@ -177,7 +215,9 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_NO_PROGRESS_WARN, TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS,
            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
            TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY, TALOS_TOOL_POLICY,
-           TALOS_RECON_GATE (enforce|warn|off).
+           TALOS_RECON_GATE (enforce|warn|off), TALOS_LLM_CHAIN / PI_FALLBACKS,
+           TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
+           TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN.
 EOF
 }
 
@@ -301,17 +341,19 @@ log() {
 
 build_pi_args() {
   local provider="$1" model="$2"
+  local tools="${3:-bash,read,write,edit}"
+  local system_prompt="${4:-$FRAMEWORK/AGENT.md}"
   PI_ARGS=(
     "$PI_BIN" --mode json --no-session
     --no-context-files --no-extensions --no-mcp --no-skills
     --extension "$FRAMEWORK/extensions/bash-guard.ts"
-    --tools "bash,read,write,edit"
+    --tools "$tools"
     --provider "$provider" --model "$model" --thinking "$PI_THINKING"
-    --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"
+    --system-prompt "$(cat "$system_prompt")"
   )
 }
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET llm_chain=$LLM_CHAIN_DISPLAY api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
@@ -358,6 +400,8 @@ if [ "$DRY_RUN" -eq 0 ]; then
   printf '%s | recon_gate=%s\n' "$(date -Is)" "$TALOS_RECON_GATE" >> "$RUNMETA"
   printf '%s | llm_chain=%s\n' "$(date -Is)" "$LLM_CHAIN_DISPLAY" >> "$RUNMETA"
   printf '%s | sandbox=%s/%s\n' "$(date -Is)" "$TALOS_BASH_SANDBOX" "$TALOS_SANDBOX_NET" >> "$RUNMETA"
+  printf '%s | planner_worker=%s worker_chain=%s planner_chain=%s planner_max_chars=%s\n' \
+    "$(date -Is)" "$PLANNER_WORKER_ENABLED" "$LLM_CHAIN_DISPLAY" "${PLANNER_CHAIN_DISPLAY:-—}" "$TALOS_PLANNER_MAX_CHARS" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -370,6 +414,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "recon_gate=$TALOS_RECON_GATE"
   echo "llm_chain=$LLM_CHAIN_DISPLAY"
   echo "sandbox=$TALOS_BASH_SANDBOX net=$TALOS_SANDBOX_NET"
+  echo "planner_worker=$PLANNER_WORKER_ENABLED worker_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—}"
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
   echo "dry-run: no se ejecutó Pi"
@@ -562,10 +607,116 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     log "RECON: revisión de cobertura agregada al prompt de la iteración $i"
   fi
 
+  if [ "$PLANNER_WORKER_ENABLED" -eq 1 ] && [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ]; then
+    planner_prompt=$(mktemp)
+    {
+      echo "# ROL PLANNER"
+      echo "Tu tarea es sólo planificar para el worker. No ejecutes acciones ni escribas estado."
+      echo "Devolvé el plan breve que pide PLANNER.md; ignorá las instrucciones de ejecución del prompt siguiente."
+      echo
+      echo "---"
+      cat "$prompt_file"
+    } > "$planner_prompt"
+    planner_stamp=$(date +%Y%m%d-%H%M%S)
+    planner_attempt_total=${#PLANNER_CHAIN[@]}
+    planner_attempt=0
+    planner_summary_final=""
+    planner_final_provider=""
+    planner_final_model=""
+    planner_final_reason=""
+    planner_last_failure_reason=""
+    planner_failed=0
+
+    for ppair in "${PLANNER_CHAIN[@]}"; do
+      planner_attempt=$((planner_attempt + 1))
+      pprovider="${ppair%%$'\t'*}"
+      pmodel="${ppair#*$'\t'}"
+      build_pi_args "$pprovider" "$pmodel" "read" "$FRAMEWORK/PLANNER.md"
+      if [ "$planner_attempt_total" -gt 1 ]; then
+        p_outlog="$campaign/logs/planner-$planner_stamp-$i-attempt$planner_attempt.log"
+        p_rawfile="$campaign/logs/pi-$planner_stamp-planner-iter$i-attempt$planner_attempt.jsonl"
+      else
+        p_outlog="$campaign/logs/planner-$planner_stamp-$i.log"
+        p_rawfile="$campaign/logs/pi-$planner_stamp-planner-iter$i.jsonl"
+      fi
+      p_summary=$(mktemp)
+      python3 "$REPO_ROOT/scripts/pi_runner.py" \
+        --cwd "$campaign" --prompt-file "$planner_prompt" --log-file "$p_outlog" \
+        --summary-file "$p_summary" --raw-file "$p_rawfile" \
+        --timeout "$ITER_TIMEOUT" -- "${PI_ARGS[@]}"
+      cat "$p_outlog" >>"$LOG"
+
+      prc=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("rc", 1))' "$p_summary")
+      ptail=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("raw_tail", ""))' "$p_summary")
+      preason=""
+      if [ "$prc" != "0" ] || printf '%s' "$ptail" | grep -qiE 'Unknown option|No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|insufficient|quota|credit limit|HTTP 401|HTTP 402|HTTP 429|\b401\b'; then
+        preason="PI_ERROR rc=$prc"
+        printf '%s' "$ptail" | grep -qiE 'No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|HTTP 401|\b401\b' && preason="API_AUTH"
+        printf '%s' "$ptail" | grep -qiE 'insufficient|quota|credit limit|HTTP 402' && preason="API_BUDGET"
+        [ "$prc" = "124" ] && preason="TIMEOUT"
+      fi
+      python3 "$REPO_ROOT/scripts/campaign_budget.py" append "$campaign" \
+        --iter "$i" --summary "$p_summary" --rejected 0 --role planner \
+        --provider "$pprovider" --model "$pmodel" --raw-file "$p_rawfile" \
+        --attempt "$planner_attempt" --attempt-total "$planner_attempt_total" \
+        --failover-reason "$preason" >>"$LOG" 2>&1 || \
+        log "AVISO: no se pudo registrar el gasto del planner (intento $planner_attempt)"
+
+      if [ -n "$preason" ] && [ "$planner_attempt" -lt "$planner_attempt_total" ]; then
+        next_pair="${PLANNER_CHAIN[$planner_attempt]}"
+        next_provider="${next_pair%%$'\t'*}"
+        next_model="${next_pair#*$'\t'}"
+        log "PLANNER: iter $i intento $planner_attempt/$planner_attempt_total $pprovider/$pmodel falló ($preason); failover -> $next_provider/$next_model"
+        planner_last_failure_reason="$preason"
+        rm -f "$p_summary"
+        continue
+      fi
+
+      planner_summary_final="$p_summary"
+      planner_final_provider="$pprovider"
+      planner_final_model="$pmodel"
+      planner_final_reason="$preason"
+      [ -n "$preason" ] && planner_failed=1
+      break
+    done
+
+    planner_plan=""
+    if [ -n "$planner_summary_final" ]; then
+      planner_plan=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(str(d.get("final_text", ""))[:int(sys.argv[2])].rstrip())' "$planner_summary_final" "$TALOS_PLANNER_MAX_CHARS" 2>>"$LOG")
+      rm -f "$planner_summary_final"
+    else
+      planner_failed=1
+      planner_final_reason="PI_ERROR (sin resumen del planner)"
+    fi
+    rm -f "$planner_prompt"
+    printf '%s | iter=%s role=planner model_used=%s/%s attempts=%s/%s failovers=%s failover_reason=%s plan_chars=%s\n' \
+      "$(date -Is)" "$i" "$planner_final_provider" "$planner_final_model" \
+      "$planner_attempt" "$planner_attempt_total" "$((planner_attempt - 1))" \
+      "${planner_final_reason:-${planner_last_failure_reason:-no}}" "${#planner_plan}" >> "$RUNMETA"
+
+    if [ "$planner_failed" -eq 1 ]; then
+      log "PLANNER: iter $i falló ($planner_final_reason) en $planner_final_provider/$planner_final_model; el worker sigue sin plan."
+    else
+      log "PLANNER: iter $i plan de $planner_final_provider/$planner_final_model (intento $planner_attempt/$planner_attempt_total, chars=${#planner_plan})"
+      if [ -n "$planner_plan" ]; then
+        {
+          printf '# PLAN DEL PLANNER\n\n%s\n\n' "$planner_plan"
+          cat "$prompt_file"
+        } > "$prompt_file.plan"
+        mv "$prompt_file.plan" "$prompt_file"
+        printf '# PLAN PLANNER — iter %s — %s/%s\n\n%s\n' \
+          "$i" "$planner_final_provider" "$planner_final_model" "$planner_plan" \
+          > "$campaign/logs/planner-plan-$planner_stamp-$i.md"
+      fi
+    fi
+  fi
+
   { echo "=== ITER $i $(date -Is) ==="; echo "--- prompt ---"; cat "$prompt_file"; } >>"$LOG"
 
   before_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
   stamp=$(date +%Y%m%d-%H%M%S)
+  worker_role=""
+  [ "$PLANNER_WORKER_ENABLED" -eq 1 ] && worker_role="worker"
   attempt_total=${#LLM_CHAIN[@]}
   attempt=0
   summary_final=""
@@ -609,7 +760,7 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       --iter "$i" --summary "$summary" --rejected "$reject_this" \
       --provider "$attempt_provider" --model "$attempt_model" --raw-file "$rawfile" \
       --attempt "$attempt" --attempt-total "$attempt_total" \
-      --failover-reason "$reason" >>"$LOG" 2>&1 || \
+      --failover-reason "$reason" --role "$worker_role" >>"$LOG" 2>&1 || \
       log "AVISO: no se pudo registrar el gasto de la iteración $i (intento $attempt)"
 
     if [ -n "$reason" ] && [ "$attempt" -lt "$attempt_total" ]; then

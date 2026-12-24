@@ -7,6 +7,10 @@ releerla entera en cada iteración. Si no hay DIGEST (por ejemplo, una iteració
 de corrección de validación), leé los archivos que correspondan. Revisá el
 tablero de la fase actual.
 
+Si el prompt incluye `# PLAN DEL PLANNER`, tratalo como una propuesta del rol
+planner: verificala contra el digest y el estado antes de ejecutar. El plan no
+reemplaza el protocolo ni la validación.
+
 Tomá la única intención OPEN válida. Si no hay ninguna, creá exactamente una
 desde hechos VERIFIED o FAILED existentes, alineada al objetivo, con `cmd`,
 `effect`, `gate` y una `familia` estable de primitiva, y ejecutala. Un rango,

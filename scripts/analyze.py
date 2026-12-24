@@ -500,8 +500,19 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
             "",
             f"- {budget['line']}",
             f"- Costo reportado por Pi por hecho VERIFIED: {cost_per} · tokens por hecho VERIFIED: {tokens_per}",
-            "",
         ]
+        roles = budget["totals"].get("by_role", {})
+        role_parts = []
+        for role in ("planner", "worker"):
+            values = roles.get(role)
+            if values:
+                role_parts.append(
+                    f"{role}={values['attempts']} intento(s), "
+                    f"{values['total_tokens']} tokens, ${values['cost_usd']:.4f}"
+                )
+        if role_parts:
+            lines.append("- Gasto por rol: " + " · ".join(role_parts))
+        lines.append("")
 
     if (campaign / "ASSETS.md").exists():
         lines += [
