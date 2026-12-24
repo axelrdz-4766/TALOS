@@ -184,17 +184,23 @@ El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej
 entrega la terminal a Pi. `talos --h` / `talos --help` muestran el banner y la
 ayuda completa.
 
-## Guard de timeouts y exploits
+## Guard de presupuesto y exploits
 
-`run.sh` carga la extensión `framework/extensions/bash-guard.ts` (hook
-`tool_call` de Pi). El guard:
+`run.sh` carga la extensión `framework/extensions/bash-guard.ts` (hooks
+`tool_call` y `tool_result` de Pi). El guard:
 
 - pone y recorta el `timeout` de cada comando bash: cap por defecto 180 s
   (`TALOS_BASH_TIMEOUT`), y nunca más que el tiempo restante de la iteración;
 - reserva los últimos 60 s (`TALOS_TOOL_RESERVE`) para que el agente escriba
   estado y cierre;
-- bloquea `find /` y `grep -R /` sobre la raíz, que son los comandos que más
-  veces agotan una iteración.
+- limita las llamadas de acción (`bash`/`read`): aviso a las 12
+  (`TALOS_TOOL_WARN_AT`) y corte duro a las 16 (`TALOS_MAX_TOOL_CALLS`). Las
+  escrituras de estado con `write`/`edit` no cuentan;
+- trunca la salida de bash que ve el modelo a 16.000 caracteres, conservando
+  inicio y fin (`TALOS_BASH_RESULT_CHARS`; 0 lo desactiva). Esto no es el
+  recorte de consola: el log completo queda si el comando redirige con `tee`;
+- bloquea `find /`, `grep -R /` y `searchsploit -p` (este último intenta usar
+  xclip y puede colgar la iteración).
 
 Para buscar y traer exploits de Exploit-DB:
 
@@ -215,7 +221,9 @@ modo JSON y `pi_runner.py` traduce el stream a texto legible en tiempo real
 (`[thinking]`, texto del asistente, `[tool] ...`, resultados truncados). No es
 la TUI de Pi, pero ves lo que decide y ejecuta mientras pasa. El JSONL completo
 queda en `logs/pi-*.jsonl` (privado) para análisis posterior. `PI_TOOL_OUTPUT_CHARS`
-controla cuánto se muestra de cada resultado (default 400; 0 lo oculta).
+controla cuánto se muestra de cada resultado en la terminal (default 400; 0 lo
+oculta). El truncado que ve el modelo es independiente: lo aplica el guard con
+`TALOS_BASH_RESULT_CHARS`.
 
 Si prefieres pilotar a mano con la terminal de Pi, `--tui` abre la interfaz
 interactiva con el mismo system prompt y en la carpeta de la caja. Ojo: en ese

@@ -45,6 +45,11 @@
    resultados truncados a `PI_TOOL_OUTPUT_CHARS`), guarda el JSONL completo en
    `logs/pi-*.jsonl`, cuenta tool calls/duración/errores y suma tokens/coste de
    `message_end`. Cada iteración deja además `logs/iter-*.log`.
+   La extensión `framework/extensions/bash-guard.ts` aplica el presupuesto antes
+   de cada tool: timeout de bash, tope de llamadas de acción (bash/read), bloqueo
+   de `find /`/`grep -R /`/`searchsploit -p` y truncado de la salida de bash que
+   ve el modelo (inicio+fin), sin tocar el artefacto que el comando haya volcado
+   a `logs/`.
 4. El agente lee `metodologia.md`, `STATE.md`, `FACTS.md`, `INTENTS.md`, ejecuta
    **una** intención OPEN y actualiza los archivos.
 5. `record_iteration.py` calcula deltas (hechos VERIFIED, DROPPED) y añade la

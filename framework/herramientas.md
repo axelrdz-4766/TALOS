@@ -34,7 +34,8 @@ al campo JSON del fetch interno.
 ## Exploits y búsqueda de PoCs
 - `searchsploit` (Exploit-DB local): `searchsploit <producto>`, `--cve <CVE>`,
   `-j <ID>` para obtener la ruta exacta en JSON, `-u` para actualizar la base.
-  Evitar `-p` en pipes (lanza xclip y puede colgar); usar `-j`.
+  El guard bloquea `-p` (lanza xclip y puede colgar); usar `-j` o
+  `exploit-fetch`.
 - `tools/exploit-fetch` (alias local `exploit-fetch`): `search`, `get <ID>`
   (copia a `notes/exploits/` o descarga si no está local) y `update`.
 - No hace falta `find /` para localizar exploits: la base vive en

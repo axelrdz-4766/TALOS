@@ -103,6 +103,13 @@ como `GATE_APROBADO` automático.
 ## Presupuesto y registros
 - Una iteración completa (razonamiento + tools) tiene timeout total (default
   900 s). No gastes la mayor parte en un solo comando.
+- El guard cuenta llamadas de acción (bash/read): avisa a las 12 y corta a las
+  16 (`TALOS_MAX_TOOL_CALLS`). Las actualizaciones de estado con write/edit no
+  cuentan: usalas para cerrar cuando el guard te avise. No uses bash para
+  reescribir tablas si el presupuesto de acción ya está agotado.
+- La salida de bash que ves se trunca a ~16k caracteres (inicio y fin) por
+  defecto (`TALOS_BASH_RESULT_CHARS`). El log completo sólo queda si lo
+  redirigís con tee; para el detalle usá grep/read sobre el artefacto.
 - Cap por comando: 120-180 s, con `timeout` explícito. Antes de un barrido masivo
   (p. ej. 65k puertos vía SSRF), medí la tasa con una muestra y estimá el tiempo;
   si no cabe, usá lista acotada (top-ports/curadas) o partí en lotes con
@@ -161,8 +168,8 @@ Si una herramienta falla, leé el error; no la reinstales.
 - `exploit-fetch search <términos>` lista resultados y
   `exploit-fetch update` ejecuta `searchsploit -u`. Si el ID no está en la base
   local, `exploit-fetch get` intenta descargarlo de Exploit-DB.
-- Evitá `searchsploit -p` en comandos capturados por el harness: intenta copiar
-  la ruta a xclip y puede quedar colgado. Usá `-j` o `exploit-fetch`.
+- El guard bloquea `searchsploit -p`: intenta copiar la ruta a xclip y puede
+  quedar colgado. Usá `-j` o `exploit-fetch`.
 - `searchsploit` ya está instalado en el host; no lo reinstales.
 - Prohibido `find /` y `grep -R /`: acotá a `/usr/share/exploitdb`,
   `~/wordlists` o la carpeta de la caja, y usá `timeout`. El guard de Pi bloquea

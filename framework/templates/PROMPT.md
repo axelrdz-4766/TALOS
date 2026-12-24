@@ -5,9 +5,11 @@ Tomá la única intención OPEN válida. Si no hay ninguna, creá exactamente un
 desde hechos VERIFIED o FAILED existentes, alineada al objetivo, con `cmd`,
 `effect` y `gate` correctos, y ejecutala.
 
-Una sola intención por iteración. Máximo 12 llamadas a herramienta. Todo con
-tee al log. No ejecutes si `gate` es `PENDIENTE`; en ese caso solo cerrá la
-iteración esperando aprobación.
+Una sola intención por iteración. Presupuesto de acción: apuntá a ≤12 llamadas
+bash/read; el guard avisa a las 12 y corta a las 16. Las actualizaciones de
+estado con write/edit no cuentan: usalas para cerrar. Todo con tee al log. No
+ejecutes si `gate` es `PENDIENTE`; en ese caso solo cerrá la iteración esperando
+aprobación.
 
 Al terminar: actualizá FACTS.md, INTENTS.md, STATE.md y el tablero, y emití el
 bloque de salida completo. Si esta iteración deja la caja en DONE o BLOCKED,
