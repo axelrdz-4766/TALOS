@@ -463,6 +463,9 @@ portafolio:
   `STATE.NEXT`. `ANALYSIS.md` las cuenta.
 - `logs/pi-*.jsonl`: stream crudo de Pi (eventos, uso, duraciones) para el
   análisis; no sale del repo privado.
+- `notes/evidence/E-####/`: request/response HTTP exacto con HAR 1.2, cuerpos,
+  trace y hashes; se crea con `tools/http-record` y se verifica con
+  `scripts/evidence.py verify .`.
 - `./scripts/review.sh <caja>` arma `logs/review-context-*.md` con el estado, el
   análisis, hechos, intenciones, deadends, métricas, postmortem y el último log,
   listo para que lo revise otro agente o una persona.
@@ -516,10 +519,11 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh,
                progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
                state_integrity.py, hint.py, context_digest.py, close_check.py,
-               campaign_budget.py, recon_state.py, recon_gate.py, llm_chain.py
+               campaign_budget.py, recon_state.py, recon_gate.py, llm_chain.py,
+               evidence.py, edge_catalog.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe (y
-               edge-probe.sh), ws-pty.py, trace-search, sandbox-exec
+               edge-probe.sh), http-record, ws-pty.py, trace-search, sandbox-exec
 tests/         pruebas stdlib del harness
 docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva, plan
 evidence/      exports sanitizados verificables

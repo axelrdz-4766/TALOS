@@ -1,7 +1,7 @@
 # Plan de implementación — ideas de ARTEX adaptadas a TALOS
 
 Fecha: 2026-12-23
-Estado: M0.1–M0.3, M1.1–M1.4, M2.1–M2.3 y M3.1–M3.2 implementados; M2.4 parking lot.
+Estado: M0.1–M0.3, M1.1–M1.4, M2.1–M2.3 y M3.1–M3.2 implementados; M2.4 promovido a E1.
 Base: TALOS `main` en `94817dd`; referencia ARTEX v0.7.2 (2026-12-14)
 Decisión de presupuesto: tokens y USD (ambos).
 
@@ -622,7 +622,7 @@ tratados y testeados: `--resolve vhost:puerto:IP`
 cuando el IP está en alcance no se considera egress, y un `Host:` header no se
 interpreta como destino. En `warn` el scope sigue siendo aviso para calibrar.
 
-#### M2.4. Evidencia HTTP (parking lot)
+#### M2.4. Evidencia HTTP (promovido a E1)
 
 **Problema:** TALOS guarda la salida de `curl`, pero no un request/response
 exacto y normalizado como ARTEX.
@@ -634,12 +634,9 @@ exacto y normalizado como ARTEX.
 - No implementar un MITM completo; primero un wrapper de curl para los flujos
   web.
 
-Se deja como parking lot hasta que los findings web sean el cuello de botella
-de evidencia.
-
-Plan detallado y contratos propuestos en
-[`plan-recon-evidencia.md`](plan-recon-evidencia.md) (E1/E2). Sigue sin
-implementar; este plan no levanta el parking lot hasta que se apruebe.
+El parking lot se levantó: el contrato quedó detallado en
+[`plan-recon-evidencia.md`](plan-recon-evidencia.md) y E1 está implementado
+(2026-12-24). E2 es el gate de prueba de efecto, todavía pendiente.
 
 ### M3 — Escala (sólo si los datos lo piden)
 

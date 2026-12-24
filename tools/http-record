@@ -1,0 +1,480 @@
+#!/usr/bin/env python3
+"""Record an exact HTTP exchange as a TALOS evidence bundle.
+
+This is an optional wrapper around curl, not a proxy or MITM. It writes the
+HAR 1.2 entry plus the raw curl trace, response headers/body, request body
+and hashes under ``notes/evidence/E-####/``. The response body is also written
+to stdout, and stdout/stderr/curl exit codes stay useful for normal work.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from campaign_lib import write_text_atomic  # noqa: E402
+from edge_catalog import parse_catalog  # noqa: E402
+from evidence import next_evidence_id, sha256_file  # noqa: E402
+
+METRIC_MARKER = "__TALOS_HTTP_METRIC__"
+DEFAULT_TIMEOUT = 30
+DEFAULT_INLINE_LIMIT = 8 * 1024 * 1024
+
+
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("debe ser un entero positivo") from exc
+    if number <= 0:
+        raise argparse.ArgumentTypeError("debe ser > 0")
+    return number
+
+
+def parse_headers(items: list[str]) -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    for item in items:
+        if ":" not in item:
+            raise ValueError(f"header inválido (falta ':'): {item!r}")
+        name, value = item.split(":", 1)
+        name = name.strip()
+        if not name:
+            raise ValueError(f"header inválido (nombre vacío): {item!r}")
+        result.append({"name": name, "value": value.strip()})
+    return result
+
+
+def header_value(headers: list[dict[str, str]], name: str) -> str:
+    wanted = name.lower()
+    for item in headers:
+        if item["name"].lower() == wanted:
+            return item["value"]
+    return ""
+
+
+def has_header(headers: list[dict[str, str]], name: str) -> bool:
+    return any(item["name"].lower() == name.lower() for item in headers)
+
+
+def default_host_header(url: str) -> str:
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    port = parts.port
+    if port is None or (parts.scheme.lower() == "http" and port == 80) or (
+        parts.scheme.lower() == "https" and port == 443
+    ):
+        return host
+    return f"{host}:{port}"
+
+
+def base_of(url: str) -> str:
+    parts = urlsplit(url)
+    netloc = parts.netloc.rsplit("@", 1)[-1]
+    return f"{parts.scheme.lower()}://{netloc.lower()}"
+
+
+def parse_response_headers(raw: str) -> dict:
+    blocks = [block for block in re.split(r"\r?\n\r?\n", raw) if block.strip()]
+    block = blocks[-1] if blocks else ""
+    lines = block.splitlines()
+    version = "HTTP/1.1"
+    status = 0
+    status_text = ""
+    headers: list[dict[str, str]] = []
+    if lines:
+        match = re.match(r"^(HTTP/\d(?:\.\d)?)\s+(\d{3})(?:\s+(.*))?$", lines[0], re.I)
+        if match:
+            version = match.group(1)
+            status = int(match.group(2))
+            status_text = (match.group(3) or "").strip()
+            lines = lines[1:]
+    for line in lines:
+        if ":" not in line:
+            continue
+        name, value = line.split(":", 1)
+        headers.append({"name": name.strip(), "value": value.strip()})
+    return {
+        "httpVersion": version,
+        "status": status,
+        "statusText": status_text,
+        "headers": headers,
+    }
+
+
+def trace_request_info(trace_path: Path) -> tuple[int, str]:
+    """Return (request headers size, request HTTP version) from curl trace."""
+    try:
+        text = trace_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return -1, "HTTP/1.1"
+    sizes = [int(value) for value in re.findall(r"=> Send header, (\d+) bytes", text)]
+    sizes = [value for value in sizes if value >= 0]
+    version = "HTTP/1.1"
+    match = re.search(r"^[0-9a-fA-F]{4}: [A-Z]+ \S+ (HTTP/\d(?:\.\d)?)$", text, re.M)
+    if match:
+        version = match.group(1)
+    return (sizes[-1] if sizes else -1), version
+
+
+def parse_metrics(stdout: str) -> dict:
+    line = ""
+    for candidate in stdout.splitlines():
+        if candidate.startswith(METRIC_MARKER + "\t"):
+            line = candidate
+    if not line:
+        return {}
+    cells = line.split("\t")
+    values = cells[1:] + [""] * 8
+    try:
+        return {
+            "status": int(values[0] or 0),
+            "time_total": float(values[1] or 0),
+            "time_starttransfer": float(values[2] or 0),
+            "time_connect": float(values[3] or 0),
+            "size_download": int(values[4] or 0),
+            "content_type": values[5] or "-",
+            "remote_ip": values[6] or "",
+            "url_effective": values[7] or "",
+        }
+    except ValueError:
+        return {}
+
+
+def maybe_text(data: bytes, limit: int) -> tuple[str | None, bool]:
+    if len(data) > limit:
+        return None, True
+    try:
+        return data.decode("utf-8"), False
+    except UnicodeDecodeError:
+        return None, False
+
+
+def make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Ejecuta un request con curl y lo guarda como expediente TALOS.",
+    )
+    parser.add_argument("--url", required=True, help="URL HTTP/HTTPS")
+    parser.add_argument(
+        "--method",
+        help="método HTTP; por defecto GET, o POST si hay --data/--data-file",
+    )
+    parser.add_argument("--header", action="append", default=[], help="header 'Nombre: valor'")
+    body = parser.add_mutually_exclusive_group()
+    body.add_argument("--data", help="cuerpo literal")
+    body.add_argument("--data-file", help="archivo de cuerpo exacto")
+    parser.add_argument("--resolve", action="append", default=[], help="argumento curl --resolve")
+    parser.add_argument("--vhost", help="Host header alternativo")
+    parser.add_argument("--timeout", type=positive_int, default=None, help="timeout en segundos")
+    parser.add_argument("--tag", default="", help="etiqueta corta del expediente")
+    parser.add_argument("--note", default="", help="nota libre para el expediente")
+    parser.add_argument(
+        "--catalog",
+        help="catálogo TSV opcional si el request forma parte de un edge-probe",
+    )
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="verificar TLS (por defecto se usa -k para laboratorios)",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = make_parser().parse_args(argv)
+    url = args.url.strip()
+    if not url.lower().startswith(("http://", "https://")):
+        print(f"ERROR: URL inválida '{args.url}'", file=sys.stderr)
+        return 2
+    if not shutil.which("curl"):
+        print("ERROR: curl no está instalado", file=sys.stderr)
+        return 1
+    if args.timeout is None:
+        raw_timeout = os.environ.get("TALOS_HTTP_RECORD_TIMEOUT", str(DEFAULT_TIMEOUT))
+        try:
+            timeout = positive_int(raw_timeout)
+        except argparse.ArgumentTypeError as exc:
+            print(f"ERROR: timeout inválido: {exc}", file=sys.stderr)
+            return 2
+    else:
+        timeout = args.timeout
+    try:
+        inline_limit = int(
+            os.environ.get("TALOS_HTTP_EVIDENCE_MAX_BYTES", str(DEFAULT_INLINE_LIMIT))
+        )
+    except ValueError:
+        print("ERROR: TALOS_HTTP_EVIDENCE_MAX_BYTES debe ser un entero", file=sys.stderr)
+        return 2
+    if inline_limit < 0:
+        print("ERROR: TALOS_HTTP_EVIDENCE_MAX_BYTES no puede ser negativo", file=sys.stderr)
+        return 2
+    try:
+        user_headers = parse_headers(args.header)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    if args.vhost and has_header(user_headers, "Host"):
+        print("ERROR: usá --vhost o un header Host, no ambos", file=sys.stderr)
+        return 2
+    body_bytes: bytes | None = None
+    if args.data is not None:
+        body_bytes = args.data.encode("utf-8")
+    elif args.data_file:
+        source = Path(args.data_file)
+        if not source.is_file():
+            print(f"ERROR: no existe --data-file {source}", file=sys.stderr)
+            return 2
+        body_bytes = source.read_bytes()
+    method = (args.method or ("POST" if body_bytes is not None else "GET")).upper()
+    if not re.fullmatch(r"[A-Z]+", method):
+        print(f"ERROR: método inválido '{method}'", file=sys.stderr)
+        return 2
+
+    catalog_info = None
+    if args.catalog:
+        try:
+            catalog = parse_catalog(args.catalog)
+            catalog_info = {
+                "version": catalog["version"],
+                "hash": catalog["hash"],
+            }
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+
+    host_header = (
+        args.vhost
+        if args.vhost
+        else (header_value(user_headers, "Host") or default_host_header(url))
+    )
+    auto_headers: list[dict[str, str]] = []
+    if not has_header(user_headers, "Host"):
+        auto_headers.append({"name": "Host", "value": host_header})
+    if not has_header(user_headers, "User-Agent"):
+        auto_headers.append({"name": "User-Agent", "value": "TALOS-http-record/1"})
+    if not has_header(user_headers, "Accept"):
+        auto_headers.append({"name": "Accept", "value": "*/*"})
+    content_type = header_value(user_headers, "Content-Type")
+    if body_bytes is not None:
+        if not has_header(user_headers, "Content-Type"):
+            content_type = "application/x-www-form-urlencoded"
+            auto_headers.append({"name": "Content-Type", "value": content_type})
+        if not has_header(user_headers, "Content-Length"):
+            auto_headers.append(
+                {"name": "Content-Length", "value": str(len(body_bytes))}
+            )
+    request_headers = auto_headers + user_headers
+
+    evidence_base = Path("notes") / "evidence"
+    evidence_base.mkdir(parents=True, exist_ok=True)
+    for _ in range(20):
+        evidence_id = next_evidence_id(evidence_base)
+        evidence_dir = evidence_base / evidence_id
+        try:
+            evidence_dir.mkdir()
+            break
+        except FileExistsError:
+            continue
+    else:
+        print("ERROR: no se pudo reservar un ID de evidencia", file=sys.stderr)
+        return 1
+
+    trace_path = evidence_dir / "request.trace"
+    headers_path = evidence_dir / "response.headers"
+    body_path = evidence_dir / "response.body"
+    stderr_path = evidence_dir / "curl.stderr"
+    request_body_path = evidence_dir / "request.body"
+    if body_bytes is not None:
+        request_body_path.write_bytes(body_bytes)
+
+    cmd = [
+        "curl",
+        "-sS",
+        "--max-time",
+        str(timeout),
+        "--trace-ascii",
+        str(trace_path),
+        "-D",
+        str(headers_path),
+        "-o",
+        str(body_path),
+        "-w",
+        f"\\n{METRIC_MARKER}\\t%{{http_code}}\\t%{{time_total}}\\t"
+        "%{time_starttransfer}\\t%{time_connect}\\t%{size_download}\\t"
+        "%{content_type}\\t%{remote_ip}\\t%{url_effective}\\n",
+        "-X",
+        method,
+        "-H",
+        "Expect:",
+    ]
+    if not args.verify:
+        cmd.append("-k")
+    for value in args.resolve:
+        cmd += ["--resolve", value]
+    for item in request_headers:
+        cmd += ["-H", f"{item['name']}: {item['value']}"]
+    if body_bytes is not None:
+        cmd += ["--data-binary", "@" + str(request_body_path.resolve())]
+    cmd.append(url)
+
+    started = datetime.now().astimezone().isoformat(timespec="seconds")
+    completed = subprocess.run(cmd, capture_output=True)
+    curl_rc = completed.returncode
+    stdout = completed.stdout.decode("utf-8", errors="replace")
+    stderr_bytes = completed.stderr
+    stderr_path.write_bytes(stderr_bytes)
+    # curl may not create a file when it fails before the first response.
+    for path in (trace_path, headers_path, body_path):
+        if not path.exists():
+            path.write_bytes(b"")
+    metrics = parse_metrics(stdout)
+    response_info = parse_response_headers(
+        headers_path.read_text(encoding="utf-8", errors="replace")
+    )
+    response_body = body_path.read_bytes()
+    request_body_size = len(body_bytes) if body_bytes is not None else 0
+    response_body_size = len(response_body)
+    response_ctype = (
+        header_value(response_info["headers"], "Content-Type")
+        or metrics.get("content_type", "")
+        or ""
+    )
+    if response_ctype == "-":
+        response_ctype = ""
+    status = int(metrics.get("status") or response_info["status"] or 0)
+    request_headers_size, request_version = trace_request_info(trace_path)
+    response_version = response_info["httpVersion"] or request_version or "HTTP/1.1"
+    total_time = float(metrics.get("time_total") or 0.0)
+    start_transfer = float(metrics.get("time_starttransfer") or 0.0)
+    response_text, response_truncated = maybe_text(response_body, inline_limit)
+    request_text, request_truncated = (
+        maybe_text(body_bytes, inline_limit) if body_bytes is not None else (None, False)
+    )
+    parts = urlsplit(url)
+    query = [
+        {"name": name, "value": value}
+        for name, value in parse_qsl(parts.query, keep_blank_values=True)
+    ]
+    request = {
+        "method": method,
+        "url": url,
+        "httpVersion": request_version,
+        "cookies": [],
+        "headers": request_headers,
+        "queryString": query,
+        "headersSize": request_headers_size,
+        "bodySize": request_body_size,
+    }
+    if body_bytes is not None:
+        post_data = {
+            "mimeType": content_type or "application/octet-stream",
+        }
+        if request_text is not None:
+            post_data["text"] = request_text
+        else:
+            post_data["_talos_body_file"] = "request.body"
+            post_data["_talos_truncated_inline"] = request_truncated
+        request["postData"] = post_data
+    response = {
+        "status": status,
+        "statusText": response_info["statusText"],
+        "httpVersion": response_version,
+        "cookies": [],
+        "headers": response_info["headers"],
+        "content": {
+            "size": response_body_size,
+            "mimeType": response_ctype,
+        },
+        "redirectURL": header_value(response_info["headers"], "Location"),
+        "headersSize": headers_path.stat().st_size,
+        "bodySize": response_body_size,
+    }
+    if response_text is not None:
+        response["content"]["text"] = response_text
+    else:
+        response["content"]["_talos_body_file"] = "response.body"
+        response["content"]["_talos_truncated_inline"] = response_truncated
+    artifacts = {
+        "request_trace": "request.trace",
+        "response_headers": "response.headers",
+        "response_body": "response.body",
+        "curl_stderr": "curl.stderr",
+    }
+    if body_bytes is not None:
+        artifacts["request_body"] = "request.body"
+    hashes = {
+        key: sha256_file(evidence_dir / relative)
+        for key, relative in artifacts.items()
+    }
+    entry = {
+        "startedDateTime": started,
+        "time": round(total_time * 1000, 3),
+        "request": request,
+        "response": response,
+        "cache": {},
+        "timings": {
+            "blocked": -1,
+            "dns": -1,
+            "connect": -1,
+            "send": 0,
+            "wait": round(max(start_transfer, 0.0) * 1000, 3),
+            "receive": round(max(total_time - start_transfer, 0.0) * 1000, 3),
+            "ssl": -1,
+        },
+        "serverIPAddress": metrics.get("remote_ip", ""),
+        "connection": "",
+        "_talos": {
+            "id": evidence_id,
+            "tool": "http-record/1",
+            "tag": args.tag,
+            "note": args.note,
+            "created_at": started,
+            "base": base_of(url),
+            "vhost": host_header,
+            "resolve": args.resolve,
+            "timeout": timeout,
+            "verify_tls": args.verify,
+            "curl_rc": curl_rc,
+            "catalog": catalog_info,
+            "artifacts": artifacts,
+            "hashes": hashes,
+        },
+    }
+    record = {
+        "log": {
+            "version": "1.2",
+            "creator": {"name": "TALOS http-record", "version": "1"},
+            "entries": [entry],
+        }
+    }
+    write_text_atomic(
+        evidence_dir / "record.json",
+        json.dumps(record, ensure_ascii=False, indent=2) + "\n",
+    )
+
+    sys.stdout.buffer.write(response_body)
+    sys.stdout.buffer.flush()
+    if stderr_bytes:
+        sys.stderr.buffer.write(stderr_bytes)
+        sys.stderr.buffer.flush()
+    print(
+        f"EVIDENCE {evidence_id}: {method} {url} -> {status} "
+        f"({response_body_size} bytes) rc={curl_rc}; "
+        f"record=notes/evidence/{evidence_id}/record.json",
+        file=sys.stderr,
+    )
+    return curl_rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

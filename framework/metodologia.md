@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.6)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.7)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -466,6 +466,9 @@ las filas cerradas sin root → vuelta a enum con foco en información nueva.
 ## Evidencia
 - Todo comando: `2>&1 | tee -a logs/$(date +%F).log`
 - Hecho VERIFIED necesita: comando, predicado, ruta de artefacto, timestamp
+- Evidencia HTTP exacta: `tools/http-record` guarda request/response, hashes y
+  HAR en `notes/evidence/E-####/`; el hecho cita `record.json`. `evidence.py
+  verify .` comprueba integridad. `export-har --redact` es el camino para compartir.
 - Baseline/diferencial (P6) en toda mutación; read-back obligatorio
 - Credenciales: `loot/creds.txt`, formato `user:pass|hash # fuente # fecha`
 - Releer el log antes de resumir. No transcribir de memoria.
@@ -646,3 +649,9 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
 - `recon_gate.py` exige un hecho `CTRL:` con un artefacto `edge-probe` del
   catálogo vigente para cada base HTTP y un artefacto `--via` para cada activo
   `ssrf`.
+
+## Diff v3.6 → v3.7 (evidencia HTTP exacta)
+- `tools/http-record` ejecuta curl y guarda `record.json` (HAR 1.2), trace,
+  request/response y hashes en `notes/evidence/E-####/`; no es proxy ni MITM.
+- `scripts/evidence.py verify|index|export-har` valida hashes, genera
+  `EVIDENCE.md` y exporta una HAR redactada para compartir.

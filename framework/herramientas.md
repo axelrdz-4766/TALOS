@@ -47,6 +47,36 @@ la sustitución. `--register-ssrf` deja la plantilla para la pasada automática.
 El activo correspondiente se registra en `ASSETS.md` con `tipo=ssrf`.
 Para SNI/Host directo: `--resolve vhost:puerto:IP` o `--vhost vhost`.
 
+Para sostener un hecho HTTP con evidencia exacta, usar el recorder sobre
+`curl` (no es proxy ni MITM):
+
+```bash
+"$TALOS_ROOT/tools/http-record" --tag ssrf \
+  --url 'https://<host>/api/validate' \
+  --method POST \
+  --header 'Content-Type: application/json' \
+  --header 'Authorization: Bearer <token>' \
+  --data '{"url":"{url}"}' \
+  --resolve '<host>:443:<IP>' \
+  --note 'POST /api/validate'
+```
+
+`http-record` deja `notes/evidence/E-####/` con `record.json` (HAR 1.2),
+`request.trace`, `request.body` (si hay), `response.headers`, `response.body`
+y `curl.stderr`; imprime el body en stdout y un resumen en stderr. Por defecto
+usa `-k` para laboratorios; `--verify` exige TLS válido. `TALOS_HTTP_EVIDENCE_MAX_BYTES`
+limita cuánto body se incluye en el HAR, pero el archivo crudo siempre queda
+completo. El hecho cita `notes/evidence/E-####/record.json`.
+
+```bash
+python3 "$TALOS_ROOT/scripts/evidence.py" verify .
+python3 "$TALOS_ROOT/scripts/evidence.py" index .
+python3 "$TALOS_ROOT/scripts/evidence.py" export-har . --out report.har --redact
+```
+
+`verify` recalcula los hashes; `index` genera `EVIDENCE.md`; `export-har
+--redact` redacta headers/tokens sensibles sin tocar los artefactos crudos.
+
 `tools/recon-fast.sh <IP> [--top N] [--full --rate PPS]` deja la superficie TCP
 inicial y los artefactos `notes/nmap-top<N>.txt/.xml`. Por defecto sólo corre el
 top-1000, sin `-sV`, sin HTTP y sin background. `--full` es explícito, exige

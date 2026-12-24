@@ -212,6 +212,26 @@ en `warn`. `ALLOW | scope` registra una excepción permitida (atacante, loopback
 `ALLOWED_HOSTS` o fuente de descarga) con `reason=...`, una vez por host/motivo.
 Los avisos de scope no reemplazan el gate de intención.
 
+## notes/evidence/E-####
+
+Expediente local de un request HTTP, creado por `tools/http-record` (wrapper
+de `curl`; no es un proxy MITM). El directorio contiene:
+
+- `record.json`: una entrada HAR 1.2 (`log.version=1.2`) con `_talos` (ID, tag,
+  nota, base, vhost, catálogo opcional, `artifacts` y `hashes`).
+- `request.trace`: salida `curl --trace-ascii` del intercambio.
+- `request.body`: cuerpo exacto, sólo si hubo cuerpo.
+- `response.headers` y `response.body`: bytes exactos de la respuesta.
+- `curl.stderr`: diagnóstico de curl.
+
+`_talos.artifacts` mapea cada artefacto a su nombre relativo y
+`_talos.hashes` guarda el SHA256. `scripts/evidence.py verify <campaña>`
+recalcula ambos; `index` genera `EVIDENCE.md` y
+`export-har --redact` exporta una HAR sanitizada sin modificar los crudos.
+Los expedientes pueden contener credenciales de la caja: no se versionan y no
+se publican sin pasar por la exportación redactada. Un hecho que los use cita
+`notes/evidence/E-####/record.json` en su artefacto.
+
 ## Códigos de salida de validate.py
 
 - `0` — válido (puede haber avisos históricos).

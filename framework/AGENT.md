@@ -35,7 +35,7 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
   usarlo antes de mapear CVEs a mano. Al cerrar una caja, actualizar el
   playbook si hay material nuevo validado.
 - Si `TALOS_ROOT` está definido, es el repo del harness: `$TALOS_ROOT/tools`
-  contiene utilidades como `edge-probe`, `ws-pty.py`, `trace-search` y
+  contiene utilidades como `edge-probe`, `http-record`, `ws-pty.py`, `trace-search` y
   `exploit-fetch`.
 - Si el prompt de la iteración incluye un `# DIGEST DE ESTADO`, usalo como
   fuente primaria; no re-leas completos FACTS/INTENTS/STATE/HINTS salvo que falte
@@ -240,6 +240,8 @@ no cuenta la iteración.
 ## Evidencia
 - Todo comando con `2>&1 | tee -a logs/$(date +%F).log`.
 - Hecho VERIFIED exige comando, ruta de artefacto y timestamp.
+- Para el request HTTP que sostiene un hecho, usar `http-record` y citar
+  `notes/evidence/E-####/record.json`; después `scripts/evidence.py verify .`.
 - Transferencias con verificación de hash en el target.
 - Toda sesión, túnel o canal deja fila en `STATE` con PID y reconstrucción.
 - Credenciales en `loot/creds.txt`, formato `user:pass|hash # fuente # fecha`.
@@ -254,6 +256,10 @@ Si una herramienta falla, leé el error; no la reinstales.
 Para recordar lo ya probado sin releer todo el JSONL:
 `python3 "$TALOS_ROOT/tools/trace-search" . "regex" [--tool bash] [--iter N]`
 devuelve iteración, comando, artefacto y fragmento de la coincidencia.
+
+Para el barrido de control-plane y su artefacto:
+`"$TALOS_ROOT/tools/edge-probe" <base-url>` (directo) o `--via` (SSRF).
+Para evidencia exacta de un request: `"$TALOS_ROOT/tools/http-record" ...`.
 
 ## Exploits y búsqueda
 - Para buscar exploits locales: `searchsploit <producto/versión>` o

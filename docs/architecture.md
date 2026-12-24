@@ -24,6 +24,8 @@
 | `scripts/campaign_state.py` | escritura segura del grafo y validación con rollback |
 | `scripts/recon_state.py` | escritura segura de `ASSETS.md` y `HYPOTHESES.md` |
 | `scripts/recon_gate.py` | gate de cobertura F1/F2: scan, fingerprint/CVE, baseline, control-plane y motivos |
+| `scripts/edge_catalog.py` | lee y hashea el catálogo `framework/recon/control-plane.tsv` |
+| `scripts/evidence.py` | verifica hashes, indexa y exporta expedientes HTTP |
 | `scripts/llm_chain.py` | parsea `TALOS_LLM_CHAIN`/`PI_FALLBACKS` en perfiles ordenados |
 | `scripts/state_integrity.py` | manifiesto append-only de hechos e intenciones |
 | `scripts/hint.py` | registra pistas humanas y reanuda |
@@ -32,6 +34,8 @@
 | `scripts/talos` | CLI corta (`talos --ip ... --name ... [--YOLO]`) |
 | `framework/extensions/bash-guard.ts` | guard de Pi: timeout, presupuesto de acciones, bloqueos, truncado, frontera no confiable con nonce y política de tool-call |
 | `tools/exploit-fetch` | search/copy/download de Exploit-DB al directorio de la caja |
+| `tools/edge-probe` | diferencial de control-plane directo y `--via` SSRF; deja `record.json` |
+| `tools/http-record` | expediente HTTP exacto (HAR + trace + hashes) en `notes/evidence/` |
 | `tools/trace-search` | busca errores/comandos/resultados en `logs/pi-*.jsonl` |
 | `tools/sandbox-exec` | wrapper opcional con bubblewrap para los comandos bash |
 | `scripts/migrate_campaign.py` | convierte cajas legacy (bullets, tablas viejas) a SCHEMA 3 |
@@ -266,6 +270,11 @@ JWT/API keys, claves privadas, passwords, IPs, hosts `.htb`, e-mails, nombres de
 máquina vía mapeo) y escribe un directorio por caso con grafo Mermaid, tablas
 sanitizadas y `MANIFEST.sha256`. El mapeo caso→máquina nunca se commitea; los
 artefactos crudos (loot/logs) permanecen privados.
+
+Para un request concreto, `tools/http-record` guarda el expediente exacto en
+`notes/evidence/E-####/` (HAR 1.2, trace, request/response y hashes) y
+`scripts/evidence.py` lo verifica, indexa o exporta redactado. Sigue siendo
+evidencia local de la campaña; `export_evidence.py` no la publica en crudo.
 
 ## Pruebas y CI
 

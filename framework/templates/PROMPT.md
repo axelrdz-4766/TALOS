@@ -66,6 +66,10 @@ Si un activo queda `SIN_PROBAR`/`EN_CURSO`, justificá con
 `recon_state.py asset set A-### --motivo "..."`. Si el prompt empieza con
 `# RECON INCOMPLETO`, corregí la cobertura antes de pasar a F3 o cerrar.
 
+Para el request HTTP que sostiene un hecho, usá
+`"$TALOS_ROOT/tools/http-record" ...` y citá `notes/evidence/E-####/record.json`;
+podés verificar los hashes con `python3 "$TALOS_ROOT/scripts/evidence.py" verify .`.
+
 En F6, antes del tablero clásico, hacé el inventario de servicios root:
 paquetes + versiones/CVEs, procesos root, systemd, D-Bus y polkit. Si hay
 PackageKit o un gestor de paquetes root, revisá `_playbooks/packagekit.md`.

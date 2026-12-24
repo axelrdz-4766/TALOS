@@ -1,8 +1,8 @@
 # Plan R/E — Recon sin pistas, evidencia HTTP y verificación de efectos
 
 Fecha: 2026-12-24
-Estado: R1 implementado (2026-12-24); R2–R4 y E1–V1 pendientes. Decisiones confirmadas
-Base: `main` en `8552646` (M0–M3 implementados; M2.4 en parking lot)
+Estado: R1 y E1 implementados (2026-12-24); R2–R4, E2 y V1 pendientes. Decisiones confirmadas
+Base: `main` en `446e9e3` (plan); M2.4 promovido a E1.
 Objetivo: cerrar los faltantes 1 y 3 identificados tras `cohort`.
 
 Este plan no implementa síntesis general de exploits (faltante 2) ni valida
@@ -345,6 +345,8 @@ salida a archivo, resumen por secciones, no introspección masiva por defecto.
 
 ### E1 — `http-record` y expediente de evidencia (promueve M2.4)
 
+**Estado:** implementado (2026-12-24).
+
 **Problema.** TALOS guarda la salida de `curl` como texto, pero no un
 request/response normalizado con hash. Un hecho puede citar un log que cambió,
 o una salida sin el request exacto. Para depurar y para cerrar una caja con
@@ -355,35 +357,32 @@ evidencia no alcanza con `rc=0`.
 - `tools/http-record` (Python stdlib que invoca `curl`, no un proxy MITM):
 
   ```bash
-  tools/http-record --tag ssrf-validate --note "GET /status via SSRF" -- \
-    curl -sk -X POST -H 'Content-Type: application/json' \
+  tools/http-record --tag ssrf-validate --note "GET /status via SSRF" \
+    --url https://ejemplo.lab/api/validate --method POST \
+    --header 'Content-Type: application/json' \
     --data '{"url":"http://127.0.0.1/status","format":"csv"}' \
-    --resolve ejemplo.lab:443:192.0.2.10 https://ejemplo.lab/api/validate
+    --resolve ejemplo.lab:443:192.0.2.10
   ```
 
-  - Ejecuta el `curl` original, conserva su stdout/stderr y su código de
-    salida. Usa `--trace-ascii` (request/response reales vistos por curl),
-    `--dump-header` y `--output` en archivos temporales; no modifica la
-    semántica de la petición.
+  - Ejecuta curl y conserva el body en stdout, el stderr y el código de
+    salida. Usa `--trace-ascii`, `-D` y `-o`; no es proxy ni MITM. Por defecto
+    `-k` para laboratorios; `--verify` exige TLS válido.
   - Crea `notes/evidence/E-####/` con:
     - `record.json`: HAR 1.2 de una entrada + campos `_talos` (ID, tag, hashes,
       base, vhost, catálogo, notas). El formato HAR permite abrirlo con
       herramientas comunes; los campos custom empiezan con `_`.
-    - `request.trace`, `response.headers`, `response.body` (bytes exactos).
-    - `meta.json` si el request excede el límite de cuerpo; conserva el hash
-      completo y marca `truncated`.
+    - `request.trace`, `request.body` (si hay), `response.headers`,
+      `response.body` y `curl.stderr` (bytes exactos).
+    - El HAR omite el body inline si excede el límite, pero el archivo crudo
+      siempre queda completo y el hash es del archivo completo.
   - Límite `TALOS_HTTP_EVIDENCE_MAX_BYTES=8388608` para inline; bodies más
     grandes se guardan en archivo y el HAR apunta al hash/tamaño.
-  - `--redact` reemplaza valores de `Authorization`, `Cookie`, `Set-Cookie` y
-    tokens por `<redacted>` conservando nombres y hashes; por defecto no
-    redacta porque la caja es privada y la reproducción importa.
-  - `scripts/evidence.py verify`: recalcula SHA256 de `request.trace`,
-    `response.headers` y `response.body`, valida el JSON y devuelve distinto de
-    cero si algo no coincide.
+  - `scripts/evidence.py verify`: recalcula SHA256 de todos los artefactos
+    declarados, valida el JSON y devuelve distinto de cero si algo no coincide.
   - `scripts/evidence.py index`: genera `EVIDENCE.md` con
-    `| E-ID | fecha | tag | método | URL | status | bytes | sha256 |`.
-  - `scripts/evidence.py export-har --redact`: exporta una HAR combinada para
-    revisión/reporte.
+    `| E-ID | fecha | tag | método | URL | status | bytes | response_sha256 |`.
+  - `scripts/evidence.py export-har --redact`: exporta una HAR combinada y
+    redacta headers sensibles y tokens sin modificar los artefactos crudos.
 - Fact linkage: los hechos que citan un expediente usan
   `notes/evidence/E-####/record.json`; `E2` sólo acepta como prueba HTTP un
   expediente que pase `verify`.
@@ -405,8 +404,8 @@ evidencia no alcanza con `rc=0`.
 - `make check` verde. No se agrega MITM ni dependencia de un navegador.
 
 **Riesgo.** Los expedientes pueden contener credenciales. Mitigación: viven en
-la campaña privada, no en Git; exportación con redacción; `--redact` para
-compartir. La herramienta no se usa en públicos sin revisar.
+la campaña privada, no en Git; `export-har --redact` para compartir. La
+herramienta no se usa en públicos sin revisar.
 
 ### E2 — Gate de prueba de efecto (`PROOF:`)
 
