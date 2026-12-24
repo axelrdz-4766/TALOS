@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # banner.sh — banner ASCII/ANSI compartido por talos y run.sh.
 # Se imprime solo en terminal (o si se fuerza), nunca en --tui ni en logs.
 
