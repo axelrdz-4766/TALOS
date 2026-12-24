@@ -32,6 +32,7 @@ METRIC_COLUMNS = [
     "rechazos",
     "seg",
 ]
+HINT_COLUMNS = ["fecha", "fase", "pista"]
 
 SEP_CELL = "---"
 

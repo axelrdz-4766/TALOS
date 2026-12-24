@@ -4,6 +4,7 @@
 # uso:
 #   talos --ip <IP> --name <nombre> [--YOLO] [--dry-run] [--tui]
 #   talos --name <nombre> [--YOLO]          # reanuda una caja existente
+#   talos hint <caja> "<pista>"             # registra una pista y reanuda
 #
 # flags:
 #   --ip IP              IP del objetivo (crea la caja si no existe)
@@ -27,6 +28,7 @@ uso:
   talos --ip <IP> --name <nombre> [--YOLO]
   talos --name <nombre> [--YOLO]           reanuda una caja existente
   talos --ip <IP> --name <nombre> --dry-run
+  talos hint <caja> "<pista>"              registra una pista humana y reanuda
 
 flags:
   --ip IP             IP del objetivo (crea la caja si no existe)
@@ -42,6 +44,18 @@ flags:
   -h, --h, --help     esta ayuda
 EOF
 }
+
+if [ "${1:-}" = "hint" ]; then
+  shift
+  if [ $# -lt 2 ]; then
+    echo "uso: talos hint <caja> \"<pista>\"" >&2
+    exit 2
+  fi
+  HINT_CAMPAIGN="$1"
+  shift
+  HINT_TEXT="$*"
+  exec "$REPO_ROOT/scripts/run.sh" --hint "$HINT_TEXT" "$HINT_CAMPAIGN"
+fi
 
 IP=""; NAME=""; MODE_ARGS=()
 while [ $# -gt 0 ]; do

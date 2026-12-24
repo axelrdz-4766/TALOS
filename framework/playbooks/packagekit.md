@@ -61,3 +61,6 @@ flujo si se alcanza la condición de carrera. Resultado: ejecución de
   inventario de daemons root ya ofrece PackageKit.
 - Dejar evidencia del efecto (archivo/SUID/uid) y probar la flag o el objetivo
   por dos vías; no confiar sólo en el exit code del script.
+- Si el kit local tiene un PoC validado, guardalo en `_playbooks/pocs/` (por
+  ejemplo `_playbooks/pocs/cve-2026-41651/packagekit-p2tr-remote.py`) y
+  referencialo desde este playbook; el driver de transporte se adapta a la caja.

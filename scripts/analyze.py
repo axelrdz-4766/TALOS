@@ -21,7 +21,7 @@ from pathlib import Path
 from statistics import mean, median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from campaign_lib import read_table  # noqa: E402
+from campaign_lib import HINT_COLUMNS, read_table  # noqa: E402
 from validate import load, stats  # noqa: E402
 
 METRIC_COLUMNS = [
@@ -203,6 +203,20 @@ def scan_run_windows(campaign: Path) -> dict:
     }
 
 
+def read_hints(campaign: Path) -> list[dict]:
+    path = campaign / "HINTS.md"
+    if not path.exists():
+        return []
+    try:
+        header, rows = read_table(path)
+    except Exception:
+        return []
+    if [c.lower() for c in header] != [c.lower() for c in HINT_COLUMNS]:
+        return []
+    keys = [c.lower() for c in header]
+    return [dict(zip(keys, row + ["—"] * (len(header) - len(row)))) for row in rows]
+
+
 def read_deadends(campaign: Path) -> list[dict]:
     path = campaign / "DEADENDS.md"
     if not path.exists():
@@ -227,6 +241,7 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
     raw = scan_raw(campaign)
     loops = scan_loop_logs(campaign)
     deadends = read_deadends(campaign)
+    hints = read_hints(campaign)
     state = result["state"]
     runs = scan_run_windows(campaign)
     executed_rows = [row for row in metrics if not is_rejected(row)]
@@ -317,6 +332,7 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         f"({rejected_pct:.0f}% de las filas; {loops['rejections']} en logs) · tiempo en rechazos: {rejected_sec:.0f}s",
         f"- Iteraciones ejecutadas sin VERIFIED: {len(zero_iters)} · tiempo: {zero_sec:.0f}s "
         f"({zero_pct:.0f}% del tiempo ejecutado) · racha máxima: {best_streak}",
+        f"- Pistas humanas registradas: {len(hints)}",
         f"- Timeouts de iteración: {loops['timeouts']} · gates pendientes vistos: {len(loops['gates'])}",
         f"- Raw Pi logs: {len(raw['files'])} archivo(s)",
         "",
@@ -431,6 +447,7 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         "raw": raw,
         "loops": loops,
         "deadends": deadends,
+        "hints": hints,
         "zero_streak": best_streak,
         "runs": runs,
         "executed_iters": len(executed_rows),
@@ -467,6 +484,7 @@ def write_postmortem(campaign: Path, analysis: str, data: dict) -> bool:
         f"iteraciones ejecutadas: {data['executed_iters']} · rechazos: {data['rejected_iters']}",
         f"- Tiempo en iteraciones sin VERIFIED: {data['zero_verified_seconds']:.0f}s "
         f"({data['zero_verified_pct']:.0f}% del tiempo ejecutado)",
+        f"- Pistas humanas registradas: {len(data['hints'])}",
         "",
         "## 2. Dónde se atoró",
         "- (completar: fase, intento, señal que faltó)",

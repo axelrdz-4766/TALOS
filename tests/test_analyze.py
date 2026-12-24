@@ -85,6 +85,23 @@ class AnalyzeTests(unittest.TestCase):
         self.assertEqual(data["call_stats"]["over_12"], 0)
         self.assertIn("Tiempo activo (ventanas de run)", text)
         self.assertIn("excluye rechazos", text)
+        self.assertEqual(data["hints"], [])
+
+
+class AnalyzeHintTests(unittest.TestCase):
+    def test_hints_are_counted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            (campaign / "HINTS.md").write_text(
+                "# HINTS\n\n| fecha | fase | pista |\n| --- | --- | --- |\n"
+                "| 2026-01-01T10:00:00+00:00 | F4 | probar /status |\n",
+                encoding="utf-8",
+            )
+            text, data = build_analysis(campaign)
+        self.assertEqual(len(data["hints"]), 1)
+        self.assertEqual(data["hints"][0]["pista"], "probar /status")
+        self.assertIn("Pistas humanas registradas: 1", text)
 
 
 if __name__ == "__main__":

@@ -165,7 +165,8 @@ exista, no sea `PROVISIONAL`, no viole la aciclicidad y no salga de `TARGET.md`.
 ## Talos y modo autónomo (--YOLO)
 
 El CLI corto es `talos`. Acepta `--ip`, `--name`, `--dry-run`, `--tui`,
-`--model`, `--provider`, `--thinking`, `--max-iters`, `--timeout` y `--YOLO`.
+`--model`, `--provider`, `--thinking`, `--max-iters`, `--timeout`, `--YOLO` y
+el subcomando `hint <caja> "<pista>"`.
 El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej. `CAMPAIGNS_DIR=~/HTB`).
 
 `--YOLO` es el modo autónomo para experimentar con la cadena:
@@ -179,6 +180,16 @@ El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej
   para igual. YOLO aprueba gates, no inventa información;
 - para laboratorio autorizado. El modo normal (sin `--YOLO`) sigue frenando en
   cada gate para revisión humana.
+
+### Pistas humanas
+
+`talos hint <caja> "<pista>"` registra una pista sin lanzar Pi: agrega una fila
+a `HINTS.md` (`fecha`, `fase`, `pista`), pone la pista en `STATE.NEXT`, limpia
+`BLOCKERS`, deja `STATUS: RUNNING` y reinicia la racha del guard de
+no-progreso. Es el comando para responder a un `BLOCKED` con una hipótesis o un
+dato, en vez de editar `STATE.md` a mano. La caja debe existir y no estar
+`DONE`; usar `--YOLO` en el siguiente `talos` para seguir auto-aprobando gates.
+El agente lee `HINTS.md` al arrancar cada iteración.
 
 `talos` muestra un banner ASCII y colores en terminal (se apagan con
 `NO_COLOR=1` o al redirigir la salida). `--tui` no imprime el banner porque
@@ -265,6 +276,8 @@ portafolio:
   y estado dirty del harness, y los límites de presupuesto vigentes.
 - `POSTMORTEM.md`: lo completa el agente al cerrar (DONE/BLOCKED) y lo revisa un
   humano; el runner crea un esqueleto con lo que se puede medir.
+- `HINTS.md`: pistas humanas con fecha/fase; la última también queda en
+  `STATE.NEXT`. `ANALYSIS.md` las cuenta.
 - `logs/pi-*.jsonl`: stream crudo de Pi (eventos, uso, duraciones) para el
   análisis; no sale del repo privado.
 - `./scripts/review.sh <caja>` arma `logs/review-context-*.md` con el estado, el

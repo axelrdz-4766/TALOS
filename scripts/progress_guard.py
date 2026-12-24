@@ -91,15 +91,22 @@ def parse_stats(raw: str | None) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def reset(campaign: Path) -> str:
+    """Start a new no-progress epoch (human hint or explicit reset)."""
+    path = campaign / PROGRESS_FILE
+    state = load_state(path)
+    state.update({"streak": 0, "warned": False, "blocked": False})
+    save_state(path, state)
+    remove_warning(campaign)
+    return "RESET"
+
+
 def reset_if_blocked(campaign: Path) -> str:
     path = campaign / PROGRESS_FILE
     state = load_state(path)
     if not state.get("blocked"):
         return "NOOP"
-    state.update({"streak": 0, "warned": False, "blocked": False})
-    save_state(path, state)
-    remove_warning(campaign)
-    return "RESET"
+    return reset(campaign)
 
 
 def update(campaign: Path, before_raw: str, after_raw: str, rejected: bool) -> str:
@@ -173,6 +180,7 @@ def main() -> int:
     ap.add_argument("after", nargs="?")
     ap.add_argument("rejected", nargs="?")
     ap.add_argument("--start", action="store_true", help="reset if last guard blocked the run")
+    ap.add_argument("--reset", action="store_true", help="reset the no-progress streak unconditionally")
     args = ap.parse_args()
 
     campaign = Path(args.campaign).resolve()
@@ -180,6 +188,9 @@ def main() -> int:
         print(f"no existe {campaign}", file=sys.stderr)
         return 2
 
+    if args.reset:
+        print(reset(campaign))
+        return 0
     if args.start:
         print(reset_if_blocked(campaign))
         return 0

@@ -73,6 +73,7 @@ uso:
   run.sh --dry-run <IP>       valida y muestra la configuración sin llamar a Pi
   run.sh --tui <IP|slug>      abre Pi interactivo (TUI) con el system prompt (manual, sin loop)
   run.sh --yolo <IP|slug>     modo autónomo: auto-aprueba gates con registro GATE_APROBADO
+  run.sh --hint <texto> <caja> registra una pista humana y reanuda (ver talos hint)
 
 Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
 Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
@@ -85,11 +86,18 @@ EOF
 DRY_RUN=0
 TUI_MODE=0
 YOLO=0
+HINT_TEXT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
     --tui) TUI_MODE=1; shift ;;
     --yolo|--YOLO) YOLO=1; shift ;;
+    --hint)
+      [ $# -ge 2 ] || { echo "falta valor para --hint" >&2; exit 2; }
+      HINT_TEXT="$2"
+      shift 2
+      ;;
+    --hint=*) HINT_TEXT="${1#*=}"; shift ;;
     -h|--h|--help) usage; exit 0 ;;
     --) shift; break ;;
     -*) echo "opción desconocida: $1" >&2; usage; exit 2 ;;
@@ -118,6 +126,10 @@ else
     fi
     CAMPAIGNS_DIR="$CAMPAIGNS_DIR" AUTONOMY="$AUTONOMY" "$REPO_ROOT/scripts/new-target.sh" "$ARG" "$NAME" || exit $?
   fi
+fi
+
+if [ -n "$HINT_TEXT" ]; then
+  exec python3 "$REPO_ROOT/scripts/hint.py" "$campaign" "$HINT_TEXT"
 fi
 
 if [ "$DRY_RUN" -eq 0 ]; then

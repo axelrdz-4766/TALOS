@@ -63,6 +63,7 @@ class NewTargetTests(unittest.TestCase):
             for name in ("AGENT.md", "metodologia.md", "herramientas.md"):
                 self.assertTrue((campaign / name).is_symlink(), name)
             self.assertTrue((campaign / "STATE.md").is_file())
+            self.assertTrue((campaign / "HINTS.md").is_file())
             self.assertIn("10.0.0.6", (campaign / "STATE.md").read_text(encoding="utf-8"))
 
 

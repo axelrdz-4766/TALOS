@@ -28,7 +28,8 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
 ## Arranque
 El arranque lo automatiza `scripts/run.sh` (crea la caja desde plantilla,
 enlaza framework, valida y lanza Pi). Si arrancás a mano:
-1. Leer `metodologia.md` completo y este archivo.
+1. Leer `metodologia.md` completo y este archivo. Si existe `HINTS.md`, leer
+   las pistas humanas; la última también está en `STATE.NEXT`.
 2. Confirmar target en `TARGET.md` y `AUTONOMY` en `STATE.md`.
 3. Verificar herramientas mínimas y anotar faltantes en `BLOCKERS`.
 4. No escanear hasta tener target y alcance escritos.
