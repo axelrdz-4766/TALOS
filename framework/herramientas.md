@@ -24,12 +24,28 @@ recolección, `rdp-type`, `probe-egress.ps1`, `binder.py`/`bcli.py`,
 `ssh-retry`). Wordlists: variable `WORDLISTS` (por defecto
 `~/wordlists/seclists`).
 
-`tools/edge-probe.sh <base-url> [--timeout S]` prueba la lista curada de
-endpoints de estado/control-plane (incluye `/status`, `/nginx_status`,
+`$TALOS_ROOT/tools/edge-probe <base-url> [--timeout S]` prueba el catálogo curado
+`framework/recon/control-plane.tsv` (incluye `/status`, `/nginx_status`,
 `/server-status`, `/metrics`, `/health`, `/api/version`, etc.) y marca
-`OUTLIER` contra una ruta desconocida usada como línea base. Para un SSRF,
-adaptar el bucle del playbook `_playbooks/edge-control-plane.md` al endpoint y
-al campo JSON del fetch interno.
+`OUTLIER` contra una ruta desconocida usada como línea base. Escribe el
+request/response resumido, `record.json` y los cuerpos/headers en
+`logs/recon/edge-<base>-<timestamp>/`; el gate exige el `catalog_hash` vigente.
+`tools/edge-probe.sh` se mantiene como wrapper de compatibilidad.
+
+Para un SSRF, repetir el mismo catálogo a través del endpoint de fetch:
+
+```bash
+"$TALOS_ROOT/tools/edge-probe" http://127.0.0.1 \
+  --via https://<host>/api/validate \
+  --via-body '{"url":"{url}","format":"csv"}' \
+  --via-header 'Content-Type: application/json' \
+  --register-ssrf logs/recon/ssrf.jsonl
+```
+
+`--via` usa una plantilla con `{url}`; `--via-encoding json|url|raw` controla
+la sustitución. `--register-ssrf` deja la plantilla para la pasada automática.
+El activo correspondiente se registra en `ASSETS.md` con `tipo=ssrf`.
+Para SNI/Host directo: `--resolve vhost:puerto:IP` o `--vhost vhost`.
 
 `tools/recon-fast.sh <IP> [--top N] [--full --rate PPS]` deja la superficie TCP
 inicial y los artefactos `notes/nmap-top<N>.txt/.xml`. Por defecto sólo corre el

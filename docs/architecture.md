@@ -166,7 +166,8 @@ hipótesis y familias de recon agotadas. El procedimiento operativo de F1/F2 es
 
 `recon_gate.py` es el control de cobertura, separado de `validate.py` (forma).
 Lee marcas en los hechos (`VER:` con versión y CVE/ausencia, `BASE:` de línea
-base HTTP, `CTRL:` de control-plane) y el `motivo` de los pendientes; revisa
+base HTTP, `CTRL:` de control-plane con un artefacto `edge-probe` vigente y
+`--via` para activos `ssrf`) y el `motivo` de los pendientes; revisa
 que cada puerto abierto de un artefacto tenga activo. Su modo se controla con
 `TALOS_RECON_GATE` (`enforce` default, `warn`, `off`). `review.sh` incluye
 `ASSETS.md`, `HYPOTHESES.md` y el resumen del gate en

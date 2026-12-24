@@ -62,6 +62,7 @@ ASSET_TYPES = {
     "subdomain",
     "endpoint",
     "url",
+    "ssrf",
 }
 ASSET_COVERAGE = {"SIN_PROBAR", "EN_CURSO", "CUBIERTO", "DESCARTADO"}
 HYPOTHESIS_STATES = {"NUEVA", "EN_PRUEBA", "DESCARTADA"}

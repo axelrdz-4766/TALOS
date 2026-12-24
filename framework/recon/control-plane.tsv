@@ -1,0 +1,36 @@
+# TALOS recon control-plane catalog
+# version: 1
+# columns: METHOD<TAB>PATH<TAB>TAGS<TAB>NOTE
+GET	/status	edge,upstreams	estado de upstreams del edge
+GET	/nginx_status	edge,nginx	estado nginx stub_status
+GET	/server-status	edge,apache	estado Apache server-status
+GET	/server-info	edge,apache	información Apache server-info
+GET	/debug	edge,debug	diagnóstico de la aplicación
+GET	/env	edge,debug	variables de entorno expuestas
+GET	/metrics	observability,metrics	Prometheus o métricas
+GET	/health	health	chequeo de salud
+GET	/healthz	health	chequeo de salud
+GET	/ready	health	readiness
+GET	/readiness	health	readiness
+GET	/live	health	liveness
+GET	/liveness	health	liveness
+GET	/readyz	health	readiness
+GET	/livez	health	liveness
+GET	/version	identity,version	versión del servicio
+GET	/info	identity,debug	información del servicio
+GET	/actuator	observability,spring	índice de Actuator
+GET	/actuator/health	observability,spring	salud Actuator
+GET	/actuator/env	observability,spring	entorno Actuator
+GET	/actuator/info	observability,spring	información Actuator
+GET	/actuator/metrics	observability,spring	métricas Actuator
+GET	/api/version	api,version	versión de API
+GET	/api/info	api,debug	información de API
+GET	/api/health	api,health	salud de API
+GET	/api/status	api,status	estado de API
+GET	/api/metrics	api,metrics	métricas de API
+GET	/robots.txt	metadata,robots	robots
+GET	/sitemap.xml	metadata,sitemap	sitemap
+GET	/manifest.json	metadata,manifest	manifest web
+GET	/openapi.json	metadata,api	esquema OpenAPI
+GET	/swagger.json	metadata,api	esquema Swagger
+GET	/.well-known/security.txt	metadata,security.txt	contacto de seguridad

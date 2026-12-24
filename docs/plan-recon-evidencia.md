@@ -1,7 +1,7 @@
 # Plan R/E — Recon sin pistas, evidencia HTTP y verificación de efectos
 
 Fecha: 2026-12-24
-Estado: propuesta para revisión (no implementada)
+Estado: R1 implementado (2026-12-24); R2–R4 y E1–V1 pendientes. Decisiones confirmadas
 Base: `main` en `8552646` (M0–M3 implementados; M2.4 en parking lot)
 Objetivo: cerrar los faltantes 1 y 3 identificados tras `cohort`.
 
@@ -92,6 +92,8 @@ E1 esté listo para no generar una segunda forma de evidencia.
 ## 4. Etapa R — Recon que encuentra solo
 
 ### R1 — Catálogo canónico y `edge-probe` v2
+
+**Estado:** implementado (2026-12-24).
 
 **Problema.** La lista de rutas de control-plane está repartida entre
 `edge-probe.sh`, el playbook y lo que recuerde el modelo. El `/status` de
@@ -531,7 +533,9 @@ se activa de forma sorprendente en una campaña existente.
 | Se rompen campañas legacy | Archivos opcionales; gates en `warn` para legacy; `ASSETS.md`/`SCOPE.md` sólo en nuevas |
 | Se copia código o una idea con licencia incompatible | Reimplementación desde cero; referencias citadas como inspiración, no archivos |
 
-## 9. Decisiones propuestas para confirmar
+## 9. Decisiones confirmadas
+
+Confirmadas por el operador el 2026-12-24.
 
 1. **YOLO implica auto-scope seguro** (`safe`) salvo que
    `TALOS_SCOPE_AUTOPROMOTE=off`; fuera de YOLO queda `off`.
@@ -545,8 +549,8 @@ se activa de forma sorprendente en una campaña existente.
 6. Evidencia HTTP local sin redacción por defecto; exportación pública
    siempre redactada.
 
-Si alguna de estas decisiones no convence, se cambia antes de implementar R2
-o R3; afectan el contrato, no sólo la configuración.
+Estas decisiones rigen R2–V1. Cambiarlas exige revisar el contrato, no sólo
+la configuración.
 
 ## 10. Fuera de alcance
 

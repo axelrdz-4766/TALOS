@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""Probe a curated control-plane catalog against an HTTP base.
+
+The tool is deliberately small and dependency-free beyond curl and the Python
+standard library. It records the baseline, response metadata, body hashes and
+artifacts so the F1/F2 gate can verify that a current catalog was actually
+executed. ``--via`` replays the same catalog through an SSRF/fetch endpoint.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from edge_catalog import parse_catalog  # noqa: E402
+
+TOOL_VERSION = 1
+HOST_RE = re.compile(
+    r"(?<![A-Za-z0-9._-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    r"[A-Za-z]{2,63}(?![A-Za-z0-9._-])"
+)
+IPV4_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+FILE_SUFFIXES = {
+    "js",
+    "css",
+    "html",
+    "htm",
+    "json",
+    "xml",
+    "txt",
+    "php",
+    "asp",
+    "aspx",
+    "jsp",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "svg",
+    "ico",
+    "woff",
+    "woff2",
+    "ttf",
+    "pdf",
+    "zip",
+    "gz",
+    "tar",
+    "map",
+    "py",
+    "sh",
+    "md",
+    "csv",
+    "yml",
+    "yaml",
+    "conf",
+    "log",
+}
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("debe ser un entero positivo") from exc
+    if number <= 0:
+        raise argparse.ArgumentTypeError("debe ser > 0")
+    return number
+
+
+def slugify(value: str, limit: int = 60) -> str:
+    slug = re.sub(r"[^a-z0-9._-]+", "-", value.lower())
+    slug = re.sub(r"-+", "-", slug).strip("-._")
+    return (slug or "edge")[:limit].strip("-._") or "edge"
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(Path.cwd().resolve()))
+    except (OSError, ValueError):
+        return str(path)
+
+
+def base_join(base: str, route: str) -> str:
+    return base.rstrip("/") + "/" + route.lstrip("/")
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def preview_of(path: Path, limit: int = 160) -> str:
+    try:
+        data = path.read_bytes()[:limit]
+    except OSError:
+        return ""
+    text = data.decode("utf-8", errors="replace")
+    return " ".join(text.split())[:limit]
+
+
+def render_template(template: str, url: str, encoding: str) -> str:
+    if "{url}" not in template:
+        raise ValueError("la plantilla --via-body debe contener {url}")
+    if encoding == "json":
+        value = json.dumps(url)[1:-1]
+    elif encoding == "url":
+        value = quote(url, safe="")
+    else:
+        value = url
+    return template.replace("{url}", value)
+
+
+def endpoint_with_query(endpoint: str, url: str) -> str:
+    separator = "&" if "?" in endpoint else "?"
+    return f"{endpoint}{separator}url={quote(url, safe='')}"
+
+
+def curl_fetch(
+    url: str,
+    method: str,
+    headers: list[str],
+    body: str | None,
+    headers_path: Path,
+    body_path: Path,
+    timeout: int,
+    resolve: list[str],
+) -> tuple[int, int, str, int]:
+    """Run curl and return (status, bytes, content_type, curl_rc).
+
+    status 0 means the request did not produce an HTTP metric (network error,
+    timeout, missing curl, etc.).
+    """
+    cmd = [
+        "curl",
+        "-sk",
+        "--max-time",
+        str(timeout),
+        "-D",
+        str(headers_path),
+        "-o",
+        str(body_path),
+        "-w",
+        "%{http_code}\t%{size_download}\t%{content_type}",
+    ]
+    if method != "GET":
+        cmd += ["-X", method]
+    for value in resolve:
+        cmd += ["--resolve", value]
+    for header in headers:
+        cmd += ["-H", header]
+    if body is not None:
+        cmd += ["--data-raw", body]
+    cmd.append(url)
+    try:
+        completed = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout + 10
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return 0, 0, "-", 124
+    metric = completed.stdout.strip().split("\t")
+    if completed.returncode != 0 or len(metric) < 2:
+        return 0, 0, "-", completed.returncode or 1
+    try:
+        status = int(metric[0] or 0)
+        size = int(metric[1] or 0)
+    except ValueError:
+        status, size = 0, 0
+    ctype = metric[2].strip() if len(metric) > 2 and metric[2].strip() else "-"
+    return status, size, ctype, completed.returncode
+
+
+def result_signature(status: int, size: int, ctype: str, digest: str) -> tuple:
+    return (status, size, ctype.lower(), digest)
+
+
+def extract_hosts(texts: list[str], ignore: set[str]) -> list[str]:
+    found: set[str] = set()
+    for text in texts:
+        for match in HOST_RE.findall(text):
+            host = match.lower().rstrip(".")
+            if host in ignore or host in {"localhost"} or IPV4_RE.match(host):
+                continue
+            if host.rsplit(".", 1)[-1] in FILE_SUFFIXES:
+                continue
+            found.add(host)
+    return sorted(found)
+
+
+def make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Diferencial de endpoints de control-plane contra una base HTTP.",
+    )
+    parser.add_argument("base", nargs="?", help="URL base, por ejemplo http://host:80")
+    parser.add_argument(
+        "--timeout",
+        type=positive_int,
+        default=None,
+        help="timeout por request (default EDGE_PROBE_TIMEOUT=6)",
+    )
+    parser.add_argument("--json", help="ruta del record.json (por defecto artifact-dir/record.json)")
+    parser.add_argument(
+        "--artifact-dir",
+        help="carpeta para cuerpos/headers; default logs/recon/edge-<base>-<timestamp>/",
+    )
+    parser.add_argument(
+        "--catalog",
+        help="catálogo TSV alternativo (default framework/recon/control-plane.tsv)",
+    )
+    parser.add_argument("--resolve", action="append", default=[], help="argumento curl --resolve")
+    parser.add_argument("--vhost", help="Host header para el modo directo")
+    parser.add_argument("--tag", default="", help="etiqueta libre para el registro")
+    parser.add_argument("--via", help="endpoint de fetch/SSRF por donde repetir el catálogo")
+    parser.add_argument("--via-method", default="POST", choices=["GET", "POST"])
+    parser.add_argument("--via-body", help="plantilla de cuerpo con {url} para --via")
+    parser.add_argument("--via-header", action="append", default=[], help="header para --via")
+    parser.add_argument(
+        "--via-encoding",
+        choices=["json", "url", "raw"],
+        default="json",
+        help="cómo sustituir {url} en --via-body",
+    )
+    parser.add_argument(
+        "--register-ssrf",
+        help="archivo JSONL donde guardar la plantilla SSRF reutilizable",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = make_parser().parse_args(argv)
+    if not args.base:
+        print("ERROR: falta la URL base", file=sys.stderr)
+        return 2
+    if not args.base.lower().startswith(("http://", "https://")):
+        print(f"ERROR: base inválida '{args.base}'", file=sys.stderr)
+        return 2
+    if args.via and not args.via.lower().startswith(("http://", "https://")):
+        print(f"ERROR: --via inválido '{args.via}'", file=sys.stderr)
+        return 2
+    if args.via and args.via_method == "POST" and not args.via_body:
+        print("ERROR: --via con POST exige --via-body (plantilla con {url})", file=sys.stderr)
+        return 2
+    if args.via_body and not args.via:
+        print("ERROR: --via-body requiere --via", file=sys.stderr)
+        return 2
+    if args.via and args.via_method == "GET" and args.via_body:
+        print("ERROR: --via GET no usa --via-body; usá query vía --via", file=sys.stderr)
+        return 2
+    if args.register_ssrf and not args.via:
+        print("ERROR: --register-ssrf requiere --via", file=sys.stderr)
+        return 2
+    if args.via and args.vhost:
+        print("ERROR: --vhost es para modo directo; con --via usá --via-header Host", file=sys.stderr)
+        return 2
+    timeout_raw = args.timeout or os.environ.get("EDGE_PROBE_TIMEOUT", "6")
+    try:
+        timeout = positive_int(str(timeout_raw))
+    except argparse.ArgumentTypeError as exc:
+        print(f"ERROR: timeout inválido: {exc}", file=sys.stderr)
+        return 2
+    if not shutil.which("curl"):
+        print("ERROR: curl no está instalado", file=sys.stderr)
+        return 1
+
+    try:
+        catalog = parse_catalog(args.catalog)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    if args.artifact_dir:
+        artifact_dir = Path(args.artifact_dir)
+    else:
+        artifact_dir = Path("logs") / "recon" / f"edge-{slugify(args.base)}-{stamp}"
+    artifact_dir = artifact_dir.resolve()
+    try:
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"ERROR: no se pudo crear {artifact_dir}: {exc}", file=sys.stderr)
+        return 1
+
+    record_path = Path(args.json).resolve() if args.json else artifact_dir / "record.json"
+    record_path.parent.mkdir(parents=True, exist_ok=True)
+    mode = "via" if args.via else "direct"
+    base = args.base.rstrip("/")
+    ignore_hosts = {
+        (urlsplit(base).hostname or "").lower(),
+        (urlsplit(args.via).hostname or "").lower() if args.via else "",
+    }
+    ignore_hosts.discard("")
+
+    def do_fetch(
+        stem: str,
+        internal_url: str,
+        method: str,
+        headers: list[str],
+        body: str | None,
+    ) -> dict:
+        headers_path = artifact_dir / f"{stem}.headers"
+        body_path = artifact_dir / f"{stem}.body"
+        if mode == "via":
+            request_url = (
+                endpoint_with_query(args.via, internal_url)
+                if args.via_method == "GET"
+                else args.via
+            )
+            call_method = args.via_method
+            call_headers = args.via_header
+            call_body = (
+                None
+                if args.via_method == "GET"
+                else render_template(args.via_body, internal_url, args.via_encoding)
+            )
+        else:
+            request_url = internal_url
+            call_method = method
+            call_headers = list(headers)
+            if args.vhost:
+                call_headers.append(f"Host: {args.vhost}")
+            call_body = body
+        status, size, ctype, curl_rc = curl_fetch(
+            request_url,
+            call_method,
+            call_headers,
+            call_body,
+            headers_path,
+            body_path,
+            timeout,
+            args.resolve,
+        )
+        digest = sha256_file(body_path) if body_path.exists() else ""
+        return {
+            "method": method,
+            "internal_url": internal_url,
+            "request_url": request_url,
+            "status": status,
+            "bytes": size,
+            "content_type": ctype,
+            "sha256": digest,
+            "curl_rc": curl_rc,
+            "headers_artifact": display_path(headers_path),
+            "body_artifact": display_path(body_path),
+            "preview": preview_of(body_path),
+        }
+
+    unknown = f"/.talos-{os.getpid()}-{int(datetime.now().timestamp())}-no-existe"
+    baseline = do_fetch("000-baseline", base_join(base, unknown), "GET", [], None)
+    root = do_fetch("001-root", base_join(base, "/"), "GET", [], None)
+    probes: list[dict] = []
+    for index, entry in enumerate(catalog["entries"], start=2):
+        method = entry["method"]
+        internal_url = base_join(base, entry["path"])
+        probe = do_fetch(
+            f"{index:03d}-{slugify(entry['path'], 48)}",
+            internal_url,
+            method,
+            [],
+            None,
+        )
+        if probe["status"] == 0:
+            probe["verdict"] = "ERROR"
+        elif result_signature(
+            probe["status"], probe["bytes"], probe["content_type"], probe["sha256"]
+        ) == result_signature(
+            baseline["status"], baseline["bytes"], baseline["content_type"], baseline["sha256"]
+        ):
+            probe["verdict"] = "SAME"
+        else:
+            probe["verdict"] = "OUTLIER"
+        probes.append(probe)
+
+    texts = [baseline.get("preview", ""), root.get("preview", "")]
+    for probe in probes:
+        texts.append(probe.get("preview", ""))
+        for artifact_key in ("headers_artifact", "body_artifact"):
+            raw = probe.get(artifact_key)
+            if raw:
+                artifact = (Path.cwd() / raw).resolve()
+                try:
+                    texts.append(artifact.read_text(encoding="utf-8", errors="replace")[:200000])
+                except OSError:
+                    pass
+    vhost_candidates = extract_hosts(texts, ignore_hosts)
+    record = {
+        "version": TOOL_VERSION,
+        "kind": "talos-edge-probe",
+        "generated_at": now_iso(),
+        "mode": mode,
+        "base": base,
+        "vhost": args.vhost or "",
+        "resolve": args.resolve,
+        "tag": args.tag,
+        "catalog_version": catalog["version"],
+        "catalog_hash": catalog["hash"],
+        "catalog": {
+            "version": catalog["version"],
+            "hash": catalog["hash"],
+            "entries": len(catalog["entries"]),
+        },
+        "via": (
+            {
+                "endpoint": args.via,
+                "method": args.via_method,
+                "headers": args.via_header,
+                "body_template": args.via_body or "",
+                "encoding": args.via_encoding,
+            }
+            if args.via
+            else None
+        ),
+        "baseline": baseline,
+        "root": root,
+        "probes": probes,
+        "vhost_candidates": vhost_candidates,
+    }
+    record["baseline"]["verdict"] = "BASE"
+    record["root"]["verdict"] = "ROOT"
+    record_path.write_text(
+        json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    print(f"=== EDGE PROBE {base} ===")
+    print(f"catalogo: version={catalog['version']} hash={catalog['hash'][:12]}")
+    if args.via:
+        print(f"via: {args.via_method} {args.via} (base interna {base})")
+    print(
+        f"base desconocida {unknown} -> {baseline['status']} "
+        f"{baseline['bytes']} {baseline['content_type']}"
+    )
+    print(
+        f"raiz {base}/ -> {root['status']} {root['bytes']} {root['content_type']}"
+    )
+    print(f"{'RUTA':<28} {'CODE':<4} {'BYTES':<8} {'TIPO':<26} {'VEREDICTO':<8} PREVIEW")
+    for entry, probe in zip(catalog["entries"], probes):
+        print(
+            f"{entry['path']:<28} {probe['status']:<4} {probe['bytes']:<8} "
+            f"{probe['content_type']:<26} {probe['verdict']:<8} {probe['preview']}"
+        )
+    print("=== END EDGE PROBE ===")
+    print(f"record: {display_path(record_path)}")
+
+    if args.register_ssrf:
+        register_path = Path(args.register_ssrf)
+        register_path.parent.mkdir(parents=True, exist_ok=True)
+        key = hashlib.sha256(
+            json.dumps(
+                {
+                    "base": base,
+                    "via": record["via"],
+                    "catalog_hash": catalog["hash"],
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
+        existing: list[dict] = []
+        if register_path.exists():
+            for line in register_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(item, dict):
+                    existing.append(item)
+        if not any(item.get("key") == key for item in existing):
+            entry = {
+                "version": 1,
+                "kind": "talos-ssrf-template",
+                "key": key,
+                "created_at": now_iso(),
+                "base": base,
+                "via": record["via"],
+                "catalog": record["catalog"],
+                "evidence": display_path(record_path),
+                "vhost_candidates": vhost_candidates,
+                "tag": args.tag,
+            }
+            with register_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

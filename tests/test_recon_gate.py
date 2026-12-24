@@ -2,6 +2,7 @@
 """Tests for the F1/F2 recon coverage gate (recon_gate.py)."""
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -18,8 +19,10 @@ from campaign_lib import (  # noqa: E402
     HYPOTHESIS_COLUMNS,
     INTENT_COLUMNS,
     METRIC_COLUMNS,
+    read_table,
     render_table,
 )
+from edge_catalog import parse_catalog  # noqa: E402
 from recon_gate import evaluate  # noqa: E402
 
 GATE = SCRIPTS / "recon_gate.py"
@@ -27,6 +30,54 @@ GATE = SCRIPTS / "recon_gate.py"
 
 def write_table(path: Path, title: str, columns: list[str], rows: list[list[str]]) -> None:
     path.write_text(f"# {title}\n\n" + render_table(columns, rows) + "\n", encoding="utf-8")
+
+
+def write_edge_record(
+    root: Path,
+    base: str,
+    *,
+    path: str = "notes/recon/edge-test/record.json",
+    catalog_hash: str | None = None,
+    mode: str = "direct",
+    via_endpoint: str | None = None,
+) -> str:
+    catalog = parse_catalog()
+    record = {
+        "version": 1,
+        "kind": "talos-edge-probe",
+        "mode": mode,
+        "base": base,
+        "via": (
+            {
+                "endpoint": via_endpoint,
+                "method": "POST",
+                "headers": ["Content-Type: application/json"],
+                "body_template": '{"url":"{url}"}',
+                "encoding": "json",
+            }
+            if via_endpoint
+            else None
+        ),
+        "catalog": {
+            "version": catalog["version"],
+            "hash": catalog_hash or catalog["hash"],
+            "entries": len(catalog["entries"]),
+        },
+        "probes": [
+            {
+                "path": "/status",
+                "status": 200,
+                "bytes": 20,
+                "content_type": "application/json",
+                "sha256": "test",
+                "verdict": "OUTLIER",
+            }
+        ],
+    }
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
 
 
 def make_minimal_f1(root: Path) -> None:
@@ -60,12 +111,13 @@ def make_campaign(root: Path, *, phase: str = "F2", status: str = "RUNNING") -> 
         ["F-001", "VERIFIED", "target definido", "—", "TARGET.md", "2026-01-01", "—"],
         ["F-002", "VERIFIED", "VER: OpenSSH 8.9p1; CVE-2023-48795", "nmap -sV -p 22", "notes/nmap-services.txt", "2026-01-01", "—"],
         ["F-003", "VERIFIED", "BASE: / 200 512 text/html; /no-existe 404", "curl -sS -D -", "notes/http-baseline.txt", "2026-01-01", "—"],
-        ["F-004", "VERIFIED", "CTRL: checklist control-plane; /status 404; /nginx_status 404", "edge-probe", "notes/control-plane.txt", "2026-01-01", "—"],
+        ["F-004", "VERIFIED", "CTRL: checklist control-plane; /status 404; /nginx_status 404", "edge-probe.sh", "notes/recon/edge-test/record.json", "2026-01-01", "—"],
         ["F-005", "VERIFIED", "top-1000: 22/tcp y 80/tcp abiertos", "nmap -Pn -T4 --top-ports 1000", "notes/nmap-top1000.txt", "2026-01-01", "—"],
         ["F-006", "VERIFIED", "full scan -p- completado", "nmap -Pn -p- --min-rate 1000", "notes/nmap-full.txt", "2026-01-01", "—"],
         ["F-007", "VERIFIED", "VER: nginx 1.18.0; sin CVE conocido", "nmap -sV -p 80", "notes/nmap-services.txt", "2026-01-01", "—"],
     ]
     write_table(root / "FACTS.md", "FACTS", FACT_COLUMNS, facts)
+    write_edge_record(root, "http://10.0.0.5:80")
     write_table(root / "INTENTS.md", "INTENTS", INTENT_COLUMNS, [])
     write_table(root / "DEADENDS.md", "DEADENDS", DEADEND_COLUMNS, [])
     write_table(root / "metrics.md", "METRICS", METRIC_COLUMNS, [])
@@ -118,8 +170,82 @@ class ReconGateTests(unittest.TestCase):
         self.assertTrue(data["applicable"])
         self.assertEqual(data["blockers"], [])
         self.assertEqual(data["warnings"], [])
+        self.assertEqual(data["metrics"]["http_bases"], 1)
+        self.assertEqual(data["metrics"]["http_bases_covered"], 1)
         proc = self.run_gate("--json")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_stale_edge_record_is_blocked(self) -> None:
+        make_campaign(self.campaign)
+        write_edge_record(
+            self.campaign, "http://10.0.0.5:80", catalog_hash="0" * 64
+        )
+        data = evaluate(self.campaign, "enforce")
+        self.assertTrue(
+            any("edge-probe" in item or "catálogo" in item for item in data["blockers"]),
+            data["blockers"],
+        )
+        self.assertEqual(data["metrics"]["http_bases_covered"], 0)
+
+    def test_ctrl_fact_without_edge_artifact_is_blocked(self) -> None:
+        make_campaign(self.campaign)
+        header, rows = read_table(self.campaign / "FACTS.md")
+        for row in rows:
+            if row and row[0] == "F-004":
+                row[4] = "notes/control-plane.txt"
+        write_table(self.campaign / "FACTS.md", "FACTS", header, rows)
+        data = evaluate(self.campaign, "enforce")
+        self.assertTrue(any("edge-probe" in item for item in data["blockers"]), data["blockers"])
+
+    def test_ssrf_asset_requires_via_record(self) -> None:
+        make_campaign(self.campaign)
+        header, rows = read_table(self.campaign / "ASSETS.md")
+        rows.append(
+            [
+                "A-006",
+                "ssrf",
+                "https://10.0.0.5/api/validate",
+                "A-005",
+                "manual",
+                "notes/ssrf.txt",
+                "CUBIERTO",
+                "F-004",
+                "—",
+            ]
+        )
+        write_table(self.campaign / "ASSETS.md", "ASSETS", header, rows)
+        (self.campaign / "notes" / "ssrf.txt").write_text("SSRF /api/validate\n", encoding="utf-8")
+        data = evaluate(self.campaign, "enforce")
+        self.assertTrue(
+            any("SSRF" in item and "edge-probe --via" in item for item in data["blockers"]),
+            data["blockers"],
+        )
+        self.assertEqual(data["metrics"]["ssrf_assets"], 1)
+        self.assertEqual(data["metrics"]["ssrf_covered"], 0)
+
+        write_edge_record(
+            self.campaign,
+            "http://10.0.0.5:80",
+            path="notes/recon/edge-ssrf/record.json",
+            mode="via",
+            via_endpoint="https://10.0.0.5/api/validate",
+        )
+        header, rows = read_table(self.campaign / "FACTS.md")
+        rows.append(
+            [
+                "F-008",
+                "VERIFIED",
+                "CTRL: SSRF /api/validate vía edge-probe --via",
+                "edge-probe --via",
+                "notes/recon/edge-ssrf/record.json",
+                "2026-01-01",
+                "—",
+            ]
+        )
+        write_table(self.campaign / "FACTS.md", "FACTS", header, rows)
+        data = evaluate(self.campaign, "enforce")
+        self.assertFalse(any("SSRF" in item for item in data["blockers"]), data["blockers"])
+        self.assertEqual(data["metrics"]["ssrf_covered"], 1)
 
     def test_service_without_fingerprint_blocks_f2_and_reverts_f3(self) -> None:
         make_campaign(self.campaign, phase="F3")
@@ -176,7 +302,7 @@ class ReconGateTests(unittest.TestCase):
         rows = [
             ["A-001", "host", "10.0.0.5", "—", "manual", "TARGET.md", "CUBIERTO", "F-001", "—"],
             ["A-002", "service", "ssh", "A-001", "nmap", "notes/nmap-services.txt", "CUBIERTO", "F-002", "—"],
-            ["A-003", "service", "http", "A-001", "nmap", "notes/nmap-services.txt", "CUBIERTO", "F-003,F-007", "—"],
+            ["A-003", "service", "http://10.0.0.5:80", "A-001", "nmap", "notes/nmap-services.txt", "CUBIERTO", "F-003,F-007", "—"],
             ["A-004", "path", "/admin", "A-003", "robots", "notes/robots.txt", "SIN_PROBAR", "F-003", "requiere auth; se prueba tras foothold"],
         ]
         write_table(self.campaign / "ASSETS.md", "ASSETS", ASSET_COLUMNS, rows)

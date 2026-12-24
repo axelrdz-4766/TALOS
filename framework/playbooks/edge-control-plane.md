@@ -48,9 +48,11 @@ servicio o vhost, sumalo y probalo.
 6. **Registrar** un hecho VERIFIED con el mapa (o la ausencia explícita) y el
    artefacto. Ese hecho es la entrada de F3/F4; no es un detalle de F2.
 
-`$TALOS_ROOT/tools/edge-probe.sh <base-url>` automatiza el diferencial directo
-contra una base. Para SSRF, usar el mismo bucle del punto 5 con el endpoint y
-el campo del fetch.
+`$TALOS_ROOT/tools/edge-probe <base-url>` automatiza el diferencial directo
+contra una base y deja un `record.json` con `catalog_hash`. Para SSRF, repetir
+el catálogo con `--via`, `--via-body` y `--via-header` (o registrar la plantilla
+con `--register-ssrf` para la pasada automática). El endpoint se declara en
+`ASSETS.md` como `tipo=ssrf`; el hecho `CTRL:` cita el artefacto `--via`.
 
 ## Vectores probados (validado en caja HTB, 2026-12)
 

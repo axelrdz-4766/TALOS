@@ -60,7 +60,9 @@ pendiente.
 
 El gate de recon busca en los hechos `VER:` (producto, versión y CVE o
 `sin CVE conocido`), `BASE:` (línea base HTTP) y `CTRL:` (checklist de
-control-plane). Si un activo queda `SIN_PROBAR`/`EN_CURSO`, justificá con
+control-plane con un artefacto `edge-probe` cuyo `catalog_hash` es el actual).
+Si hay un activo `ssrf`, usá `"$TALOS_ROOT/tools/edge-probe" --via` y citá ese artefacto.
+Si un activo queda `SIN_PROBAR`/`EN_CURSO`, justificá con
 `recon_state.py asset set A-### --motivo "..."`. Si el prompt empieza con
 `# RECON INCOMPLETO`, corregí la cobertura antes de pasar a F3 o cerrar.
 

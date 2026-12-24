@@ -89,7 +89,7 @@ validador lo exige estructuralmente. Lo escribe `scripts/recon_state.py`.
 | columna | contenido |
 | --- | --- |
 | ID | `A-###` |
-| tipo | `host`, `port`, `service`, `vhost`, `path`, `api`, `auth`, `cred`, `tunnel`, `share`, `cert`, `subdomain`, `endpoint`, `url` |
+| tipo | `host`, `port`, `service`, `vhost`, `path`, `api`, `auth`, `cred`, `tunnel`, `share`, `cert`, `subdomain`, `endpoint`, `url`, `ssrf` |
 | valor | IP, puerto, URL, nombre, etc. |
 | padre | `A-###` o `—` |
 | origen | herramienta/fuente (`nmap`, `curl`, `js`, `cert`, `manual`, …) |
@@ -137,7 +137,9 @@ Lo que exige:
   ejecutado o documentado como pendiente en `NEXT`/`BLOCKERS`;
 - F2: cada `service` no `DESCARTADO` con `VER:` + versión y `CVE-####-####` o
   `sin CVE conocido`; cada servicio HTTP con `BASE:`; un hecho VERIFIED con
-  `CTRL:` si hay HTTP/API/vhost; cada `SIN_PROBAR`/`EN_CURSO` con `motivo`;
+  `CTRL:` y un artefacto `edge-probe` cuyo `catalog_hash` sea el vigente si hay
+  HTTP/API/vhost; cada activo `ssrf` con un `CTRL:` de `edge-probe --via` para
+  su endpoint; cada `SIN_PROBAR`/`EN_CURSO` con `motivo`;
 - `BLOCKED`: además, si quedan pendientes debe existir al menos un activo
   `CUBIERTO`/`DESCARTADO`.
 

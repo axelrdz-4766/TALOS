@@ -35,7 +35,7 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
   usarlo antes de mapear CVEs a mano. Al cerrar una caja, actualizar el
   playbook si hay material nuevo validado.
 - Si `TALOS_ROOT` está definido, es el repo del harness: `$TALOS_ROOT/tools`
-  contiene utilidades como `edge-probe.sh`, `ws-pty.py`, `trace-search` y
+  contiene utilidades como `edge-probe`, `ws-pty.py`, `trace-search` y
   `exploit-fetch`.
 - Si el prompt de la iteración incluye un `# DIGEST DE ESTADO`, usalo como
   fuente primaria; no re-leas completos FACTS/INTENTS/STATE/HINTS salvo que falte
@@ -135,7 +135,9 @@ en los hechos citados por cada activo:
 
 - `VER:` + producto y versión + `CVE-####-####` o `sin CVE conocido`;
 - `BASE:` para la línea base HTTP (código, tamaño, Content-Type);
-- `CTRL:` para la checklist de control-plane (resultado o ausencia explícita).
+- `CTRL:` para la checklist de control-plane (resultado o ausencia explícita)
+  con un artefacto `edge-probe` del catálogo vigente. Si hay un activo `ssrf`,
+  el artefacto debe ser de `edge-probe --via`.
 
 Si falta cobertura, el runner deja `logs/RECON_REVIEW.md` y lo antepone al
 prompt como `# RECON INCOMPLETO`; en modo `enforce` revierte un salto prematuro

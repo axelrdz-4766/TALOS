@@ -89,11 +89,12 @@ Para cada servicio HTTP/HTTPS:
 2. **Fuentes autoritativas primero:** `robots.txt`, `sitemap.xml`,
    `manifest.json`, `openapi.json`, `swagger.json`, `.well-known/security.txt`,
    headers, certificado, errores, HTML y bundles JavaScript.
-3. **Control-plane:** correr `tools/edge-probe.sh <base-url>` y revisar
-   `/status`, `/nginx_status`, `/server-status`, `/metrics`, `/health`,
-   `/healthz`, `/ready`, `/live`, `/api/version`, `/version`, `/info`, `/debug`,
-   `/env`, etc. Un mapa de upstreams/backends/vhosts vale más que miles de
-   requests.
+3. **Control-plane:** correr `"$TALOS_ROOT/tools/edge-probe" <base-url>` y revisar el
+   catálogo `framework/recon/control-plane.tsv` (incluye `/status`,
+   `/nginx_status`, `/server-status`, `/metrics`, `/health`, `/api/version`,
+   `/info`, `/debug`, `/env`, etc.). El comando deja un `record.json` con
+   `catalog_hash` en `logs/recon/`; el hecho `CTRL:` debe citar ese artefacto.
+   Un mapa de upstreams/backends/vhosts vale más que miles de requests.
 4. **Vhosts:** derivarlos de certificados/SAN, headers, mapa de status, errores
    o JS. Probar con `curl --resolve`/`Host`; no adivinar nombres aleatorios con
    un diccionario.
@@ -139,13 +140,17 @@ Antes de pasar de F2 a F3:
 - todo servicio HTTP tiene línea base y checklist de control-plane;
 - los activos tienen evidencia; los `SIN_PROBAR` tienen motivo;
 - el hecho de topología/control-plane es VERIFIED y lleva `CTRL:`;
+- el `CTRL:` cita un artefacto `edge-probe` cuyo `catalog_hash` es el actual;
+- si hay un activo `ssrf`, existe un `CTRL:` con artefacto `edge-probe --via`
+  para ese endpoint;
 - la cola de hipótesis tiene al menos una candidata priorizada;
 - no queda un activo alcanzable sin probar con motivo explícito.
 - No se marca `BLOCKED` con un activo alcanzable pendiente ni con una fuente
   autoritativa sin revisar.
 
 El gate exige `VER:` (fingerprint + CVE/ausencia), `BASE:` (HTTP) y `CTRL:`
-(control-plane) en los hechos citados por el activo, y un `motivo` para cada
+(control-plane) con un artefacto `edge-probe` vigente; para cada activo `ssrf`,
+el `CTRL:` debe citar un artefacto `--via`. Además exige un `motivo` para cada
 `SIN_PROBAR`/`EN_CURSO`. Verificá con:
 
 ```bash

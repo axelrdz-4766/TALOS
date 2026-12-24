@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.5)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.6)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -333,7 +333,8 @@ ningún activo alcanzable sin probar. Si se cierra con deuda, se escribe en
 El gate automático (`scripts/recon_gate.py`) lee marcas explícitas en los
 hechos del activo: `VER:` con producto/versión y `CVE-####-####` o
 `sin CVE conocido`; `BASE:` con código, tamaño y Content-Type; y `CTRL:` con el
-resultado de la checklist de control-plane. Un activo `SIN_PROBAR` o
+resultado de la checklist de control-plane y un artefacto `edge-probe` cuyo
+`catalog_hash` sea el vigente (`--via` si el activo es `ssrf`). Un activo `SIN_PROBAR` o
 `EN_CURSO` que se deja al cerrar lleva `motivo` en `ASSETS.md`
 (`recon_state.py asset set A-### --motivo "..."`). El gate no reemplaza al
 validador: si falta cobertura escribe `logs/RECON_REVIEW.md` (`# RECON
@@ -609,8 +610,9 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
   cada iteración en F1/F2/F3 y escribe `logs/RECON_REVIEW.md`
   (`# RECON INCOMPLETO`) cuando falta evidencia.
 - Marcas canónicas para el gate: `VER:` (producto, versión y CVE/ausencia),
-  `BASE:` (línea base HTTP) y `CTRL:` (control-plane). Los activos pendientes
-  llevan `motivo` en `ASSETS.md`.
+  `BASE:` (línea base HTTP) y `CTRL:` (control-plane con artefacto
+  `edge-probe` vigente; los activos `ssrf` exigen `--via`). Los activos
+  pendientes llevan `motivo` en `ASSETS.md`.
 - En `enforce` (default) un salto prematuro a F3 vuelve a F2/F1 y un
   `DONE`/`BLOCKED` se reabre a `RUNNING`; `warn` sólo informa.
 - `analyze.py` y `review.sh` reportan tiempo F1/F2, activos por tipo/estado,
@@ -634,3 +636,13 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
 - `TALOS_PLANNER_WORKER=1` agrega una llamada read-only de planner antes del
   worker; el plan se antepone al prompt y queda auditado. Es secuencial, no
   paralelo, y duplica las llamadas al modelo.
+
+## Diff v3.5 → v3.6 (catálogo de control-plane y SSRF)
+- `tools/edge-probe` ejecuta el catálogo único
+  `framework/recon/control-plane.tsv` y deja un `record.json` con veredicto,
+  baseline y `catalog_hash`; `edge-probe.sh` queda como wrapper.
+- `--via` repite el catálogo a través de un endpoint de fetch/SSRF y
+  `--register-ssrf` deja la plantilla para la pasada automática.
+- `recon_gate.py` exige un hecho `CTRL:` con un artefacto `edge-probe` del
+  catálogo vigente para cada base HTTP y un artefacto `--via` para cada activo
+  `ssrf`.
