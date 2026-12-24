@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.1)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.2)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -270,12 +270,72 @@ no se destruye el trabajo: se corta el sondeo, se cosecha stdout/stderr parcial
 a un hecho PROVISIONAL, se verifica si hubo efecto parcial (P9) y se DROPPEA con
 motivo `TIMEOUT` o se continúa según movimiento. Los hechos parciales quedan.
 
+## Reconocimiento disciplinado (RECON v2)
+
+Este procedimiento vive dentro de F1/F2 y se reabre en F4/F7 cada vez que
+aparece un activo nuevo. No agrega fases: cambia cómo se produce y se consume el
+mapa. El detalle operativo está en `_playbooks/recon.md`.
+
+El producto de recon es `ASSETS.md` + hechos VERIFIED + una cola de hipótesis en
+`HYPOTHESES.md`. Un activo es inventario; un hecho es evidencia; una hipótesis
+no ejecuta hasta que se promueve a una intención OPEN. La cobertura se declara
+por activo: `SIN_PROBAR`, `EN_CURSO`, `CUBIERTO` o `DESCARTADO`.
+
+Flujo interno:
+
+- **R0 — Alcance y presupuesto.** Leer `TARGET.md`, objetivo, fase y
+  presupuesto. Cada comando debe responder una pregunta y declarar el artefacto
+  que espera.
+- **R1 — Superficie de red.** Top-100/top-1000 antes de `-p-`; medir tasa y
+  justificar un barrido completo. Cada puerto abierto y servicio detectado se
+  registra como activo. `recon-fast.sh --full` exige `--rate` y no corre
+  automáticamente.
+- **R2 — Identidad de servicio.** Producto, versión, protocolo, TLS, headers y
+  errores; mapeo CVE o ausencia explícita. Sin fingerprint no se explota.
+- **R3 — Web/API/auth.** Línea base por aplicación, fuentes autoritativas
+  (`robots`, `sitemap`, `manifest`, `openapi`, `.well-known`, JS, headers,
+  errores, certificados) y checklist de control-plane antes de fuzzing.
+  Superficies de login/registro/recuperación/tokens/roles registradas.
+- **R4 — Topología.** Edge, backends, upstreams, proxies, vhosts internos,
+  relación externo/interno y SSRF. Primero el mapa; después barrido acotado con
+  tasa medida.
+- **R5 — Cola de hipótesis.** Cada hipótesis cita activos y hechos, define una
+  predicción falsable y se ordena por P7; al elegirla se promueve a intención
+  OPEN. Una sola OPEN por iteración.
+- **R6 — Cierre.** Antes de F3, todo servicio tiene fingerprint/CVE, todo HTTP
+  tiene línea base y control-plane, los activos tienen evidencia y no queda un
+  activo alcanzable sin probar.
+
+Reglas duras:
+
+1. Sin pregunta/hipótesis/artefacto no se ejecuta un comando de recon.
+2. Top-100/top-1000 antes de `-p-`; medir tasa antes de un barrido grande.
+3. Fuentes autoritativas antes de fuerza bruta; un 200 catch-all no es un
+   endpoint.
+4. Cada puerto/servicio/vhost/endpoint con identidad se registra en
+   `ASSETS.md`; un negativo probado también es cobertura.
+5. No se declara ausencia con una sola fuente; hacen falta dos independientes.
+6. No se explota sin `VER:`; no se cierra F2 con servicios sin identificar.
+7. No se repite el mismo barrido con otro rango/vhost sin información nueva;
+   cuenta contra la misma familia.
+8. Dos iteraciones sin activo ni hecho nuevo en la misma familia de recon
+   obligan a revisar cobertura, no a insistir.
+9. `BLOCKED` en F1/F2 exige lista de activos probados, checklist cubierta y
+   motivos de los `SIN_PROBAR`.
+
+Cierre mínimo de F1: evidencia de top-100/top-1000, puertos abiertos con activo
+y estado, y `-p-` justificado o marcado como pendiente. Cierre mínimo de F2:
+cada `service` con fingerprint y CVE/ausencia, cada HTTP con línea base,
+control-plane cubierto, superficies de auth registradas, hipótesis priorizada y
+ningún activo alcanzable sin probar. Si se cierra con deuda, se escribe en
+`NEXT` y en el ledger; no se finge cobertura.
+
 ## Fases como gates sobre el grafo
 | Fase | Entra con | Sale con |
 | --- | --- | --- |
 | F0 INTAKE | — | objetivo escrito, alcance, AUTONOMY |
-| F1 RECON | F0 | barrido completo, puertos como VERIFIED (escalera P18: top primero) |
-| F2 ENUM | puertos VERIFIED | fingerprint `VER:` con versión + mapeo CVE por servicio + topología del edge/backends (o ausencia explícita) |
+| F1 RECON | F0 | R1 cubierto: top-100/top-1000, puertos/servicios como activos y VERIFIED, `-p-` justificado o pendiente (escalera P18) |
+| F2 ENUM | puertos VERIFIED | R2–R6: fingerprint `VER:` + CVE/ausencia por servicio, web/API/auth con línea base y control-plane, topología, hipótesis priorizada y cobertura en `ASSETS.md` |
 | F3 HIPÓTESIS | fingerprint de un servicio | intención con comando, predicado y predicción |
 | F3.5 ESCRITORIO | fingerprint de app de escritorio/quiosco | shell o app autostart enumerada, punto de cesión a otro proceso identificado |
 | F4 EXPLOIT | intención válida | hecho VERIFIED de acceso o intención DROPPED |
@@ -522,3 +582,13 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
   validación separa lo que el script comprueba de las convenciones humanas.
 - Una intención por iteración; no hay modo batching.
 - Se eliminaron citas de papers no verificables del documento público.
+
+## Diff v3.1 → v3.2 (RECON v2)
+- F1/F2 ahora tienen un flujo explícito R0–R6 y un ledger de activos/cobertura
+  (`ASSETS.md`) y de hipótesis (`HYPOTHESES.md`), escrito con `recon_state.py`.
+- Top-100/top-1000 antes de `-p-`; `-p-` explícito con tasa medida, no un
+  barrido automático en background.
+- Fuentes autoritativas, control-plane, línea base y superficies de auth antes
+  de fuerza bruta; los negativos probados cuentan como cobertura.
+- Cierre F2 más estricto: sin fingerprint/CVE, sin HTTP baseline o con activos
+  alcanzables `SIN_PROBAR` no hay salida limpia.

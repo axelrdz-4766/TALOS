@@ -7,6 +7,7 @@ ejecutar. Al cerrar una caja, actualizar el playbook si hicimos un hallazgo
 nuevo.
 
 ## Índice
+- [recon.md](recon.md) — RECON v2: superficie, fingerprint, fuentes, topología, hipótesis y cobertura
 - [freepbx.md](freepbx.md) — FreePBX/Asterisk (SQLi→RCE, privesc por incron/dahdi)
 - [printer-stack.md](printer-stack.md) — stack de impresión LPD/PJL (RCE → FS → FD relay)
 - [edge-control-plane.md](edge-control-plane.md) — edge HTTP/SSRF: mapa de upstreams, vhosts y endpoints de estado

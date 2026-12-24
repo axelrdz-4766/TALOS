@@ -31,6 +31,16 @@ endpoints de estado/control-plane (incluye `/status`, `/nginx_status`,
 adaptar el bucle del playbook `_playbooks/edge-control-plane.md` al endpoint y
 al campo JSON del fetch interno.
 
+`tools/recon-fast.sh <IP> [--top N] [--full --rate PPS]` deja la superficie TCP
+inicial y los artefactos `notes/nmap-top<N>.txt/.xml`. Por defecto sólo corre el
+top-1000, sin `-sV`, sin HTTP y sin background. `--full` es explícito, exige
+`--rate` (min-rate medido) y corre en foreground; el playbook `_playbooks/recon.md`
+explica cuándo justificarlo. Después:
+
+```bash
+nmap -Pn -sV -p <PUERTOS_ABIERTOS> <IP> -oN notes/nmap-services.txt
+```
+
 `tools/ws-pty.py` es un cliente WebSocket PTY reutilizable (stdlib, sin
 dependencias). Hace el handshake con SNI/Host, desactiva eco con `stty -echo`,
 ejecuta comandos con sentinel único y sube archivos en base64 con verificación
@@ -61,6 +71,20 @@ $TALOS_ROOT/scripts/campaign_state.py deadend add --primitiva "..." \
   --motivo "..." --fase F4 --cambio "..." --familia "ssrf-loopback-scan"
 ```
 
+El ledger de reconocimiento se escribe con `recon_state.py`:
+
+```bash
+$TALOS_ROOT/scripts/recon_state.py asset add --tipo port --valor 80/tcp \
+  --origen nmap --evidencia notes/nmap-top1000.txt --hechos F-003
+$TALOS_ROOT/scripts/recon_state.py asset set A-001 --cobertura CUBIERTO
+$TALOS_ROOT/scripts/recon_state.py hyp add --activos A-001 --fuentes F-003 \
+  --hipotesis "..." --prediccion "..." --prioridad 1
+$TALOS_ROOT/scripts/recon_state.py hyp set H-001 --estado EN_PRUEBA
+```
+
+`ASSETS.md` y `HYPOTHESES.md` no reemplazan a `FACTS.md`/`INTENTS.md`: los
+hechos son evidencia, los activos son inventario y las hipótesis no ejecutan.
+
 ## Exploits y búsqueda de PoCs
 - `searchsploit` (Exploit-DB local): `searchsploit <producto>`, `--cve <CVE>`,
   `-j <ID>` para obtener la ruta exacta en JSON, `-u` para actualizar la base.
@@ -80,4 +104,4 @@ $TALOS_ROOT/scripts/campaign_state.py deadend add --primitiva "..." \
 - JDWP se cubre con `jdb` + `jadx`/`jd-gui` para análisis estático.
 - Impacket de Arch puede no publicar entrypoints `impacket-*`; crear symlinks
   en un directorio del `PATH` si faltan.
-- Playbooks validados en `_playbooks/` (`freepbx.md`, `printer-stack.md`, `edge-control-plane.md`, `packagekit.md`, `marimo.md`).
+- Playbooks validados en `_playbooks/` (`recon.md`, `freepbx.md`, `printer-stack.md`, `edge-control-plane.md`, `packagekit.md`, `marimo.md`).

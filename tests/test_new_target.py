@@ -37,6 +37,7 @@ class NewTargetTests(unittest.TestCase):
             # El repo completa lo que el privado no tiene.
             self.assertTrue((playbooks / "edge-control-plane.md").is_symlink())
             self.assertTrue((playbooks / "packagekit.md").is_symlink())
+            self.assertTrue((playbooks / "recon.md").is_symlink())
             self.assertTrue((playbooks / "edge-control-plane.md").resolve().is_file())
             # El privado gana por nombre.
             self.assertEqual((playbooks / "README.md").resolve(), (private / "README.md").resolve())

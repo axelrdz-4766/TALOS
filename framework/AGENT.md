@@ -99,6 +99,24 @@ Podés cerrar la fase actual y abrir la siguiente cuando se cumplan sus criterio
 de salida (actualizá `PHASE` en `STATE.md`). Si `STATE.NEXT` ya pide el salto,
 hacelo; no te quedes repitiendo enumeración de una fase agotada.
 
+## Recon v2 (F1/F2)
+
+Seguí `_playbooks/recon.md` (R0–R6). El producto de recon es `ASSETS.md` con
+cobertura, hechos VERIFIED y una cola de hipótesis, no un volcado de escáneres.
+Cada comando responde una pregunta y deja artefacto:
+
+- R1 superficie: top-1000/top-100 antes de `-p-`; `--full` sólo con `--rate`
+  medido y justificación.
+- R2 identidad: fingerprint y CVE/ausencia por servicio; sin `VER:` no se
+  explota.
+- R3 web/API/auth: línea base, fuentes autoritativas y control-plane antes de
+  fuzzing; nada de diccionarios para adivinar vhosts aleatorios.
+- R4 topología; R5 hipótesis en `HYPOTHESES.md`; R6 cierre de cobertura.
+
+No cierres F2 con servicios sin identificar o activos alcanzables `SIN_PROBAR`
+sin motivo. No marques `BLOCKED` si queda superficie alcanzable por probar. No
+repitas un barrido con otro rango/vhost sin información nueva.
+
 ## Gates
 Obligatorios siempre, aunque `AUTONOMY` sea `high`:
 - explotación que pueda tumbar el servicio

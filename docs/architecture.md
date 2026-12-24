@@ -140,7 +140,8 @@ estados inválidos. Las campañas legacy sin los archivos siguen validando.
 
 `context_digest.py` muestra cantidad de activos por cobertura, pendientes y
 hipótesis abiertas; `analyze.py` agrega cobertura, activos sin probar, hipótesis
-abiertas y costo/tokens por activo.
+abiertas y costo/tokens por activo. El procedimiento operativo de F1/F2 es
+`framework/playbooks/recon.md` (R0–R6).
 
 ## Modelo proveedor-agnóstico
 
@@ -208,7 +209,8 @@ artefactos crudos (loot/logs) permanecen privados.
   extensión con los helpers de Pi 1.10.0 (se omite si Pi/Node no están
   instalados). `tests/test_tool_policy.py` verifica denegaciones, avisos de
   scope y el log con el mismo mecanismo. `tests/test_recon_state.py` cubre
-  `ASSETS.md`/`HYPOTHESES.md`, rollback, duplicados y ciclos.
+  `ASSETS.md`/`HYPOTHESES.md`, rollback, duplicados y ciclos;
+  `tests/test_recon_fast.py` valida las guardas de `recon-fast.sh` sin red.
 - `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
   `check-sanitized.sh`, `verify-evidence.sh`.
 - CI ejecuta lo mismo en cada push/PR.

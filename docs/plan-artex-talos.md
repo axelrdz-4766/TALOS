@@ -1,7 +1,7 @@
 # Plan de implementación — ideas de ARTEX adaptadas a TALOS
 
 Fecha: 2026-12-23
-Estado: M0.1–M0.3 implementados y M1.1 implementado; M1.2–M3 propuestos.
+Estado: M0.1–M0.3, M1.1 y M1.2 implementados; M1.3–M3 propuestos.
 Base: TALOS `main` en `94817dd`; referencia ARTEX v0.7.2 (2026-12-14)
 Decisión de presupuesto: tokens y USD (ambos).
 
@@ -166,8 +166,8 @@ Para cada puerto abierto:
 No se explota sin fingerprint (P4). Un `401` o un error de versión es un dato,
 no una fase terminada.
 
-**Salida:** cada activo `service` pasa a `CUBIERTO` o `PARCIAL`, con hecho de
-fingerprint y próxima hipótesis.
+**Salida:** cada activo `service` pasa a `CUBIERTO`; si falta versión o mapeo
+queda en `SIN_PROBAR` o `EN_CURSO`, con hecho de fingerprint y próxima hipótesis.
 
 ### R3 — Superficie web, API y autenticación
 
@@ -423,6 +423,8 @@ Cambios asociados:
 
 #### M1.2. Metodología de recon v2 y playbook
 
+**Estado:** implementado (2026-12-23).
+
 **Problema:** el procedimiento de recon está repartido entre metodología,
 `AGENT.md` y herramientas; no hay una secuencia que evite barridos ciegos.
 
@@ -447,6 +449,11 @@ Cambios asociados:
 - un recon nuevo de una caja sigue el flujo R0–R6 y deja todos los artefactos;
 - `--full` no existe por defecto y el script lo exige explícitamente;
 - la próxima caja no repite el patrón “primero 65k, después preguntar”.
+
+**Decisión de implementación:** se mantuvo `tools/recon-fast.sh` como nombre,
+sin renombrarlo a `recon-init`; ahora sólo hace la superficie TCP, `--full`
+exige `--rate` y no corre en background. El flujo completo quedó en
+`framework/playbooks/recon.md`.
 
 #### M1.3. Gates de salida F1/F2
 
@@ -603,8 +610,9 @@ de evidencia.
 
 Primer corte: M0.1 + M0.2, implementado. Es el menor cambio que ya obliga a
 medir el costo y a tratar el output del target como dato. El siguiente corte es
-M1.1 + M1.2, porque la metodología de recon necesita el ledger para poder
-medirse. Después M1.3/M1.4, que es donde TALOS gana cobertura real.
+M1.1 + M1.2, también implementado: el ledger de activos/hipótesis y la
+metodología de recon v2. Después M1.3/M1.4, que es donde TALOS gana cobertura
+real y automatiza el gate de salida.
 
 ## 8. Riesgos y mitigaciones
 

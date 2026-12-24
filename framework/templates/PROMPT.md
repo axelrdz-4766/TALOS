@@ -43,6 +43,13 @@ verificá la checklist de `_playbooks/edge-control-plane.md`: endpoints de
 estado internos, diferencial por código/tamaño/tipo y vhosts derivados del mapa.
 Un lote nuevo del mismo barrido no cuenta como información nueva.
 
+En F1/F2 seguí `_playbooks/recon.md` (R0–R6): superficie top-1000 → fingerprint
+de servicios → fuentes web/API/auth → topología → hipótesis → cierre de
+cobertura. Cada comando responde una pregunta y deja artefacto. `--full` exige
+`--rate` y justificación. No cierres F2 con servicios sin fingerprint/CVE ni
+activos `SIN_PROBAR` sin motivo; no marques `BLOCKED` con superficie alcanzable
+pendiente.
+
 En F6, antes del tablero clásico, hacé el inventario de servicios root:
 paquetes + versiones/CVEs, procesos root, systemd, D-Bus y polkit. Si hay
 PackageKit o un gestor de paquetes root, revisá `_playbooks/packagekit.md`.

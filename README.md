@@ -334,6 +334,22 @@ archivos siguen siendo válidas; se crean al primer uso de `recon_state.py`.
 El digest y `ANALYSIS.md` muestran cobertura, activos pendientes, hipótesis
 abiertas y costo por activo.
 
+## Reconocimiento (RECON v2)
+
+F1/F2 siguen el flujo R0–R6 de `_playbooks/recon.md`: alcance y presupuesto →
+superficie → identidad de servicio → web/API/auth → topología → hipótesis →
+cierre de cobertura. Cada comando responde una pregunta y deja artefacto; la
+fuerza bruta de vhosts o directorios va después de las fuentes autoritativas y
+del control-plane, no antes.
+
+`tools/recon-fast.sh <IP>` sólo hace el top-1000 y deja `notes/nmap-top1000.*`;
+no ejecuta `-sV`, HTTP ni `-p-` automáticamente. El escaneo completo es
+explícito (`--full --rate <PPS>`), requiere una tasa medida y no corre en
+background. El fingerprint de los puertos abiertos, la web y la topología son
+R2–R4 del playbook. No se cierra F2 con servicios sin `VER:`/CVE ni con activos
+alcanzables `SIN_PROBAR`; no se marca `BLOCKED` con superficie alcanzable
+pendiente.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con
