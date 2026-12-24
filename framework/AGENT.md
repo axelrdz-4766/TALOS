@@ -82,7 +82,8 @@ padre:
   `$TALOS_ROOT/scripts/recon_state.py` (`asset add/set`, `hyp add/set`). No
   edites `ASSETS.md`/`HYPOTHESES.md` a mano. Cada activo cita hechos existentes;
   cada hipótesis cita activos y hechos existentes. Una hipótesis se promueve a
-  intención OPEN cuando toca ejecutarla.
+  intención OPEN cuando toca ejecutarla. Si un activo queda `SIN_PROBAR` o
+  `EN_CURSO`, registrá el motivo con `asset set A-### --motivo "..."`.
 - El runner guarda `logs/state-manifest.json` y `logs/state-backup/`. La
   validación rechaza borrar/modificar hechos históricos o reescribir/reabrir
   intenciones cerradas. Ante ese error, restaurá la fila desde el manifiesto;
@@ -116,6 +117,19 @@ Cada comando responde una pregunta y deja artefacto:
 No cierres F2 con servicios sin identificar o activos alcanzables `SIN_PROBAR`
 sin motivo. No marques `BLOCKED` si queda superficie alcanzable por probar. No
 repitas un barrido con otro rango/vhost sin información nueva.
+
+El gate automático de cobertura (`scripts/recon_gate.py`) lee estos marcadores
+en los hechos citados por cada activo:
+
+- `VER:` + producto y versión + `CVE-####-####` o `sin CVE conocido`;
+- `BASE:` para la línea base HTTP (código, tamaño, Content-Type);
+- `CTRL:` para la checklist de control-plane (resultado o ausencia explícita).
+
+Si falta cobertura, el runner deja `logs/RECON_REVIEW.md` y lo antepone al
+prompt como `# RECON INCOMPLETO`; en modo `enforce` revierte un salto prematuro
+a F3 y reabre un `DONE`/`BLOCKED` a `RUNNING` (salvo bloqueos del harness como
+presupuesto, API o guards). Corregí el hecho/ledger; no intentes esquivar el
+gate cambiando de fase o de nombre a la familia.
 
 ## Gates
 Obligatorios siempre, aunque `AUTONOMY` sea `high`:

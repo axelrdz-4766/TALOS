@@ -15,7 +15,7 @@
 #            TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS,
 #            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
 #            TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY,
-#            TALOS_TOOL_POLICY.
+#            TALOS_TOOL_POLICY, TALOS_RECON_GATE.
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -32,7 +32,7 @@ key_fp() {
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
 }
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -89,10 +89,12 @@ TALOS_CAMPAIGN_BUDGET_TOKENS="${TALOS_CAMPAIGN_BUDGET_TOKENS:-0}"
 TALOS_CAMPAIGN_BUDGET_USD="${TALOS_CAMPAIGN_BUDGET_USD:-0}"
 TALOS_CAMPAIGN_WARN_PCT="${TALOS_CAMPAIGN_WARN_PCT:-80}"
 TALOS_TOOL_POLICY="${TALOS_TOOL_POLICY:-enforce}"
+TALOS_RECON_GATE="${TALOS_RECON_GATE:-enforce}"
 export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS
 export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
 export TALOS_TOOL_POLICY
+export TALOS_RECON_GATE
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
 
@@ -121,7 +123,8 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_MAX_TOOL_CALLS, TALOS_TOOL_WARN_AT, TALOS_BASH_RESULT_CHARS,
            TALOS_NO_PROGRESS_WARN, TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS,
            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
-           TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY, TALOS_TOOL_POLICY.
+           TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY, TALOS_TOOL_POLICY,
+           TALOS_RECON_GATE (enforce|warn|off).
 EOF
 }
 
@@ -252,7 +255,7 @@ PI_ARGS=(
   --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"
 )
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
@@ -296,6 +299,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   printf '%s | campaign_budget tokens=%s usd=%s warn_pct=%s\n' "$(date -Is)" \
     "$TALOS_CAMPAIGN_BUDGET_TOKENS" "$TALOS_CAMPAIGN_BUDGET_USD" "$TALOS_CAMPAIGN_WARN_PCT" >> "$RUNMETA"
   printf '%s | tool_policy=%s\n' "$(date -Is)" "$TALOS_TOOL_POLICY" >> "$RUNMETA"
+  printf '%s | recon_gate=%s\n' "$(date -Is)" "$TALOS_RECON_GATE" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -305,6 +309,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "api_key=$KEY_SOURCE sha256=${KEY_FP:-none}"
   echo "campaign_budget tokens=$TALOS_CAMPAIGN_BUDGET_TOKENS usd=$TALOS_CAMPAIGN_BUDGET_USD warn_pct=$TALOS_CAMPAIGN_WARN_PCT"
   echo "tool_policy=$TALOS_TOOL_POLICY"
+  echo "recon_gate=$TALOS_RECON_GATE"
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
   echo "dry-run: no se ejecutó Pi"
@@ -320,10 +325,49 @@ if [ -n "$family_reset" ] && [ "$family_reset" != "NOOP" ]; then
   log "FAMILIA: $family_reset (se reinician los contadores tras un bloqueo por familia)"
 fi
 
+run_recon_gate() {
+  [ "$TALOS_RECON_GATE" = "off" ] && return 0
+  local pb sb pa sa out rc line
+  pb=$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  sb=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  out=$(python3 "$REPO_ROOT/scripts/recon_gate.py" "$campaign" \
+    --mode "$TALOS_RECON_GATE" --write-review 2>>"$LOG")
+  rc=$?
+  pa=$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  sa=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  if [ "${pb:-}" != "${pa:-}" ]; then
+    log "RECON: fase revertida ${pb:-—} -> ${pa:-—} por cobertura incompleta"
+  fi
+  if [ "${sb:-}" != "${sa:-}" ]; then
+    log "RECON: estado reabierto ${sb:-—} -> ${sa:-—} para corregir cobertura"
+  fi
+  case "$rc" in
+    0) ;;
+    10|11)
+      while IFS= read -r line; do
+        [ -n "$line" ] && log "RECON: $line"
+      done <<<"$out"
+      if [ "$rc" -eq 11 ] && [ "$TALOS_RECON_GATE" = "warn" ]; then
+        log "RECON: faltan coberturas (modo warn; no se revierte la fase)."
+      fi
+      ;;
+    *)
+      log "RECON: ERROR al evaluar cobertura (rc=$rc; ver $LOG)"
+      ;;
+  esac
+  return "$rc"
+}
+
 rejects=0
 for ((i = 1; i <= MAX_ITERS; i++)); do
   [ -f "$campaign/STOP" ] && { log "STOP presente; fin."; break; }
   status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  case "$status" in
+    DONE*|BLOCKED*)
+      run_recon_gate || true
+      status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+      ;;
+  esac
   case "$status" in
     DONE*|BLOCKED*)
       close_out="$(python3 "$REPO_ROOT/scripts/close_check.py" "$campaign" 2>>"$LOG" || true)"
@@ -451,6 +495,13 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     log "NO-PROGRESO: revisión de cobertura agregada al prompt de la iteración $i"
   fi
 
+  if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ] && [ -s "$campaign/logs/RECON_REVIEW.md" ]; then
+    { cat "$campaign/logs/RECON_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.recon"
+    mv "$prompt_file.recon" "$prompt_file"
+    rm -f "$campaign/logs/RECON_REVIEW.md"
+    log "RECON: revisión de cobertura agregada al prompt de la iteración $i"
+  fi
+
   { echo "=== ITER $i $(date -Is) ==="; echo "--- prompt ---"; cat "$prompt_file"; } >>"$LOG"
 
   before_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
@@ -533,6 +584,8 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       fi
     fi
   fi
+
+  run_recon_gate || true
 done
 
 status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)

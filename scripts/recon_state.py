@@ -32,7 +32,9 @@ from campaign_lib import (  # noqa: E402
     ASSET_COVERAGE,
     ASSET_TYPES,
     HYPOTHESIS_COLUMNS,
+    LEGACY_ASSET_COLUMNS,
     TableError,
+    norm_header,
     read_table,
     replace_first_table,
 )
@@ -63,6 +65,9 @@ def commit_table(campaign: Path, filename: str, expected: list[str], mutate) -> 
     path = campaign / filename
     original = path.read_text(encoding="utf-8")
     header, rows = read_table(path)
+    if filename == "ASSETS.md" and norm_header(header) == norm_header(LEGACY_ASSET_COLUMNS):
+        header = list(ASSET_COLUMNS)
+        rows = [row + ["—"] for row in rows]
     check_header(header, expected, filename)
     result = mutate(rows)
     backup(campaign, path)
@@ -73,8 +78,6 @@ def commit_table(campaign: Path, filename: str, expected: list[str], mutate) -> 
 
 def asset_add(args, campaign: Path) -> str:
     header, rows = read_table(campaign / "ASSETS.md") if (campaign / "ASSETS.md").exists() else ([], [])
-    if header:
-        check_header(header, ASSET_COLUMNS, "ASSETS.md")
     new_id = next_id(rows, "A", [])
     parent = args.padre.strip() or "—"
     row = [
@@ -86,6 +89,7 @@ def asset_add(args, campaign: Path) -> str:
         args.evidencia,
         args.cobertura,
         args.hechos,
+        args.motivo.strip() or "—",
     ]
 
     def mutate(current: list[list[str]]) -> list[list[str]]:
@@ -100,7 +104,6 @@ def asset_set(args, campaign: Path) -> str:
     if not path.exists():
         raise StateError("ASSETS.md no existe; agregá un activo primero")
     header, rows = read_table(path)
-    check_header(header, ASSET_COLUMNS, "ASSETS.md")
 
     def mutate(current: list[list[str]]) -> list[list[str]]:
         row = next((item for item in current if item and item[0] == args.asset), None)
@@ -115,9 +118,10 @@ def asset_set(args, campaign: Path) -> str:
             (5, args.evidencia),
             (6, args.cobertura),
             (7, args.hechos),
+            (8, args.motivo),
         ):
             if value is not None:
-                row[index] = value.strip() if value.strip() else ("—" if index == 3 else value)
+                row[index] = value.strip() if value.strip() else ("—" if index in {3, 8} else value)
                 changed = True
         if not changed:
             raise StateError("asset set: no indicaste ningún campo para cambiar")
@@ -195,6 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
     aadd.add_argument("--evidencia", required=True)
     aadd.add_argument("--cobertura", default="SIN_PROBAR", choices=sorted(ASSET_COVERAGE))
     aadd.add_argument("--hechos", required=True)
+    aadd.add_argument("--motivo", default="—", help="por qué queda pendiente (SIN_PROBAR/EN_CURSO)")
     aset = asset_sub.add_parser("set")
     aset.add_argument("asset")
     aset.add_argument("--tipo", choices=sorted(ASSET_TYPES))
@@ -204,6 +209,7 @@ def build_parser() -> argparse.ArgumentParser:
     aset.add_argument("--evidencia")
     aset.add_argument("--cobertura", choices=sorted(ASSET_COVERAGE))
     aset.add_argument("--hechos")
+    aset.add_argument("--motivo")
 
     hyp = top.add_parser("hyp", help="manage HYPOTHESES.md rows")
     hyp_sub = hyp.add_subparsers(dest="hyp_action", required=True)

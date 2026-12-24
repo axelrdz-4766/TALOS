@@ -150,7 +150,8 @@ def build(campaign: Path) -> str:
                 f"{one_line(cell(row, asset_index, 'valor'), 160)} · "
                 f"cobertura={cell(row, asset_index, 'cobertura')} · "
                 f"padre={cell(row, asset_index, 'padre')} · "
-                f"hechos={cell(row, asset_index, 'hechos')}"
+                f"hechos={cell(row, asset_index, 'hechos')} · "
+                f"motivo={one_line(cell(row, asset_index, 'motivo'), 160) or '—'}"
             )
         if len(pending_assets) > MAX_OPEN_ASSETS:
             lines.append(f"- … y {len(pending_assets) - MAX_OPEN_ASSETS} activo(s) pendiente(s) más.")

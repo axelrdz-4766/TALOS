@@ -22,6 +22,7 @@
 | `scripts/close_check.py` | exige FINDINGS/Cadena y POSTMORTEM completos al cerrar |
 | `scripts/campaign_state.py` | escritura segura del grafo y validación con rollback |
 | `scripts/recon_state.py` | escritura segura de `ASSETS.md` y `HYPOTHESES.md` |
+| `scripts/recon_gate.py` | gate de cobertura F1/F2: scan, fingerprint/CVE, baseline, control-plane y motivos |
 | `scripts/state_integrity.py` | manifiesto append-only de hechos e intenciones |
 | `scripts/hint.py` | registra pistas humanas y reanuda |
 | `scripts/analyze.py` | genera `ANALYSIS.md` y el esqueleto de `POSTMORTEM.md` |
@@ -73,6 +74,10 @@
    fila a `metrics.md`. `progress_guard.py` mantiene la racha de iteraciones sin
    VERIFIED (excluyendo rechazos), inyecta una revisión de cobertura al alcanzar
    el umbral blando y para con `SIN_PROGRESO` al alcanzar el duro.
+   `recon_gate.py` revisa cobertura F1/F2 al cerrar la iteración: si falta
+   evidencia escribe `logs/RECON_REVIEW.md`, que el prompt siguiente recibe
+   como `# RECON INCOMPLETO`; en `enforce` revierte F3 prematuro y reabre
+   `DONE`/`BLOCKED` a `RUNNING` salvo bloqueos del harness.
 6. Si Pi devuelve rc != 0 o el stream crudo indica falta de modelos/credenciales/
    crédito/429/timeout, `run.sh` marca `STATUS: BLOCKED` con el motivo y para.
 7. Al salir del loop, `analyze.py` actualiza `ANALYSIS.md` y crea el esqueleto de
@@ -125,8 +130,9 @@ aprobación por reglas más finas quedan para M2.3.
 `ASSETS.md` y `HYPOTHESES.md` complementan el grafo `FACTS → INTENTS`:
 
 - `ASSETS.md` es el inventario de lo que existe (host, puerto, servicio, vhost,
-  path, api, auth, etc.), su padre, origen, evidencia, cobertura y hechos. La
-  cobertura es `SIN_PROBAR`, `EN_CURSO`, `CUBIERTO` o `DESCARTADO`.
+  path, api, auth, etc.), su padre, origen, evidencia, cobertura, hechos y un
+  `motivo` para los pendientes. La cobertura es `SIN_PROBAR`, `EN_CURSO`,
+  `CUBIERTO` o `DESCARTADO`.
 - `HYPOTHESES.md` es la cola de alternativas que no ejecutan por sí solas:
   `NUEVA`, `EN_PRUEBA`, `PROMOVIDA:I-###` o `DESCARTADA`. Se promueven a una
   intención OPEN cuando se decide ejecutarlas.
@@ -139,9 +145,18 @@ inválidos, hipótesis sin activos/fuentes o con referencias inexistentes y
 estados inválidos. Las campañas legacy sin los archivos siguen validando.
 
 `context_digest.py` muestra cantidad de activos por cobertura, pendientes y
-hipótesis abiertas; `analyze.py` agrega cobertura, activos sin probar, hipótesis
-abiertas y costo/tokens por activo. El procedimiento operativo de F1/F2 es
+hipótesis abiertas; `analyze.py` agrega cobertura, activos por tipo/estado,
+tiempo F1/F2, hipótesis abiertas, costo/tokens por activo, barridos sin
+hipótesis y familias de recon agotadas. El procedimiento operativo de F1/F2 es
 `framework/playbooks/recon.md` (R0–R6).
+
+`recon_gate.py` es el control de cobertura, separado de `validate.py` (forma).
+Lee marcas en los hechos (`VER:` con versión y CVE/ausencia, `BASE:` de línea
+base HTTP, `CTRL:` de control-plane) y el `motivo` de los pendientes; revisa
+que cada puerto abierto de un artefacto tenga activo. Su modo se controla con
+`TALOS_RECON_GATE` (`enforce` default, `warn`, `off`). `review.sh` incluye
+`ASSETS.md`, `HYPOTHESES.md` y el resumen del gate en
+`logs/review-context-*.md`.
 
 ## Modelo proveedor-agnóstico
 
@@ -211,6 +226,9 @@ artefactos crudos (loot/logs) permanecen privados.
   scope y el log con el mismo mecanismo. `tests/test_recon_state.py` cubre
   `ASSETS.md`/`HYPOTHESES.md`, rollback, duplicados y ciclos;
   `tests/test_recon_fast.py` valida las guardas de `recon-fast.sh` sin red.
+  `tests/test_recon_gate.py` cubre cobertura, reapertura y modos;
+  `tests/test_run_recon_gate.py` verifica la inyección en `run.sh`;
+  `tests/test_review.py` y `tests/test_analyze.py` cubren el reporte de recon.
 - `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
   `check-sanitized.sh`, `verify-evidence.sh`.
 - CI ejecuta lo mismo en cada push/PR.

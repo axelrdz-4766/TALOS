@@ -69,8 +69,8 @@ Para cada servicio:
 - producto, versión, protocolo, banner, `Server`, TLS/certificado, errores y
   comportamiento diferencial;
 - fingerprint `VER:` con método declarado (nmap, banner, `curl`, error de app,
-  certificado);
-- mapeo CVE o ausencia explícita: `sin CVE conocido`;
+  certificado), producto y versión;
+- mapeo CVE o ausencia explícita: `CVE-####-####` o `sin CVE conocido`;
 - si existe playbook del producto en `_playbooks/`, leerlo antes de improvisar;
 - registrar el activo `service` y su cobertura (`SIN_PROBAR` o `EN_CURSO`
   mientras falte versión o mapeo; `CUBIERTO` cuando ya hay identidad
@@ -84,8 +84,8 @@ borroso son datos, no una fase terminada.
 Para cada servicio HTTP/HTTPS:
 
 1. **Línea base:** pedir una ruta inventada y `/` y registrar código, tamaño,
-   `Content-Type` y redirecciones. Un 200 con el cuerpo del SPA no es un
-   endpoint.
+   `Content-Type` y redirecciones; el hecho debe llevar `BASE:`. Un 200 con el
+   cuerpo del SPA no es un endpoint.
 2. **Fuentes autoritativas primero:** `robots.txt`, `sitemap.xml`,
    `manifest.json`, `openapi.json`, `swagger.json`, `.well-known/security.txt`,
    headers, certificado, errores, HTML y bundles JavaScript.
@@ -138,10 +138,19 @@ Antes de pasar de F2 a F3:
 - todo servicio abierto tiene fingerprint y mapeo CVE/ausencia explícita;
 - todo servicio HTTP tiene línea base y checklist de control-plane;
 - los activos tienen evidencia; los `SIN_PROBAR` tienen motivo;
+- el hecho de topología/control-plane es VERIFIED y lleva `CTRL:`;
 - la cola de hipótesis tiene al menos una candidata priorizada;
-- no queda un activo alcanzable sin probar.
+- no queda un activo alcanzable sin probar con motivo explícito.
 - No se marca `BLOCKED` con un activo alcanzable pendiente ni con una fuente
   autoritativa sin revisar.
+
+El gate exige `VER:` (fingerprint + CVE/ausencia), `BASE:` (HTTP) y `CTRL:`
+(control-plane) en los hechos citados por el activo, y un `motivo` para cada
+`SIN_PROBAR`/`EN_CURSO`. Verificá con:
+
+```bash
+python3 "$TALOS_ROOT/scripts/recon_gate.py" . --summary
+```
 
 Si se cierra F2 con deuda, se deja por escrito en `NEXT` y en `ASSETS.md`; no se
 finge cobertura.

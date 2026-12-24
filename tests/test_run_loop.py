@@ -258,6 +258,7 @@ class RunLoopClosureTests(unittest.TestCase):
                 "TALOS_NO_PROGRESS_WARN": "99",
                 "TALOS_NO_PROGRESS_BLOCK": "99",
                 "TALOS_FAMILY_FAILS": "99",
+                "TALOS_RECON_GATE": "warn",
             }
             created = subprocess.run(
                 ["bash", str(NEW_TARGET), "10.0.0.10", "closebox"],

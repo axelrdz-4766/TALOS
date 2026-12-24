@@ -50,6 +50,12 @@ cobertura. Cada comando responde una pregunta y deja artefacto. `--full` exige
 activos `SIN_PROBAR` sin motivo; no marques `BLOCKED` con superficie alcanzable
 pendiente.
 
+El gate de recon busca en los hechos `VER:` (producto, versión y CVE o
+`sin CVE conocido`), `BASE:` (línea base HTTP) y `CTRL:` (checklist de
+control-plane). Si un activo queda `SIN_PROBAR`/`EN_CURSO`, justificá con
+`recon_state.py asset set A-### --motivo "..."`. Si el prompt empieza con
+`# RECON INCOMPLETO`, corregí la cobertura antes de pasar a F3 o cerrar.
+
 En F6, antes del tablero clásico, hacé el inventario de servicios root:
 paquetes + versiones/CVEs, procesos root, systemd, D-Bus y polkit. Si hay
 PackageKit o un gestor de paquetes root, revisá `_playbooks/packagekit.md`.

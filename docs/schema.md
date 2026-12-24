@@ -91,11 +91,14 @@ validador lo exige estructuralmente. Lo escribe `scripts/recon_state.py`.
 | evidencia | ruta a artefacto en `logs/`/`notes/` |
 | cobertura | `SIN_PROBAR` \| `EN_CURSO` \| `CUBIERTO` \| `DESCARTADO` |
 | hechos | uno o más `F-###`; deben existir |
+| motivo | por qué queda pendiente; obligatorio al cerrar F2 con `SIN_PROBAR`/`EN_CURSO` (`—` si no aplica) |
 
 Reglas: IDs únicos; `(tipo, valor, padre)` no se repite (se normaliza a
 minúsculas el valor de hosts/vhosts/services/certs); el padre debe existir y no
 hay ciclos. Cada activo cita al menos un hecho existente. `SIN_PROBAR` no
 significa “no hay vuln”, sino “existe el activo y falta probarlo”.
+Los encabezados legacy de 8 columnas (sin `motivo`) siguen validando y
+`recon_state.py` los actualiza al primer `asset add/set`.
 
 ## HYPOTHESES.md
 
@@ -114,6 +117,33 @@ OPEN cuando toca probarla.
 
 Reglas: activos y fuentes deben existir; una hipótesis con `PROMOVIDA:I-###`
 debe citar una intención existente.
+
+## Gate de recon (F1/F2)
+
+`scripts/recon_gate.py` controla **cobertura**, no forma. `validate.py` sigue
+siendo el árbitro de tablas, IDs, referencias y gates; el gate de recon lee el
+mismo estado y los archivos de la caja. Sólo aplica en F1/F2/F3 y a campañas
+con `ASSETS.md`; una campaña legacy sin ledger no se bloquea.
+
+Lo que exige:
+
+- F1: evidencia de top-100/top-1000 (comando, artefacto o `notes/nmap-top*`),
+  un activo `port` para cada puerto abierto de los artefactos y `-p-`
+  ejecutado o documentado como pendiente en `NEXT`/`BLOCKERS`;
+- F2: cada `service` no `DESCARTADO` con `VER:` + versión y `CVE-####-####` o
+  `sin CVE conocido`; cada servicio HTTP con `BASE:`; un hecho VERIFIED con
+  `CTRL:` si hay HTTP/API/vhost; cada `SIN_PROBAR`/`EN_CURSO` con `motivo`;
+- `BLOCKED`: además, si quedan pendientes debe existir al menos un activo
+  `CUBIERTO`/`DESCARTADO`.
+
+El runner lo ejecuta al final de cada iteración en F1/F2/F3 y, si hay
+hallazgos, escribe `logs/RECON_REVIEW.md` (`# RECON INCOMPLETO`) y lo antepone
+al prompt siguiente. En modo `enforce` (default, `TALOS_RECON_GATE`) revierte
+un salto prematuro a F3 a F2 o F1 y reabre `DONE`/`BLOCKED` a `RUNNING`
+(salvo bloqueos del harness como presupuesto/API/guards); en `warn` sólo
+informa y en `off` no corre. Todo el estado se recalcula de los
+archivos: el gate no mantiene métricas propias. Códigos: `0` completo/no
+aplicable, `10` avisos, `11` bloqueos.
 
 ## metrics.md
 

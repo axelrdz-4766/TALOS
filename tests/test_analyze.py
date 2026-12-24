@@ -154,6 +154,115 @@ class AnalyzeTests(unittest.TestCase):
         self.assertEqual(len(data["hypotheses"]), 1)
 
 
+class AnalyzeReconTests(unittest.TestCase):
+    def test_recon_section_has_types_time_cost_and_queues(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            (campaign / "FACTS.md").write_text(
+                "# FACTS\n\n"
+                + render_table(
+                    FACT_COLUMNS,
+                    [
+                        ["F-001", "VERIFIED", "target definido", "—", "TARGET.md", "2026-01-01", "—"],
+                        ["F-002", "VERIFIED", "top scan", "nmap --top-ports 1000", "notes/nmap-top1000.txt", "2026-01-01", "I-001"],
+                        ["F-003", "VERIFIED", "barrido sin hipotesis", "ffuf", "notes/vhosts.txt", "2026-01-01", "I-002"],
+                    ],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "INTENTS.md").write_text(
+                "# INTENTS\n\n"
+                + render_table(
+                    INTENT_COLUMNS,
+                    [
+                        ["I-001", "DONE", "F-001", "top scan", "nmap", "efecto", "no", "F1", "2026-01-01", "nmap-top"],
+                        ["I-002", "DONE", "F-001", "vhost brute", "ffuf", "efecto", "no", "F1", "2026-01-01", "vhost-brute"],
+                    ],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "metrics.md").write_text(
+                "# METRICS\n\n"
+                + render_table(
+                    METRIC_COLUMNS,
+                    [
+                        ["1", "F1", "0", "0", "1", "10", "0", "30"],
+                        ["2", "F2", "0", "0", "1", "12", "0", "45"],
+                    ],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "ASSETS.md").write_text(
+                "# ASSETS\n\n"
+                + render_table(
+                    ASSET_COLUMNS,
+                    [["A-001", "port", "22/tcp", "—", "nmap", "notes/nmap-top1000.txt", "CUBIERTO", "F-002", "—"]],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "HYPOTHESES.md").write_text(
+                "# HYPOTHESES\n\n"
+                + render_table(
+                    HYPOTHESIS_COLUMNS,
+                    [["H-001", "A-001", "F-002", "probar ssh", "banner", "1", "NUEVA"]],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "logs" / "family-progress.json").write_text(
+                '{"families": {"dir-fuzz": {"fails": 999}}}\n', encoding="utf-8"
+            )
+            write_budget(campaign, max_tokens=1000, max_usd=2.0, warn_pct=80)
+            append_iteration(
+                campaign,
+                iteration=1,
+                summary={
+                    "input_tokens": 700,
+                    "output_tokens": 100,
+                    "cache_read_tokens": 0,
+                    "cache_write_tokens": 0,
+                    "cost_usd": 2.0,
+                    "rc": 0,
+                    "timed_out": False,
+                    "tool_calls": 1,
+                    "seconds": 1,
+                },
+                rejected=False,
+                provider="test",
+                model="model",
+                raw_file="pi-test-iter1.jsonl",
+            )
+            text, data = build_analysis(campaign)
+        self.assertIn("## Recon", text)
+        self.assertIn("| port | 1 | 0 | 0 | 1 | 0 |", text)
+        self.assertIn("Tiempo F1: 30s (1 iter) · F2: 45s (1 iter)", text)
+        self.assertIn("costo por activo $2.0000", text)
+        self.assertIn("**Barridos sin hipótesis:** vhost-brute", text)
+        self.assertIn("**Familias de recon agotadas**", text)
+        self.assertIn("dir-fuzz", text)
+        self.assertEqual(data["recon"]["f1_seconds"], 30.0)
+        self.assertEqual(data["recon"]["f2_seconds"], 45.0)
+        self.assertIn("vhost-brute", data["recon"]["sweeps_without_hypothesis"])
+        self.assertIn("dir-fuzz", data["recon"]["exhausted_families"])
+
+    def test_legacy_campaign_still_gets_recon_section(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            text, data = build_analysis(campaign)
+        self.assertIn("## Recon", text)
+        self.assertIn("Sin activos en `ASSETS.md`", text)
+        self.assertIn("no evaluables (sin HYPOTHESES.md legacy)", text)
+        self.assertIn("Tiempo F1:", text)
+        self.assertNotIn("**Barridos sin hipótesis:** vhost-brute", text)
+        self.assertIn("recon", data)
+
+
 class AnalyzeHintTests(unittest.TestCase):
     def test_hints_are_counted(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,7 +1,7 @@
 # Plan de implementación — ideas de ARTEX adaptadas a TALOS
 
 Fecha: 2026-12-23
-Estado: M0.1–M0.3, M1.1 y M1.2 implementados; M1.3–M3 propuestos.
+Estado: M0.1–M0.3 y M1.1–M1.4 implementados; M2–M3 propuestos.
 Base: TALOS `main` en `94817dd`; referencia ARTEX v0.7.2 (2026-12-14)
 Decisión de presupuesto: tokens y USD (ambos).
 
@@ -457,6 +457,8 @@ exige `--rate` y no corre en background. El flujo completo quedó en
 
 #### M1.3. Gates de salida F1/F2
 
+**Estado:** implementado (2026-12-24).
+
 **Problema:** el agente puede marcar F2 como completa con servicios sin
 fingerprint o endpoints sin revisar.
 
@@ -483,7 +485,21 @@ fingerprint o endpoints sin revisar.
 - un `BLOCKED` con un activo sin probar produce una revisión obligatoria;
 - tests con campañas fixture y no regresión de `run.sh`.
 
+**Decisión de implementación:** el gate queda en `enforce` por defecto
+(`TALOS_RECON_GATE=warn` permite calibrar una campaña y `off` lo desactiva).
+Tras cada iteración revisa F1/F2/F3; si falta cobertura, escribe
+`logs/RECON_REVIEW.md` y, en `enforce`, revierte un salto prematuro a F3 a la
+fase anterior (F2 o F1) y reabre un `DONE`/`BLOCKED` a `RUNNING` (salvo
+bloqueos del harness como presupuesto/API/guards). Para que la cobertura sea
+determinista, el gate lee marcas explícitas en los hechos:
+`VER:` con versión + CVE o `sin CVE conocido`, `BASE:` para la línea base HTTP
+y `CTRL:` para la checklist de control-plane. El estado pendiente se justifica
+con la columna `motivo` de `ASSETS.md` (compatible con el ledger M1.1 anterior,
+que no la tenía). El gate no evalúa campañas legacy sin `ASSETS.md`.
+
 #### M1.4. Métricas y revisión de recon
+
+**Estado:** implementado (2026-12-24).
 
 **Problema:** el análisis actual mide tokens, herramientas y tiempo, pero no la
 calidad del mapa.
@@ -502,6 +518,14 @@ calidad del mapa.
 - el reporte de `cohort` y de una caja nueva muestra los nuevos campos sin
   romper el formato existente;
 - las métricas se calculan de archivos, no se escriben a mano.
+
+**Decisión de implementación:** `ANALYSIS.md` conserva la sección existente
+`## Cobertura de activos` y agrega `## Recon` con activos por tipo/estado,
+tiempo F1/F2, gasto/costo por activo, barridos sin hipótesis y familias de
+recon agotadas. En una campaña legacy sin ledger el resumen sigue apareciendo,
+marcando explícitamente que no hay datos de activos/hipótesis. `review.sh`
+incluye los dos archivos del ledger y el resumen del gate en
+`logs/review-context-*.md`.
 
 ### M2 — Memoria y operación
 
@@ -611,8 +635,9 @@ de evidencia.
 Primer corte: M0.1 + M0.2, implementado. Es el menor cambio que ya obliga a
 medir el costo y a tratar el output del target como dato. El siguiente corte es
 M1.1 + M1.2, también implementado: el ledger de activos/hipótesis y la
-metodología de recon v2. Después M1.3/M1.4, que es donde TALOS gana cobertura
-real y automatiza el gate de salida.
+metodología de recon v2. M1.3/M1.4, implementados, cierran el aro de cobertura
+con el gate F1/F2 y las métricas/revisión de recon. M2 queda como parking lot
+hasta que las trazas/fallback/scope sean el cuello de botella medido.
 
 ## 8. Riesgos y mitigaciones
 

@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.2)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.3)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -330,6 +330,17 @@ control-plane cubierto, superficies de auth registradas, hipótesis priorizada y
 ningún activo alcanzable sin probar. Si se cierra con deuda, se escribe en
 `NEXT` y en el ledger; no se finge cobertura.
 
+El gate automático (`scripts/recon_gate.py`) lee marcas explícitas en los
+hechos del activo: `VER:` con producto/versión y `CVE-####-####` o
+`sin CVE conocido`; `BASE:` con código, tamaño y Content-Type; y `CTRL:` con el
+resultado de la checklist de control-plane. Un activo `SIN_PROBAR` o
+`EN_CURSO` que se deja al cerrar lleva `motivo` en `ASSETS.md`
+(`recon_state.py asset set A-### --motivo "..."`). El gate no reemplaza al
+validador: si falta cobertura escribe `logs/RECON_REVIEW.md` (`# RECON
+INCOMPLETO`) y el runner lo antepone al prompt; en `enforce` revierte un salto
+prematuro a F3 y reabre `DONE`/`BLOCKED` a `RUNNING` (salvo bloqueos del
+harness como presupuesto/API/guards).
+
 ## Fases como gates sobre el grafo
 | Fase | Entra con | Sale con |
 | --- | --- | --- |
@@ -592,3 +603,15 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
   de fuerza bruta; los negativos probados cuentan como cobertura.
 - Cierre F2 más estricto: sin fingerprint/CVE, sin HTTP baseline o con activos
   alcanzables `SIN_PROBAR` no hay salida limpia.
+
+## Diff v3.2 → v3.3 (gate de cobertura F1/F2)
+- `scripts/recon_gate.py` controla cobertura y no forma; se ejecuta al cerrar
+  cada iteración en F1/F2/F3 y escribe `logs/RECON_REVIEW.md`
+  (`# RECON INCOMPLETO`) cuando falta evidencia.
+- Marcas canónicas para el gate: `VER:` (producto, versión y CVE/ausencia),
+  `BASE:` (línea base HTTP) y `CTRL:` (control-plane). Los activos pendientes
+  llevan `motivo` en `ASSETS.md`.
+- En `enforce` (default) un salto prematuro a F3 vuelve a F2/F1 y un
+  `DONE`/`BLOCKED` se reabre a `RUNNING`; `warn` sólo informa.
+- `analyze.py` y `review.sh` reportan tiempo F1/F2, activos por tipo/estado,
+  costo por activo, barridos sin hipótesis y familias de recon agotadas.

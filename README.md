@@ -319,8 +319,8 @@ reconocimiento y la cola de hipótesis, separados del grafo de hechos:
 
 - `ASSETS.md` registra activos (`host`, `port`, `service`, `vhost`, `path`,
   `api`, `auth`, `cred`, etc.), su padre, origen, evidencia, cobertura
-  (`SIN_PROBAR`, `EN_CURSO`, `CUBIERTO`, `DESCARTADO`) y los hechos que los
-  respaldan.
+  (`SIN_PROBAR`, `EN_CURSO`, `CUBIERTO`, `DESCARTADO`), los hechos que los
+  respaldan y un `motivo` para los que quedan pendientes.
 - `HYPOTHESES.md` guarda alternativas priorizadas (`NUEVA`, `EN_PRUEBA`,
   `PROMOVIDA:I-###`, `DESCARTADA`). Una hipótesis no ejecuta nada: se promueve
   a una intención OPEN cuando toca.
@@ -349,6 +349,23 @@ background. El fingerprint de los puertos abiertos, la web y la topología son
 R2–R4 del playbook. No se cierra F2 con servicios sin `VER:`/CVE ni con activos
 alcanzables `SIN_PROBAR`; no se marca `BLOCKED` con superficie alcanzable
 pendiente.
+
+### Gate automático de cobertura
+
+`scripts/recon_gate.py` revisa la cobertura de F1/F2 al final de cada
+iteración. Exige evidencia de top-100/top-1000 y un activo `port` por puerto
+abierto; por cada `service`, `VER:` con producto/versión y CVE o
+`sin CVE conocido`; por cada HTTP, `BASE:` y un hecho `CTRL:` de control-plane;
+y un `motivo` para cada `SIN_PROBAR`/`EN_CURSO`. Si falta algo escribe
+`logs/RECON_REVIEW.md` (`# RECON INCOMPLETO`) y el runner lo antepone al prompt
+siguiente. `TALOS_RECON_GATE=enforce` (default) revierte un F3 prematuro a F2
+o F1 y reabre `DONE`/`BLOCKED` a `RUNNING` (salvo bloqueos del harness como
+presupuesto, API o guards); `warn` sólo avisa y `off` lo desactiva. Las
+campañas legacy sin `ASSETS.md` no se bloquean. El validador
+sigue controlando forma; el gate controla cobertura, y `ANALYSIS.md` calcula
+tiempo F1/F2, activos por tipo/estado, costo por activo, barridos sin hipótesis
+y familias de recon agotadas. `scripts/review.sh` incluye `ASSETS.md`,
+`HYPOTHESES.md` y el resumen del gate en `logs/review-context-*.md`.
 
 ## Contexto compacto por iteración
 
@@ -446,7 +463,7 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh,
                progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
                state_integrity.py, hint.py, context_digest.py, close_check.py,
-               campaign_budget.py, recon_state.py
+               campaign_budget.py, recon_state.py, recon_gate.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe.sh,
                ws-pty.py

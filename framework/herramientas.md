@@ -77,6 +77,7 @@ El ledger de reconocimiento se escribe con `recon_state.py`:
 $TALOS_ROOT/scripts/recon_state.py asset add --tipo port --valor 80/tcp \
   --origen nmap --evidencia notes/nmap-top1000.txt --hechos F-003
 $TALOS_ROOT/scripts/recon_state.py asset set A-001 --cobertura CUBIERTO
+$TALOS_ROOT/scripts/recon_state.py asset set A-002 --motivo "requiere credencial; se prueba tras foothold"
 $TALOS_ROOT/scripts/recon_state.py hyp add --activos A-001 --fuentes F-003 \
   --hipotesis "..." --prediccion "..." --prioridad 1
 $TALOS_ROOT/scripts/recon_state.py hyp set H-001 --estado EN_PRUEBA
@@ -84,6 +85,9 @@ $TALOS_ROOT/scripts/recon_state.py hyp set H-001 --estado EN_PRUEBA
 
 `ASSETS.md` y `HYPOTHESES.md` no reemplazan a `FACTS.md`/`INTENTS.md`: los
 hechos son evidencia, los activos son inventario y las hipótesis no ejecutan.
+El gate de cobertura se consulta con
+`python3 "$TALOS_ROOT/scripts/recon_gate.py" . --summary`; los hechos deben
+llevar `VER:`, `BASE:` o `CTRL:` según el activo.
 
 ## Exploits y búsqueda de PoCs
 - `searchsploit` (Exploit-DB local): `searchsploit <producto>`, `--cve <CVE>`,

@@ -17,6 +17,7 @@ from campaign_lib import (  # noqa: E402
     FACT_COLUMNS,
     HYPOTHESIS_COLUMNS,
     INTENT_COLUMNS,
+    LEGACY_ASSET_COLUMNS,
     METRIC_COLUMNS,
     read_table,
     render_table,
@@ -119,7 +120,10 @@ class ReconStateTests(unittest.TestCase):
         self.assertTrue((self.campaign / "ASSETS.md").is_file())
         self.assertTrue((self.campaign / "HYPOTHESES.md").is_file())
         header, rows = read_table(self.campaign / "ASSETS.md")
-        self.assertEqual(header, ["ID", "tipo", "valor", "padre", "origen", "evidencia", "cobertura", "hechos"])
+        self.assertEqual(
+            header,
+            ["ID", "tipo", "valor", "padre", "origen", "evidencia", "cobertura", "hechos", "motivo"],
+        )
         self.assertEqual(rows[0][0], "A-001")
         self.assertEqual(rows[0][5], "logs/nmap.txt")
         self.assertFalse(load_campaign(self.campaign)["errors"])
@@ -131,6 +135,33 @@ class ReconStateTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("duplicado", proc.stderr)
         self.assertEqual((self.campaign / "ASSETS.md").read_text(encoding="utf-8"), before)
+
+    def test_asset_motivo_is_stored_and_editable(self) -> None:
+        proc = self.add_asset(motivo="requiere auth; se prueba tras foothold")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        _, rows = read_table(self.campaign / "ASSETS.md")
+        self.assertEqual(rows[0][8], "requiere auth; se prueba tras foothold")
+        proc = self.run_recon("asset", "set", "A-001", "--motivo", "ya no aplica")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        _, rows = read_table(self.campaign / "ASSETS.md")
+        self.assertEqual(rows[0][8], "ya no aplica")
+
+    def test_legacy_asset_header_validates_and_upgrades_on_write(self) -> None:
+        (self.campaign / "ASSETS.md").write_text(
+            "# ASSETS\n\n"
+            + render_table(
+                LEGACY_ASSET_COLUMNS,
+                [["A-001", "port", "80/tcp", "—", "nmap", "logs/nmap.txt", "SIN_PROBAR", "F-001"]],
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.assertFalse(load_campaign(self.campaign)["errors"])
+        proc = self.run_recon("asset", "set", "A-001", "--cobertura", "CUBIERTO")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        header, rows = read_table(self.campaign / "ASSETS.md")
+        self.assertEqual(header, ["ID", "tipo", "valor", "padre", "origen", "evidencia", "cobertura", "hechos", "motivo"])
+        self.assertEqual(rows[0][8], "—")
 
     def test_asset_set_updates_coverage_and_rolls_back_on_bad_fact(self) -> None:
         self.assertEqual(self.add_asset().returncode, 0)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections import Counter, defaultdict
@@ -235,6 +236,125 @@ def read_deadends(campaign: Path) -> list[dict]:
     return out
 
 
+def read_family_progress(campaign: Path) -> dict[str, dict]:
+    path = campaign / "logs" / "family-progress.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    families = data.get("families", {}) if isinstance(data, dict) else {}
+    return {
+        str(name): value
+        for name, value in families.items()
+        if isinstance(value, dict)
+    }
+
+
+def recon_metrics(campaign: Path, result: dict, deadends: list[dict], phases: dict, budget: dict) -> dict:
+    """Coverage and recon-quality metrics derived from the campaign files."""
+    assets = result.get("assets", {})
+    hypotheses = result.get("hypotheses", {})
+    facts = result.get("facts", {})
+    intents = result.get("intents", {})
+
+    by_type: dict[str, dict[str, int]] = {}
+    for asset in assets.values():
+        bucket = by_type.setdefault(asset["tipo"], {})
+        bucket[asset["cobertura"]] = bucket.get(asset["cobertura"], 0) + 1
+
+    def phase_total(phase: str) -> tuple[int, float]:
+        item = phases.get(phase, {})
+        return int(item.get("iters", 0) or 0), float(item.get("seg", 0.0) or 0.0)
+
+    have_hypotheses_file = (campaign / "HYPOTHESES.md").exists()
+    family_details: dict[str, dict] = {}
+    sweeps_without: list[str] = []
+    for intent in intents.values():
+        if phase_key(intent.get("alineacion", "")) not in {"F1", "F2"}:
+            continue
+        if intent.get("estado") not in {"DONE", "DROPPED"}:
+            continue
+        family = str(intent.get("familia", "") or "—")
+        detail = family_details.setdefault(
+            family, {"intents": 0, "facts": set(), "assets": set(), "hypotheses": 0}
+        )
+        detail["intents"] += 1
+        detail["facts"].update(
+            fid for fid, fact in facts.items() if fact.get("padre") == intent["id"]
+        )
+    for family, detail in family_details.items():
+        produced = detail["facts"]
+        linked_assets = {
+            aid
+            for aid, asset in assets.items()
+            if set(asset.get("hechos", [])) & produced
+        }
+        linked_hypotheses = [
+            hypothesis
+            for hypothesis in hypotheses.values()
+            if set(hypothesis.get("fuentes", [])) & produced
+            or set(hypothesis.get("activos", [])) & linked_assets
+        ]
+        detail["assets"] = linked_assets
+        detail["hypotheses"] = len(linked_hypotheses)
+        if have_hypotheses_file and family not in {"—", "-", ""} and not linked_hypotheses:
+            sweeps_without.append(family)
+
+    try:
+        threshold = int(os.environ.get("TALOS_FAMILY_FAILS", "5") or "5")
+    except ValueError:
+        threshold = 5
+    exhausted: set[str] = set()
+    for family, value in read_family_progress(campaign).items():
+        try:
+            fails = int(value.get("fails", 0) or 0)
+        except (TypeError, ValueError):
+            fails = 0
+        if threshold > 0 and fails >= threshold:
+            exhausted.add(family)
+    deadend_families: dict[str, int] = {}
+    for row in deadends:
+        if phase_key(row.get("fase", "")) in {"F1", "F2"}:
+            family = str(row.get("familia", "") or "—")
+            deadend_families[family] = deadend_families.get(family, 0) + 1
+    if threshold > 0:
+        exhausted.update(
+            family
+            for family, count in deadend_families.items()
+            if family not in {"—", "-", ""} and count >= threshold
+        )
+
+    f1_iters, f1_seconds = phase_total("F1")
+    f2_iters, f2_seconds = phase_total("F2")
+    cost_per_asset = tokens_per_asset = None
+    if budget.get("available") and assets:
+        cost_per_asset = float(budget["totals"].get("cost_usd") or 0) / len(assets)
+        tokens_per_asset = int(budget["totals"].get("total_tokens") or 0) / len(assets)
+
+    return {
+        "by_type": {name: dict(sorted(values.items())) for name, values in sorted(by_type.items())},
+        "f1_iters": f1_iters,
+        "f1_seconds": f1_seconds,
+        "f2_iters": f2_iters,
+        "f2_seconds": f2_seconds,
+        "sweeps_without_hypothesis": sorted(sweeps_without),
+        "exhausted_families": sorted(exhausted),
+        "family_details": {
+            name: {
+                "intents": detail["intents"],
+                "facts": len(detail["facts"]),
+                "assets": len(detail["assets"]),
+                "hypotheses": detail["hypotheses"],
+            }
+            for name, detail in sorted(family_details.items())
+        },
+        "cost_per_asset": cost_per_asset,
+        "tokens_per_asset": tokens_per_asset,
+        "have_hypotheses_file": have_hypotheses_file,
+        "threshold": threshold,
+    }
+
+
 def build_analysis(campaign: Path) -> tuple[str, dict]:
     result = load(campaign)
     st = stats(result)
@@ -327,6 +447,7 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         budget = budget_status(campaign)
     except Exception:
         budget = {"available": False}
+    recon = recon_metrics(campaign, result, deadends, phases, budget)
 
     lines = [
         f"# ANALYSIS — {campaign.name}",
@@ -398,7 +519,7 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
                 lines.append(
                     f"  - {asset['id']} [{asset['tipo']}] {asset['valor']} · "
                     f"cobertura={asset['cobertura']} · padre={asset['padre']} · "
-                    f"hechos={','.join(asset['hechos'])}"
+                    f"hechos={','.join(asset['hechos'])} · motivo={asset.get('motivo', '—')}"
                 )
             if len(pending_assets) > 15:
                 lines.append(f"  - … y {len(pending_assets) - 15} activo(s) más.")
@@ -435,6 +556,54 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
             if len(pending_hypotheses) > 10:
                 lines.append(f"  - … y {len(pending_hypotheses) - 10} hipótesis más.")
             lines.append("")
+
+    lines += ["## Recon", ""]
+    lines += [
+        f"- Tiempo F1: {format_duration(recon['f1_seconds'])} ({recon['f1_iters']} iter) · "
+        f"F2: {format_duration(recon['f2_seconds'])} ({recon['f2_iters']} iter)",
+    ]
+    if recon["by_type"]:
+        lines += [
+            "",
+            "| tipo | total | SIN_PROBAR | EN_CURSO | CUBIERTO | DESCARTADO |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+        for name, values in recon["by_type"].items():
+            total = sum(values.values())
+            lines.append(
+                f"| {name} | {total} | {values.get('SIN_PROBAR', 0)} | "
+                f"{values.get('EN_CURSO', 0)} | {values.get('CUBIERTO', 0)} | "
+                f"{values.get('DESCARTADO', 0)} |"
+            )
+    else:
+        lines.append("- Sin activos en `ASSETS.md` (vacío, campaña legacy o recon no iniciado).")
+    if budget.get("available"):
+        tokens = int(budget["totals"].get("total_tokens") or 0)
+        cost = float(budget["totals"].get("cost_usd") or 0)
+        per_cost = (
+            f"${recon['cost_per_asset']:.4f}" if recon["cost_per_asset"] is not None else "—"
+        )
+        per_tokens = (
+            f"{recon['tokens_per_asset']:.0f}" if recon["tokens_per_asset"] is not None else "—"
+        )
+        lines.append(
+            f"- Gasto: tokens {tokens} · costo reportado por Pi ${cost:.4f} · "
+            f"costo por activo {per_cost} · tokens por activo {per_tokens}"
+        )
+    if recon["have_hypotheses_file"]:
+        sweeps = ", ".join(recon["sweeps_without_hypothesis"]) or "ninguno"
+        exhausted = ", ".join(recon["exhausted_families"]) or "ninguna"
+        lines.append(f"- **Barridos sin hipótesis:** {sweeps}")
+        lines.append(
+            f"- **Familias de recon agotadas** (>= {recon['threshold']} fallos/DEADENDS): {exhausted}"
+        )
+    else:
+        lines.append("- **Barridos sin hipótesis:** no evaluables (sin HYPOTHESES.md legacy).")
+        lines.append(
+            f"- **Familias de recon agotadas** (>= {recon['threshold']} fallos/DEADENDS): "
+            + (", ".join(recon["exhausted_families"]) or "ninguna")
+        )
+    lines.append("")
 
     lines += ["## Iteraciones por fase", ""]
     if phases:
@@ -538,6 +707,7 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         "deadends": deadends,
         "hints": hints,
         "budget": budget,
+        "recon": recon,
         "assets": assets,
         "hypotheses": hypotheses,
         "zero_streak": best_streak,

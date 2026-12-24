@@ -28,6 +28,7 @@ from campaign_lib import (  # noqa: E402
     HYPOTHESIS_COLUMNS,
     HYPOTHESIS_STATES,
     INTENT_COLUMNS,
+    LEGACY_ASSET_COLUMNS,
     LEGACY_DEADEND_COLUMNS,
     LEGACY_INTENT_COLUMNS,
     METRIC_COLUMNS,
@@ -224,15 +225,30 @@ def load(campaign: Path) -> dict:
         except TableError as exc:
             errors.append(f"ASSETS.md: {exc}")
             header, rows = [], []
-        _rows(header, rows, ASSET_COLUMNS, errors, "ASSETS.md")
+        if norm_header(header) == norm_header(ASSET_COLUMNS):
+            asset_columns = ASSET_COLUMNS
+        elif norm_header(header) == norm_header(LEGACY_ASSET_COLUMNS):
+            asset_columns = LEGACY_ASSET_COLUMNS
+        else:
+            errors.append(
+                f"ASSETS.md: encabezado inválido. Esperado {ASSET_COLUMNS} "
+                f"(o legacy {LEGACY_ASSET_COLUMNS}), recibido {header}"
+            )
+            asset_columns = ASSET_COLUMNS
+        has_motivo = norm_header(asset_columns) == norm_header(ASSET_COLUMNS)
         for n, cells in enumerate(rows, 1):
-            if len(cells) != len(ASSET_COLUMNS):
+            if len(cells) != len(asset_columns):
                 errors.append(
                     f"ASSETS.md fila {n}: {len(cells)} columnas, se esperan "
-                    f"{len(ASSET_COLUMNS)} (escapa los pipes internos como \\|)"
+                    f"{len(asset_columns)} (escapa los pipes internos como \\|)"
                 )
-                cells = (cells + [""] * len(ASSET_COLUMNS))[: len(ASSET_COLUMNS)]
-            aid, tipo, valor, padre, origen, evidencia, cobertura, hechos = cells
+                cells = (cells + [""] * len(asset_columns))[: len(asset_columns)]
+            if has_motivo:
+                aid, tipo, valor, padre, origen, evidencia, cobertura, hechos, motivo = cells
+            else:
+                aid, tipo, valor, padre, origen, evidencia, cobertura, hechos = cells
+                motivo = "—"
+            motivo = motivo.strip() or "—"
             if not ASSET_ID_RE.match(aid):
                 errors.append(f"ASSETS.md fila {n}: ID inválido '{aid}'")
             if aid in assets:
@@ -279,6 +295,7 @@ def load(campaign: Path) -> dict:
                 "evidencia": evidencia,
                 "cobertura": cobertura,
                 "hechos": facts_refs,
+                "motivo": motivo,
             }
 
         for aid, asset in assets.items():

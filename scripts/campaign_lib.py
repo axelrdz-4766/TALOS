@@ -35,7 +35,17 @@ METRIC_COLUMNS = [
     "seg",
 ]
 HINT_COLUMNS = ["fecha", "fase", "pista"]
-ASSET_COLUMNS = ["ID", "tipo", "valor", "padre", "origen", "evidencia", "cobertura", "hechos"]
+LEGACY_ASSET_COLUMNS = [
+    "ID",
+    "tipo",
+    "valor",
+    "padre",
+    "origen",
+    "evidencia",
+    "cobertura",
+    "hechos",
+]
+ASSET_COLUMNS = LEGACY_ASSET_COLUMNS + ["motivo"]
 HYPOTHESIS_COLUMNS = ["ID", "activos", "fuentes", "hipotesis", "prediccion", "prioridad", "estado"]
 ASSET_TYPES = {
     "host",

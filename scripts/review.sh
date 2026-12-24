@@ -47,6 +47,21 @@ out="$campaign/logs/review-context-$stamp.md"
   cat "$campaign/ANALYSIS.md" 2>/dev/null || true
   echo '```'
   echo
+  echo "## Resumen de cobertura"
+  echo '```'
+  python3 "$REPO_ROOT/scripts/recon_gate.py" "$campaign" --summary 2>/dev/null || true
+  echo '```'
+  echo
+  echo "## ASSETS.md"
+  echo '```markdown'
+  cat "$campaign/ASSETS.md" 2>/dev/null || true
+  echo '```'
+  echo
+  echo "## HYPOTHESES.md"
+  echo '```markdown'
+  cat "$campaign/HYPOTHESES.md" 2>/dev/null || true
+  echo '```'
+  echo
   echo "## FACTS.md"
   echo '```'
   cat "$campaign/FACTS.md" 2>/dev/null || true
