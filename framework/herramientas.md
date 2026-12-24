@@ -31,6 +31,18 @@ endpoints de estado/control-plane (incluye `/status`, `/nginx_status`,
 adaptar el bucle del playbook `_playbooks/edge-control-plane.md` al endpoint y
 al campo JSON del fetch interno.
 
+Para escribir el grafo sin romper tablas:
+
+```bash
+$TALOS_ROOT/scripts/campaign_state.py fact add --tag VERIFIED \
+  --hecho "..." --artefacto logs/x --padre I-001
+$TALOS_ROOT/scripts/campaign_state.py intent add --sources F-001 \
+  --accion "..." --cmd "..." --effect "..." --gate no --alineacion "..."
+$TALOS_ROOT/scripts/campaign_state.py intent done I-001
+$TALOS_ROOT/scripts/campaign_state.py deadend add --primitiva "..." \
+  --motivo "..." --fase F4 --cambio "..."
+```
+
 ## Exploits y búsqueda de PoCs
 - `searchsploit` (Exploit-DB local): `searchsploit <producto>`, `--cve <CVE>`,
   `-j <ID>` para obtener la ruta exacta en JSON, `-u` para actualizar la base.

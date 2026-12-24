@@ -215,6 +215,8 @@ ni información nueva: cuenta contra el mismo presupuesto.
 - cita un hecho `PROVISIONAL` como fuente
 - cita un hecho de otra caja (no existe en esta)
 - viola la aciclicidad (el hecho padre lo produjo una intención posterior)
+- si existe `logs/state-manifest.json`, un hecho histórico eliminado/modificado o
+  una intención cerrada reescrita/reabierta
 - no declara `cmd` ni predicado de efecto (`effect`) en una intención OPEN
 - hay más de una intención OPEN a la vez
 - el `gate` no es `no`, `PENDIENTE:<clase>` o `APROBADO:F-GATE-###` (y el

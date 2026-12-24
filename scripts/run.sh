@@ -273,6 +273,11 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     fi
   fi
 
+  if [ "$reject_this" -eq 0 ]; then
+    python3 "$REPO_ROOT/scripts/state_integrity.py" snapshot "$campaign" >>"$LOG" 2>&1 || \
+      log "AVISO: no se pudo actualizar el manifiesto de integridad de estado"
+  fi
+
   if [ "$reject_this" -eq 0 ] && [ -s "$campaign/logs/STUCK_REVIEW.md" ]; then
     { cat "$campaign/logs/STUCK_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.stuck"
     mv "$prompt_file.stuck" "$prompt_file"
@@ -311,6 +316,18 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$reason (ver $LOG)"
     log "STOP: $reason. STATUS=BLOCKED. Estado guardado; reanuda con el mismo modelo cuando se resuelva."
     break
+  fi
+
+  integrity_out="$(python3 "$REPO_ROOT/scripts/state_integrity.py" check "$campaign" 2>>"$LOG" || true)"
+  if [ -n "$integrity_out" ]; then
+    log "INTEGRIDAD: $integrity_out"
+    status_after=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+    case "$status_after" in
+      DONE*|BLOCKED*)
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "RUNNING"
+        log "INTEGRIDAD: estado reabierto a RUNNING para corregir antes de cerrar."
+        ;;
+    esac
   fi
 
   progress="$(python3 "$REPO_ROOT/scripts/progress_guard.py" "$campaign" "$before_stats" "$after_stats" "$reject_this" 2>>"$LOG" || true)"

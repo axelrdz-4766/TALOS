@@ -51,7 +51,10 @@
    ve el modelo (inicio+fin), sin tocar el artefacto que el comando haya volcado
    a `logs/`.
 4. El agente lee `metodologia.md`, `STATE.md`, `FACTS.md`, `INTENTS.md`, ejecuta
-   **una** intención OPEN y actualiza los archivos.
+   **una** intención OPEN y actualiza los archivos. El grafo se escribe con
+   `campaign_state.py`; el runner guarda `logs/state-manifest.json` antes de
+   cada llamada a Pi y verifica después que no se hayan borrado hechos ni
+   reabierto intenciones.
 5. `record_iteration.py` calcula deltas (hechos VERIFIED, DROPPED) y añade la
    fila a `metrics.md`. `progress_guard.py` mantiene la racha de iteraciones sin
    VERIFIED (excluyendo rechazos), inyecta una revisión de cobertura al alcanzar

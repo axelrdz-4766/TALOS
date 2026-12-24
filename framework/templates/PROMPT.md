@@ -11,9 +11,14 @@ estado con write/edit no cuentan: usalas para cerrar. Todo con tee al log. No
 ejecutes si `gate` es `PENDIENTE`; en ese caso solo cerrá la iteración esperando
 aprobación.
 
-Al terminar: actualizá FACTS.md, INTENTS.md, STATE.md y el tablero, y emití el
-bloque de salida completo. Si esta iteración deja la caja en DONE o BLOCKED,
-completá también POSTMORTEM.md antes de cerrar.
+Al terminar: registrá hechos, intenciones y deadends con
+`$TALOS_ROOT/scripts/campaign_state.py` (`fact add`, `intent add`, `intent
+done`/`close`, `intent drop`, `deadend add`) y actualizá los campos fijos de
+STATE con `state set`. El tablero y las secciones de STATE que no son campos
+fijos se editan a mano. No reescribas las tablas completas: el runner mantiene
+un manifiesto de integridad y rechaza borrar hechos o reescribir intenciones
+cerradas. Emití el bloque de salida completo. Si esta iteración deja la caja en
+DONE o BLOCKED, completá también POSTMORTEM.md antes de cerrar.
 
 No repitas lo que está en LAST CMDS. No saltees fases: podés cerrar la fase
 actual y abrir la siguiente cuando se cumplan los criterios de salida de

@@ -48,6 +48,19 @@ padre:
 - `F-001` es la raíz y la única fuente admitida en F1. El objetivo no se cita
   como fuente.
 
+## Estado seguro
+- No reescribas a mano las tablas de `FACTS.md`, `INTENTS.md` o `DEADENDS.md`.
+  Usá `$TALOS_ROOT/scripts/campaign_state.py`:
+  `fact add`, `intent add`, `intent done`/`close`, `intent drop`, `deadend add`
+  y `state set KEY VALUE` para los campos fijos de `STATE.md`.
+- Un hecho nuevo cuelga de la única intención OPEN. Un `DONE` exige al menos un
+  hecho hijo; el script lo exige y devuelve el ID nuevo. Las tablas del tablero
+  y las secciones de `STATE` que no son campos fijos se siguen editando a mano.
+- El runner guarda `logs/state-manifest.json` y `logs/state-backup/`. La
+  validación rechaza borrar/modificar hechos históricos o reescribir/reabrir
+  intenciones cerradas. Ante ese error, restaurá la fila desde el manifiesto;
+  no "arregles" la tabla inventando un hecho nuevo para tapar el borrado.
+
 ## Fases
 F0 INTAKE → F1 RECON → F2 ENUM → F3 HIPÓTESIS → F4 EXPLOIT → F5 FOOTHOLD
 → F6 PRIVESC → F7 LATERAL → F8 OBJETIVO → F9 REPORTE

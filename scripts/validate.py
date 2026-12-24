@@ -30,6 +30,7 @@ from campaign_lib import (  # noqa: E402
     read_state,
     read_table,
 )
+from state_integrity import compare_manifest  # noqa: E402
 
 FACT_TAGS = {"VERIFIED", "FAILED", "PROVISIONAL", "GATE_APROBADO", "GATE_PENDIENTE"}
 SOURCE_OK = {"VERIFIED", "FAILED", "GATE_APROBADO"}
@@ -278,6 +279,15 @@ def load(campaign: Path) -> dict:
         )
     if state.get("STATUS", "").upper().startswith("DONE") and open_intents:
         errors.append("STATE STATUS=DONE pero hay intenciones OPEN: " + ", ".join(sorted(open_intents)))
+
+    # ---------------- integrity / history ----------------
+    # A DONE intent should have produced at least one fact in its execution.
+    # Legacy campaigns still get a warning; the safe writer enforces it for new work.
+    fact_parents = {fact["padre"] for fact in facts.values()}
+    for iid, it in intents.items():
+        if it["estado"] == "DONE" and iid not in fact_parents:
+            warnings.append(f"{iid}: DONE sin hecho hijo en FACTS.md")
+    errors.extend(compare_manifest(campaign))
 
     # ---------------- side tables ----------------
     for fname, expected in (("DEADENDS.md", DEADEND_COLUMNS), ("metrics.md", METRIC_COLUMNS)):

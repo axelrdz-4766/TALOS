@@ -132,6 +132,20 @@ def read_table(path: Path) -> tuple[list[str], list[list[str]]]:
     return parse_table_block(lines[span[0] : span[1]])
 
 
+def write_text_atomic(path: Path, text: str) -> None:
+    """Write UTF-8 text through a sibling temp file and rename it into place."""
+    mode = None
+    try:
+        mode = path.stat().st_mode & 0o777
+    except FileNotFoundError:
+        mode = None
+    tmp = path.with_name(f"{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    if mode is not None:
+        tmp.chmod(mode)
+    tmp.replace(path)
+
+
 def replace_first_table(path: Path, header: list[str], rows: list[list[str]]) -> None:
     """Replace the first markdown table in the file, preserving all other text."""
     text = path.read_text(encoding="utf-8")
@@ -141,7 +155,7 @@ def replace_first_table(path: Path, header: list[str], rows: list[list[str]]) ->
     lines = text.splitlines()
     start, end = span
     new_lines = lines[:start] + render_table(header, rows).splitlines() + lines[end:]
-    path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    write_text_atomic(path, "\n".join(new_lines) + "\n")
 
 
 def norm_header(header: list[str]) -> list[str]:

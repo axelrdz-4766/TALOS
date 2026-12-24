@@ -212,6 +212,17 @@ nuevo o un cambio de fase, y al reanudar tras un bloqueo del guard se limpia
 para dar lugar a la intervención humana. El estado vive en
 `logs/progress.json` de la caja.
 
+### Escritura segura del grafo
+
+El agente no reescribe tablas a mano: usa `scripts/campaign_state.py` para
+`fact add`, `intent add/done/drop`, `deadend add` y `state set`. El script
+escapa pipes, asigna IDs, exige que un hecho nuevo cuelgue de la única intención
+OPEN y que un DONE tenga al menos un hecho hijo, valida antes de confirmar y
+deja copias en `logs/state-backup/`. El runner mantiene
+`logs/state-manifest.json`; el validador rechaza hechos históricos borrados o
+modificados e intenciones cerradas reabiertas o reescritas. Los hechos son
+inmutables: una corrección es un hecho nuevo.
+
 Para buscar y traer exploits de Exploit-DB:
 
 ```bash
