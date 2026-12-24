@@ -266,6 +266,17 @@ exploit-fetch update             # searchsploit -u
 wrapper del repo en `tools/exploit-fetch`. El agente ya recibe estas reglas en
 `AGENT.md` y `herramientas.md`.
 
+## Cierre estricto
+
+Cuando el loop ve `STATUS: DONE` o `BLOCKED`, `scripts/close_check.py` verifica
+que `FINDINGS.md` tenga filas de hallazgos y una `## Cadena` no vacía, y que
+`POSTMORTEM.md` no conserve placeholders del esqueleto (`(completar`,
+`esqueleto automático`, etc.). Si falta algo, el runner reabre una iteración
+documental con un prompt `# CIERRE INCOMPLETO` y `logs/CLOSE_REVIEW.md`, pide
+completar los reportes y no acepta el cierre hasta que pasen. El agente no crea
+una intención nueva en esa iteración; sólo cierra la documentación. Una caja
+`DONE`/`BLOCKED` que se reanuda también pasa por este control.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con

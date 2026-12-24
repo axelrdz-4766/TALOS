@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Verify that a campaign closed as DONE/BLOCKED has a real closure record.
+
+A closed campaign needs:
+  * FINDINGS.md with at least one findings-table row and a non-empty Cadena.
+  * POSTMORTEM.md without the automatic skeleton/template placeholders.
+
+The runner runs this at the top of the loop when STATE is DONE/BLOCKED. If it
+fails, the loop reopens the campaign for one documentary iteration with
+logs/CLOSE_REVIEW.md instead of silently stopping.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from campaign_lib import TableError, read_state, read_table  # noqa: E402
+
+POSTMORTEM_SECTIONS = (
+    "## 1. Resultado",
+    "## 2. Dónde se atoró",
+    "## 3. Qué costó más",
+    "## 4. Vectores descartados",
+    "## 5. Cambios propuestos",
+    "## 6. Próxima caja",
+)
+PLACEHOLDERS = (
+    "(completar",
+    "esqueleto automático",
+    "Completar con lo que el análisis automático",
+)
+
+
+def section_lines(text: str, heading: str) -> list[str]:
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip() == heading:
+            start = i + 1
+            break
+    if start is None:
+        return []
+    out = []
+    for line in lines[start:]:
+        if line.startswith("## "):
+            break
+        if line.strip():
+            out.append(line.strip())
+    return out
+
+
+def check(campaign: Path) -> list[str]:
+    state = read_state(campaign / "STATE.md")
+    status = str(state.get("STATUS", "")).upper()
+    if not (status.startswith("DONE") or status.startswith("BLOCKED")):
+        return []
+    errors: list[str] = []
+
+    findings_path = campaign / "FINDINGS.md"
+    if not findings_path.exists():
+        errors.append("FINDINGS.md no existe")
+    else:
+        text = findings_path.read_text(encoding="utf-8", errors="replace")
+        try:
+            _, rows = read_table(findings_path)
+        except TableError:
+            errors.append("FINDINGS.md no tiene tabla de hallazgos")
+            rows = []
+        if not any(any(cell.strip() for cell in row) for row in rows):
+            errors.append("FINDINGS.md no tiene filas de hallazgos")
+        if not section_lines(text, "## Cadena"):
+            errors.append("FINDINGS.md: la sección '## Cadena' está vacía")
+
+    postmortem_path = campaign / "POSTMORTEM.md"
+    if not postmortem_path.exists():
+        errors.append("POSTMORTEM.md no existe")
+    else:
+        text = postmortem_path.read_text(encoding="utf-8", errors="replace")
+        lowered = text.lower()
+        for marker in PLACEHOLDERS:
+            if marker.lower() in lowered:
+                errors.append(f"POSTMORTEM.md conserva el placeholder '{marker}'")
+        for heading in POSTMORTEM_SECTIONS:
+            if heading not in text:
+                errors.append(f"POSTMORTEM.md: falta la sección '{heading}'")
+    return errors
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("uso: close_check.py <campaña>", file=sys.stderr)
+        return 2
+    campaign = Path(sys.argv[1]).resolve()
+    if not campaign.is_dir():
+        print(f"no existe {campaign}", file=sys.stderr)
+        return 2
+    errors = check(campaign)
+    for error in errors:
+        print(error)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

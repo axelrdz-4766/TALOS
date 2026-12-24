@@ -215,9 +215,13 @@ Si una herramienta falla, leé el error; no la reinstales.
   del producto, NVD, GTFOBins, HackTricks, exploit-db local).
 
 ## Cierre y aprendizaje
-- Al dejar la caja en `DONE` o `BLOCKED`, completá `POSTMORTEM.md` con: dónde se
-  atoró, qué costó más (tiempo/herramientas), vectores descartados y cambios
-  propuestos a protocolo, playbook, herramientas y prompt.
+- Al dejar la caja en `DONE` o `BLOCKED`, completá `FINDINGS.md` (tabla de
+  hallazgos + `## Cadena`) y `POSTMORTEM.md` con: dónde se atoró, qué costó más
+  (tiempo/herramientas), vectores descartados y cambios propuestos a protocolo,
+  playbook, herramientas y prompt. El runner verifica ambos con `close_check.py`;
+  si faltan, te devuelve una iteración documental con `# CIERRE INCOMPLETO`:
+  corregí los reportes y volvé a emitir el bloque con el mismo STATUS, sin abrir
+  una intención nueva.
 - `ANALYSIS.md` se genera automáticamente; no inventes métricas ahí.
 - El objetivo del postmortem es que la próxima caja salga mejor, no calificar
   la ejecución.

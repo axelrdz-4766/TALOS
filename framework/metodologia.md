@@ -488,7 +488,9 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
 ## Cierre de campaña
 1. Todo hecho PROVISIONAL se promueve o se marca FAILED.
 2. Toda intención OPEN se DROPPEA con motivo `CIERRE`.
-3. FINDINGS.md se ordena por fase; hallazgo sin artefacto se degrada.
+3. FINDINGS.md se ordena por fase; hallazgo sin artefacto se degrada. El runner
+   verifica al cerrar que FINDINGS tenga filas y `## Cadena`, y que POSTMORTEM no
+   conserve placeholders; si falta, reabre una iteración documental.
 4. Se escribe la cadena completa con IDs; esa cadena es el reporte.
 5. DEADENDS se copia al banco de regresión como caso de prueba, con sus
    `params_hash`.

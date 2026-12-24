@@ -97,7 +97,9 @@ No son validados estructuralmente.
 `POSTMORTEM.md` se completa al cerrar (DONE/BLOCKED): dónde se atoró, qué costó
 más, DEADENDS y cambios propuestos. `ANALYSIS.md` lo genera `scripts/analyze.py`
 y no debe editarse a mano. `logs/pi-*.jsonl` guarda el stream crudo de Pi (privado;
-no se publica). Ninguno de estos archivos es validado por `validate.py`.
+no se publica). Ninguno de estos archivos es validado por `validate.py`;
+`scripts/close_check.py` controla al cerrar que FINDINGS tenga filas y `## Cadena`
+y que POSTMORTEM no conserve placeholders de esqueleto.
 
 ## Códigos de salida de validate.py
 

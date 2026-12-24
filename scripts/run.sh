@@ -253,10 +253,29 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
   [ -f "$campaign/STOP" ] && { log "STOP presente; fin."; break; }
   status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
   case "$status" in
-    DONE*|BLOCKED*) log "STATE pide parar ($status); fin."; break ;;
+    DONE*|BLOCKED*)
+      close_out="$(python3 "$REPO_ROOT/scripts/close_check.py" "$campaign" 2>>"$LOG" || true)"
+      if [ -n "$close_out" ]; then
+        {
+          echo "# CIERRE INCOMPLETO"
+          echo
+          echo "El estado quedó ${status} pero el cierre documental no está completo:"
+          printf '%s\n' "$close_out"
+          echo
+          echo "Completá FINDINGS.md y POSTMORTEM.md (y lo que falte) y volvé a emitir el bloque final con STATUS DONE o BLOCKED. No abras una intención nueva ni ejecutes pentest: esta iteración es sólo cierre documental. Podés verificar con: python3 \"$TALOS_ROOT/scripts/close_check.py\" ."
+        } > "$campaign/logs/CLOSE_REVIEW.md"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "RUNNING"
+        log "CIERRE INCOMPLETO ($status): se reabre una iteración documental para FINDINGS/POSTMORTEM."
+        log "$close_out"
+      else
+        log "STATE pide parar ($status); fin."
+        break
+      fi
+      ;;
   esac
 
   prompt_file=$(mktemp)
+  close_iteration=0
   reject_this=0
   # Validación en bucle: en modo YOLO un gate PENDIENTE se aprueba y se revalida.
   while :; do
@@ -315,7 +334,14 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       log "AVISO: no se pudo actualizar el manifiesto de integridad de estado"
   fi
 
-  if [ "$reject_this" -eq 0 ]; then
+  if [ "$reject_this" -eq 0 ] && [ -s "$campaign/logs/CLOSE_REVIEW.md" ]; then
+    cp "$campaign/logs/CLOSE_REVIEW.md" "$prompt_file"
+    rm -f "$campaign/logs/CLOSE_REVIEW.md"
+    close_iteration=1
+    log "CIERRE: prompt documental reemplaza al prompt normal de la iteración $i"
+  fi
+
+  if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ]; then
     digest="$(python3 "$REPO_ROOT/scripts/context_digest.py" "$campaign" 2>>"$LOG" || true)"
     if [ -n "$digest" ]; then
       { printf '%s\n\n' "$digest"; cat "$prompt_file"; } > "$prompt_file.digest"
@@ -325,7 +351,7 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     fi
   fi
 
-  if [ "$reject_this" -eq 0 ] && [ -s "$campaign/logs/STUCK_REVIEW.md" ]; then
+  if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ] && [ -s "$campaign/logs/STUCK_REVIEW.md" ]; then
     { cat "$campaign/logs/STUCK_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.stuck"
     mv "$prompt_file.stuck" "$prompt_file"
     rm -f "$campaign/logs/STUCK_REVIEW.md"

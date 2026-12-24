@@ -25,7 +25,8 @@ STATE con `state set`. El tablero y las secciones de STATE que no son campos
 fijos se editan a mano. No reescribas las tablas completas: el runner mantiene
 un manifiesto de integridad y rechaza borrar hechos o reescribir intenciones
 cerradas. Emití el bloque de salida completo. Si esta iteración deja la caja en
-DONE o BLOCKED, completá también POSTMORTEM.md antes de cerrar.
+DONE o BLOCKED, completá también FINDINGS.md y POSTMORTEM.md antes de cerrar; el
+runner verifica ambos y, si faltan, reabre una iteración documental.
 
 No repitas lo que está en LAST CMDS. No saltees fases: podés cerrar la fase
 actual y abrir la siguiente cuando se cumplan los criterios de salida de

@@ -206,5 +206,83 @@ class RunLoopFamilyBudgetTests(unittest.TestCase):
             self.assertNotIn("=== ITER 4", logs)
 
 
+
+
+class RunLoopClosureTests(unittest.TestCase):
+    def test_incomplete_close_reopens_a_documentary_iteration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            campaigns = tmp_path / "campaigns"
+            campaigns.mkdir()
+            fake_pi = tmp_path / "fake-pi"
+            fake_pi.write_text(
+                "#!/usr/bin/env bash\n"
+                "case \" $* \" in\n"
+                "  *\" --mode json \"*) ;;\n"
+                "  *) exit 0 ;;\n"
+                "esac\n"
+                "C=\"$FAKE_CAMPAIGN\"\n"
+                "if [ ! -f \"$C/logs/fake-close-first\" ]; then\n"
+                "  touch \"$C/logs/fake-close-first\"\n"
+                "  python3 \"$TALOS_ROOT/scripts/state_set.py\" \"$C\" STATUS DONE >/dev/null\n"
+                "  exit 0\n"
+                "fi\n"
+                "cat > \"$C/FINDINGS.md\" <<'FINDINGS_EOF'\n"
+                "# FINDINGS\n\n"
+                "| fase | hallazgo | comando | artefacto | ts | impacto |\n"
+                "| --- | --- | --- | --- | --- | --- |\n"
+                "| F1 | demo | true | logs/x | 2026-01-01 | demo |\n\n"
+                "## Cadena\nF-001 -> cierre\n"
+                "FINDINGS_EOF\n"
+                "cat > \"$C/POSTMORTEM.md\" <<'POST_EOF'\n"
+                "# POSTMORTEM — demo\n\n"
+                "## 1. Resultado\n- Estado final: DONE\n\n"
+                "## 2. Dónde se atoró\n- nada\n\n"
+                "## 3. Qué costó más\n- nada\n\n"
+                "## 4. Vectores descartados (DEADENDS)\n- ninguno\n\n"
+                "## 5. Cambios propuestos\n- protocolo\n\n"
+                "## 6. Próxima caja / experimento\n- nada\n"
+                "POST_EOF\n"
+                "python3 \"$TALOS_ROOT/scripts/state_set.py\" \"$C\" STATUS DONE >/dev/null\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_pi.chmod(fake_pi.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            env = {
+                **os.environ,
+                "CAMPAIGNS_DIR": str(campaigns),
+                "PI_BIN": str(fake_pi),
+                "NO_COLOR": "1",
+                "MAX_ITERS": "10",
+                "TALOS_NO_PROGRESS_WARN": "99",
+                "TALOS_NO_PROGRESS_BLOCK": "99",
+                "TALOS_FAMILY_FAILS": "99",
+            }
+            created = subprocess.run(
+                ["bash", str(NEW_TARGET), "10.0.0.10", "closebox"],
+                capture_output=True, text=True, env=env, timeout=60,
+            )
+            self.assertEqual(created.returncode, 0, created.stderr)
+            campaign = campaigns / "closebox"
+            env["FAKE_CAMPAIGN"] = str(campaign)
+
+            proc = subprocess.run(
+                ["bash", str(RUN), str(campaign)],
+                capture_output=True, text=True, env=env, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            logs = "\n".join(
+                path.read_text(encoding="utf-8", errors="replace")
+                for path in sorted((campaign / "logs").glob("loop-*.log"))
+            )
+            self.assertIn("CIERRE INCOMPLETO (DONE)", logs)
+            self.assertIn("CIERRE: prompt documental reemplaza", logs)
+            self.assertIn("=== ITER 2", logs)
+            state = (campaign / "STATE.md").read_text(encoding="utf-8")
+            self.assertIn("STATUS: DONE", state)
+            self.assertFalse((campaign / "logs" / "CLOSE_REVIEW.md").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
