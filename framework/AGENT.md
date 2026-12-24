@@ -21,6 +21,8 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
 - Playbooks por producto en `_playbooks/`. Si el fingerprint matchea uno,
   usarlo antes de mapear CVEs a mano. Al cerrar una caja, actualizar el
   playbook si hay material nuevo validado.
+- Si `TALOS_ROOT` está definido, es el repo del harness: `$TALOS_ROOT/tools`
+  contiene utilidades como `edge-probe.sh` y `exploit-fetch`.
 - Python bajo PEP 668: `uv tool` o `pipx`, nunca `pip` global.
 
 ## Arranque
@@ -86,9 +88,13 @@ como `GATE_APROBADO` automático.
    de otras cajas). Si ya murió, la intención nueva declara qué cambia.
 2. Tres fallos en la misma fila del tablero → DROPPED y siguiente fila.
 3. Tres fallos consecutivos en general → próxima acción obligatoriamente de
-   información nueva.
+   información nueva. Otro lote, rango o vhost del mismo barrido **no** es
+   información nueva: es la misma familia.
 4. Nunca dos iteraciones seguidas sin escribir en disco.
 5. Si el mismo error aparece dos veces, el problema es el comando.
+6. Antes de fuerza bruta web/SSRF, agotar la checklist de
+   `_playbooks/edge-control-plane.md`: endpoints de estado/control-plane con
+   diferencial real. No declarar una superficie agotada sin cubrirla.
 
 ## Presupuesto y registros
 - Una iteración completa (razonamiento + tools) tiene timeout total (default

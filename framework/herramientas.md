@@ -24,6 +24,13 @@ recolección, `rdp-type`, `probe-egress.ps1`, `binder.py`/`bcli.py`,
 `ssh-retry`). Wordlists: variable `WORDLISTS` (por defecto
 `~/wordlists/seclists`).
 
+`tools/edge-probe.sh <base-url> [--timeout S]` prueba la lista curada de
+endpoints de estado/control-plane (incluye `/status`, `/nginx_status`,
+`/server-status`, `/metrics`, `/health`, `/api/version`, etc.) y marca
+`OUTLIER` contra una ruta desconocida usada como línea base. Para un SSRF,
+adaptar el bucle del playbook `_playbooks/edge-control-plane.md` al endpoint y
+al campo JSON del fetch interno.
+
 ## Exploits y búsqueda de PoCs
 - `searchsploit` (Exploit-DB local): `searchsploit <producto>`, `--cve <CVE>`,
   `-j <ID>` para obtener la ruta exacta en JSON, `-u` para actualizar la base.

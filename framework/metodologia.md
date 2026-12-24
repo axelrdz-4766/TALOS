@@ -205,7 +205,9 @@ hay hipótesis fuerte, midiendo la tasa con una muestra y con checkpoint. Un
 barrido que no cabe en el presupuesto de iteración (default 900 s) se parte o
 se descarta; nunca se deja un comando bloqueante de cientos de segundos sin
 progreso visible. Arrancando por la lista corta se evita el error de lanzar 65k
-puertos contra un backend de ~7 req/s.
+puertos contra un backend de ~7 req/s. Un lote nuevo del mismo barrido (otro
+rango de puertos, otros vhosts del mismo diccionario) no es una primitiva nueva
+ni información nueva: cuenta contra el mismo presupuesto.
 
 ## Validación de precondiciones (la hace el harness)
 `scripts/validate.py` rechaza la ejecución cuando:
@@ -259,7 +261,7 @@ motivo `TIMEOUT` o se continúa según movimiento. Los hechos parciales quedan.
 | --- | --- | --- |
 | F0 INTAKE | — | objetivo escrito, alcance, AUTONOMY |
 | F1 RECON | F0 | barrido completo, puertos como VERIFIED (escalera P18: top primero) |
-| F2 ENUM | puertos VERIFIED | fingerprint `VER:` con versión + mapeo CVE por servicio |
+| F2 ENUM | puertos VERIFIED | fingerprint `VER:` con versión + mapeo CVE por servicio + topología del edge/backends (o ausencia explícita) |
 | F3 HIPÓTESIS | fingerprint de un servicio | intención con comando, predicado y predicción |
 | F3.5 ESCRITORIO | fingerprint de app de escritorio/quiosco | shell o app autostart enumerada, punto de cesión a otro proceso identificado |
 | F4 EXPLOIT | intención válida | hecho VERIFIED de acceso o intención DROPPED |
@@ -276,6 +278,33 @@ app, `C:\ProgramData\*\*.bat`, código del backend y tareas programadas.
 F2 con servicio autenticado (401-only): se mapea versión por header y error, se
 prueban credenciales default, se hace el mapeo CVE y se posterga el fuzzing de
 rutas hasta tener sesión. El 401 no es salida de F2.
+
+### Cobertura web y control-plane (obligatoria en F2/F4)
+
+Si hay HTTP, un proxy o un SSRF, la topología se busca en fuentes autoritativas
+antes de gastar presupuesto en fuerza bruta. Procedimiento en
+`_playbooks/edge-control-plane.md`; piso mínimo:
+
+- Probar contra la raíz y contra loopback/backends si hay SSRF, con línea base
+  de una ruta inventada (no sólo `/`): `/status`, `/nginx_status`,
+  `/server-status`, `/server-info`, `/metrics`, `/health`, `/healthz`, `/ready`,
+  `/live`, `/api/health`, `/api/status`, `/api/version`, `/version`, `/info`,
+  `/debug`, `/env`, `/robots.txt`, `/manifest.json`, `/openapi.json`.
+- Distinguir por código, tamaño y `Content-Type`; un 200 con el cuerpo del SPA
+  catch-all no es un endpoint. Buscar en el JSON listas de `upstreams`,
+  `backends`, `host`/`vhost`, `routes` o `target`.
+- Si el mapa revela un vhost interno (aunque el nombre sea aleatorio), probarlo
+  desde afuera con SNI + `Host`; no intentar adivinarlo por diccionario. Un
+  diccionario sin outliers no prueba ausencia.
+- Registrar un hecho VERIFIED de topología con el mapa o con la ausencia
+  explícita. Ese hecho es la entrada de F3/F4.
+
+La fuerza bruta de vhosts o el barrido de loopback se hacen **después** de
+agotar esta checklist y sólo si hay una hipótesis concreta. Antes de declarar
+`STATUS: BLOCKED` por superficie agotada, verificar la checklist y las dos
+fuentes independientes (por ejemplo: mapa de status + configuración/errores);
+si queda un endpoint de control-plane alcanzable sin probar, la superficie no
+está agotada.
 
 No se avanza de fase con intenciones abiertas de la fase anterior.
 
@@ -379,7 +408,9 @@ Condiciones de corte, en orden de precedencia:
 5. Pregunta concreta al humano → `BLOCKED`, con la pregunta en `NEXT`.
 
 `BLOCKED` sin pregunta concreta no existe. Si no sabés qué preguntar, volvé a
-`Reason`.
+`Reason`. `BLOCKED` por superficie agotada exige la checklist de cobertura de la
+fase; si una fuente autoritativa o un endpoint de control-plane quedó sin
+probar, todavía no hay bloqueo.
 
 ## Métricas por máquina
 Una fila por iteración, en `metrics.md`:

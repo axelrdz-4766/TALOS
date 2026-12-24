@@ -16,3 +16,8 @@ completá también POSTMORTEM.md antes de cerrar.
 No repitas lo que está en LAST CMDS. No saltees fases: podés cerrar la fase
 actual y abrir la siguiente cuando se cumplan los criterios de salida de
 metodologia.md (actualizá PHASE en STATE.md). No saltees gate.
+
+Antes de barrer puertos/vhosts o declarar una superficie agotada con HTTP/SSRF,
+verificá la checklist de `_playbooks/edge-control-plane.md`: endpoints de
+estado internos, diferencial por código/tamaño/tipo y vhosts derivados del mapa.
+Un lote nuevo del mismo barrido no cuenta como información nueva.
