@@ -65,6 +65,8 @@ class NewTargetTests(unittest.TestCase):
             self.assertTrue((campaign / "STATE.md").is_file())
             self.assertTrue((campaign / "HINTS.md").is_file())
             self.assertIn("10.0.0.6", (campaign / "STATE.md").read_text(encoding="utf-8"))
+            facts = (campaign / "FACTS.md").read_text(encoding="utf-8")
+            self.assertNotIn("{{FECHA}}", facts)
 
 
 if __name__ == "__main__":

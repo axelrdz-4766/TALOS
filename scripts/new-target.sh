@@ -60,7 +60,7 @@ done
 
 FECHA=$(date -Is)
 sed -i "s|{{IP}}|$IP|g; s|{{SLUG}}|$slug|g; s|{{FECHA}}|$FECHA|g; s|{{AUTONOMY}}|$AUTONOMY|g" \
-  "$dir/TARGET.md" "$dir/OBJECTIVE.md" "$dir/STATE.md" "$dir/POSTMORTEM.md"
+  "$dir/TARGET.md" "$dir/OBJECTIVE.md" "$dir/STATE.md" "$dir/POSTMORTEM.md" "$dir/FACTS.md"
 
 echo "LISTO $slug $IP AUTONOMY $AUTONOMY"
 echo "carpeta: $dir"
