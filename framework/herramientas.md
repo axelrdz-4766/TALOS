@@ -31,6 +31,23 @@ endpoints de estado/control-plane (incluye `/status`, `/nginx_status`,
 adaptar el bucle del playbook `_playbooks/edge-control-plane.md` al endpoint y
 al campo JSON del fetch interno.
 
+`tools/ws-pty.py` es un cliente WebSocket PTY reutilizable (stdlib, sin
+dependencias). Hace el handshake con SNI/Host, desactiva eco con `stty -echo`,
+ejecuta comandos con sentinel único y sube archivos en base64 con verificación
+MD5. Ejemplo:
+
+```bash
+python3 "$TALOS_ROOT/tools/ws-pty.py" --host <IP> --sni <vhost> \
+  --path /terminal/ws --cmd 'id' --cmd 'uname -a' \
+  --upload ./payload /tmp/payload
+# si el endpoint es ws:// sin TLS: --plain --port 80
+```
+
+- D-Bus: los object paths y handles de una transacción pertenecen a la
+  **conexión** que los creó. `busctl`/`gdbus` one-shot cierran al salir; para
+  métodos dependientes de estado (p. ej. PackageKit `CreateTransaction` →
+  `InstallFiles`) usar un cliente que conserve la misma conexión.
+
 Para escribir el grafo sin romper tablas:
 
 ```bash

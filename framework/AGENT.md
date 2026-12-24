@@ -22,7 +22,7 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
   usarlo antes de mapear CVEs a mano. Al cerrar una caja, actualizar el
   playbook si hay material nuevo validado.
 - Si `TALOS_ROOT` está definido, es el repo del harness: `$TALOS_ROOT/tools`
-  contiene utilidades como `edge-probe.sh` y `exploit-fetch`.
+  contiene utilidades como `edge-probe.sh`, `ws-pty.py` y `exploit-fetch`.
 - Si el prompt de la iteración incluye un `# DIGEST DE ESTADO`, usalo como
   fuente primaria; no re-leas completos FACTS/INTENTS/STATE/HINTS salvo que falte
   un dato. La metodología se consulta por secciones cuando hace falta.

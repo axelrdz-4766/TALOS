@@ -365,10 +365,13 @@ disciplina del operador.
 framework/     AGENT.md, metodologia.md, herramientas.md, templates/, playbooks/, extensions/
 scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py,
                analyze.py, review.sh, migrate_campaign.py, record_iteration.py,
-               report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh
+               report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh,
+               progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
+               state_integrity.py, hint.py, context_digest.py, close_check.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
-               binder.py, bcli.py, ssh-retry, exploit-fetch
-tests/         pruebas stdlib del validador
+               binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe.sh,
+               ws-pty.py
+tests/         pruebas stdlib del harness
 docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva
 evidence/      exports sanitizados verificables
 config/        ejemplos de models.json/settings.json de Pi y harness.env
