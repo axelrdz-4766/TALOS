@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Tests for active-time and rejection accounting in analyze.py."""
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+from analyze import build_analysis  # noqa: E402
+from campaign_lib import (  # noqa: E402
+    DEADEND_COLUMNS,
+    FACT_COLUMNS,
+    INTENT_COLUMNS,
+    METRIC_COLUMNS,
+    render_table,
+)
+
+
+def make_campaign(root: Path) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "FACTS.md").write_text(
+        "# FACTS\n\n" + render_table(
+            FACT_COLUMNS,
+            [["F-001", "VERIFIED", "target definido", "—", "TARGET.md", "2026-01-01", "—"]],
+        ) + "\n",
+        encoding="utf-8",
+    )
+    (root / "INTENTS.md").write_text("# INTENTS\n\n" + render_table(INTENT_COLUMNS, []) + "\n", encoding="utf-8")
+    (root / "DEADENDS.md").write_text("# DEADENDS\n\n" + render_table(DEADEND_COLUMNS, []) + "\n", encoding="utf-8")
+    rows = [
+        ["1", "F1", "0", "0", "1", "10", "0", "60"],
+        ["2", "F1", "0", "0", "0", "12", "1", "30"],
+        ["3", "F1", "0", "0", "0", "11", "0", "120"],
+        ["4", "F1", "0", "0", "0", "9", "0", "80"],
+        ["5", "F1", "0", "0", "0", "9", "0", "70"],
+    ]
+    (root / "metrics.md").write_text("# METRICS\n\n" + render_table(METRIC_COLUMNS, rows) + "\n", encoding="utf-8")
+    (root / "TARGET.md").write_text("- IP: 10.0.0.5\n", encoding="utf-8")
+    (root / "STATE.md").write_text(
+        "TARGET: 10.0.0.5\nSCHEMA: 2\nPHASE: F1\nAUTONOMY: low\nSTATUS: RUNNING\n",
+        encoding="utf-8",
+    )
+    (root / "logs").mkdir(exist_ok=True)
+    (root / "logs" / "loop-a.log").write_text(
+        "=== run 2026-01-01T10:00:00+00:00 x ===\n"
+        "=== fin 2026-01-01T10:10:00+00:00 ===\n",
+        encoding="utf-8",
+    )
+    (root / "logs" / "loop-b.log").write_text(
+        "=== run 2026-01-01T11:00:00+00:00 x ===\n"
+        "=== fin 2026-01-01T11:05:00+00:00 ===\n",
+        encoding="utf-8",
+    )
+    raw = "\n".join(
+        [
+            '{"type":"tool_execution_start","toolName":"bash"}',
+            '{"type":"tool_execution_start","toolName":"read"}',
+            '{"type":"tool_execution_start","toolName":"write"}',
+            '{"type":"tool_execution_start","toolName":"bash"}',
+        ]
+    )
+    (root / "logs" / "pi-20260101-iter1.jsonl").write_text(raw + "\n", encoding="utf-8")
+
+
+class AnalyzeTests(unittest.TestCase):
+    def test_active_time_and_no_progress_exclude_rejections(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            text, data = build_analysis(campaign)
+        self.assertAlmostEqual(data["runs"]["active_seconds"], 900.0)
+        self.assertAlmostEqual(data["runs"]["wall_seconds"], 3900.0)
+        self.assertAlmostEqual(data["runs"]["paused_seconds"], 3000.0)
+        self.assertEqual(data["executed_iters"], 4)
+        self.assertEqual(data["rejected_iters"], 1)
+        self.assertEqual(data["zero_streak"], 3)
+        self.assertAlmostEqual(data["zero_verified_seconds"], 270.0)
+        self.assertAlmostEqual(data["executed_seconds"], 330.0)
+        self.assertAlmostEqual(data["rejected_seconds"], 30.0)
+        self.assertAlmostEqual(data["zero_verified_pct"], 270.0 / 330.0 * 100.0)
+        self.assertEqual(data["call_stats"]["max"], 3)
+        self.assertEqual(data["call_stats"]["over_12"], 0)
+        self.assertIn("Tiempo activo (ventanas de run)", text)
+        self.assertIn("excluye rechazos", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

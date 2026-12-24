@@ -192,8 +192,16 @@ if [ "$DRY_RUN" -eq 0 ]; then
   RUNMETA="$campaign/RUNMETA.md"
   [ -f "$RUNMETA" ] || printf '# RUNMETA\n\n' > "$RUNMETA"
   pi_version=$("$PI_BIN" --version 2>/dev/null | head -1 || true)
-  printf '%s | provider=%s model=%s thinking=%s pi=%s yolo=%s\n' \
-    "$(date -Is)" "$PI_PROVIDER" "$PI_MODEL" "$PI_THINKING" "${pi_version:-unknown}" "$YOLO" >> "$RUNMETA"
+  target_ip=$(grep -m1 '^TARGET:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  harness_commit=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+  harness_dirty=0
+  if command -v git >/dev/null 2>&1 && [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null || true)" ]; then
+    harness_dirty=1
+  fi
+  printf '%s | target=%s provider=%s model=%s thinking=%s pi=%s yolo=%s commit=%s dirty=%s max_action=%s result_chars=%s no_progress=%s/%s\n' \
+    "$(date -Is)" "${target_ip:-unknown}" "$PI_PROVIDER" "$PI_MODEL" "$PI_THINKING" "${pi_version:-unknown}" "$YOLO" \
+    "$harness_commit" "$harness_dirty" "$TALOS_MAX_TOOL_CALLS" "$TALOS_BASH_RESULT_CHARS" \
+    "$TALOS_NO_PROGRESS_WARN" "$TALOS_NO_PROGRESS_BLOCK" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then

@@ -18,6 +18,7 @@ import sys
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+from statistics import mean, median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign_lib import read_table  # noqa: E402
@@ -50,6 +51,22 @@ def phase_key(value: str) -> str:
     return m.group(0) if m else (value.strip() or "—")
 
 
+def format_duration(seconds: float) -> str:
+    total = int(round(seconds))
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours}h{minutes:02d}m{secs:02d}s"
+    if minutes:
+        return f"{minutes}m{secs:02d}s"
+    return f"{secs}s"
+
+
+def is_rejected(row: dict) -> bool:
+    value = as_number(row.get("rechazos", ""))
+    return bool(value and value > 0)
+
+
 def read_metrics(campaign: Path) -> list[dict]:
     path = campaign / "metrics.md"
     if not path.exists():
@@ -74,11 +91,14 @@ def scan_raw(campaign: Path) -> dict:
     errors: list[str] = []
     files = sorted((campaign / "logs").glob("pi-*.jsonl"))
     slowest = ("—", 0.0, "")
+    per_iteration: list[dict] = []
     for path in files:
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
+        file_calls = 0
+        file_action_calls = 0
         for line in lines:
             try:
                 ev = json.loads(line)
@@ -90,6 +110,9 @@ def scan_raw(campaign: Path) -> dict:
             if etype == "tool_execution_start":
                 name = str(ev.get("toolName", "?"))
                 tools[name]["calls"] += 1
+                file_calls += 1
+                if name in {"bash", "read"}:
+                    file_action_calls += 1
             elif etype == "tool_execution_end":
                 name = str(ev.get("toolName", "?"))
                 dur = ev.get("durationMs")
@@ -114,8 +137,11 @@ def scan_raw(campaign: Path) -> dict:
                     cost = usage.get("cost")
                     if isinstance(cost, dict):
                         tokens["cost"] += float(cost.get("total") or 0)
+        per_iteration.append(
+            {"file": path.name, "calls": file_calls, "action_calls": file_action_calls}
+        )
     return {"files": [p.name for p in files], "tools": dict(tools), "tokens": tokens,
-            "errors": errors, "slowest": slowest}
+            "errors": errors, "slowest": slowest, "per_iteration": per_iteration}
 
 
 def scan_loop_logs(campaign: Path) -> dict:
@@ -134,7 +160,47 @@ def scan_loop_logs(campaign: Path) -> dict:
                 gate_lines.append(line.strip())
             elif line.startswith("STOP:"):
                 stop_lines.append(line.strip())
-    return {"rejections": rejections, "gates": gate_lines, "stops": stop_lines}
+    timeouts = sum(1 for line in stop_lines if "TIMEOUT" in line)
+    return {"rejections": rejections, "gates": gate_lines, "stops": stop_lines, "timeouts": timeouts}
+
+
+def scan_run_windows(campaign: Path) -> dict:
+    """Active time from loop-log run windows; pauses are the gaps between runs."""
+    runs: list[tuple[datetime, datetime]] = []
+    for path in sorted((campaign / "logs").glob("loop-*.log")):
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        start: datetime | None = None
+        end: datetime | None = None
+        for line in lines:
+            if line.startswith("=== run "):
+                match = re.match(r"=== run (\S+)", line)
+                if match:
+                    try:
+                        start = datetime.fromisoformat(match.group(1))
+                    except ValueError:
+                        start = None
+            elif line.startswith("=== fin "):
+                match = re.match(r"=== fin (\S+)", line)
+                if match:
+                    try:
+                        end = datetime.fromisoformat(match.group(1))
+                    except ValueError:
+                        end = None
+        if start and end and end >= start:
+            runs.append((start, end))
+    if not runs:
+        return {"runs": 0, "active_seconds": 0.0, "wall_seconds": 0.0, "paused_seconds": 0.0}
+    active = sum((end - start).total_seconds() for start, end in runs)
+    wall = (max(end for _, end in runs) - min(start for start, _ in runs)).total_seconds()
+    return {
+        "runs": len(runs),
+        "active_seconds": active,
+        "wall_seconds": wall,
+        "paused_seconds": max(0.0, wall - active),
+    }
 
 
 def read_deadends(campaign: Path) -> list[dict]:
@@ -162,9 +228,11 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
     loops = scan_loop_logs(campaign)
     deadends = read_deadends(campaign)
     state = result["state"]
+    runs = scan_run_windows(campaign)
+    executed_rows = [row for row in metrics if not is_rejected(row)]
+    rejected_rows = [row for row in metrics if is_rejected(row)]
 
     phases: dict[str, dict] = {}
-    zero_iters: list[str] = []
     total_sec = 0.0
     total_calls = 0.0
     total_rejects = 0.0
@@ -181,8 +249,6 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
             total_sec += seg
         if verified is not None:
             item["verified"] += verified
-            if verified == 0 and str(row["iter"]).strip() not in {"—", "fin", ""}:
-                zero_iters.append(str(row["iter"]))
         if calls is not None:
             item["calls"] += calls
             total_calls += calls
@@ -190,14 +256,37 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
             item["rejects"] += rejects
             total_rejects += rejects
 
+    # La racha de no-progreso ignora las iteraciones de rechazo de validación.
     zero_streak = best_streak = 0
-    for row in metrics:
+    zero_iters: list[str] = []
+    zero_sec = 0.0
+    executed_sec = 0.0
+    for row in executed_rows:
+        seg_value = as_number(row["seg"])
+        seg = seg_value if seg_value is not None else 0.0
+        executed_sec += seg
         verified = as_number(row["hechos_VERIFIED"])
         if verified == 0:
+            zero_sec += seg
             zero_streak += 1
             best_streak = max(best_streak, zero_streak)
+            if str(row["iter"]).strip() not in {"—", "fin", ""}:
+                zero_iters.append(str(row["iter"]))
         elif verified is not None:
             zero_streak = 0
+    rejected_sec = sum(as_number(row["seg"]) or 0.0 for row in rejected_rows)
+    zero_pct = (zero_sec / executed_sec * 100.0) if executed_sec else 0.0
+    rejected_pct = (len(rejected_rows) / len(metrics) * 100.0) if metrics else 0.0
+
+    action_counts = [int(item.get("action_calls", 0)) for item in raw.get("per_iteration", [])]
+    call_stats = {
+        "iterations": len(action_counts),
+        "mean": mean(action_counts) if action_counts else 0.0,
+        "median": median(action_counts) if action_counts else 0.0,
+        "max": max(action_counts) if action_counts else 0,
+        "over_12": sum(1 for count in action_counts if count > 12),
+        "over_16": sum(1 for count in action_counts if count > 16),
+    }
 
     dead_by_phase = defaultdict(int)
     for row in deadends:
@@ -219,10 +308,16 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         f"{st['facts_failed']} FAILED · {st['facts_provisional']} PROVISIONAL",
         f"- Intenciones: {st['intents_total']} · {st['intents_done']} DONE · "
         f"{st['intents_dropped']} DROPPED · {st['intents_open']} OPEN",
-        f"- Suma de segundos registrados en metrics: {total_sec:.0f}s"
+        f"- Tiempo activo (ventanas de run): {format_duration(runs['active_seconds'])} · "
+        f"pausas: {format_duration(runs['paused_seconds'])} · reloj total: {format_duration(runs['wall_seconds'])}"
+        + (f" · {runs['runs']} run(s)" if runs["runs"] else ""),
+        f"- Suma de segundos por iteración (metrics): {total_sec:.0f}s"
         + (f" · llamadas registradas: {total_calls:.0f}" if total_calls else ""),
-        f"- Rechazos de validación (logs): {loops['rejections']} · filas con rechazo en metrics: {total_rejects:.0f}",
-        f"- Gates pendientes vistos en logs: {len(loops['gates'])}",
+        f"- Iteraciones ejecutadas: {len(executed_rows)} · con rechazo de validación: {len(rejected_rows)} "
+        f"({rejected_pct:.0f}% de las filas; {loops['rejections']} en logs) · tiempo en rechazos: {rejected_sec:.0f}s",
+        f"- Iteraciones ejecutadas sin VERIFIED: {len(zero_iters)} · tiempo: {zero_sec:.0f}s "
+        f"({zero_pct:.0f}% del tiempo ejecutado) · racha máxima: {best_streak}",
+        f"- Timeouts de iteración: {loops['timeouts']} · gates pendientes vistos: {len(loops['gates'])}",
         f"- Raw Pi logs: {len(raw['files'])} archivo(s)",
         "",
     ]
@@ -257,7 +352,14 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
                 f"| {name} | {t['calls']} | {t['seconds']:.1f} | {t['max']:.1f} | {t['errors']} |"
             )
         name, sec, fname = raw["slowest"]
-        lines += ["", f"Tool individual más lenta: **{name}** {sec:.1f}s ({fname})", ""]
+        lines += ["", f"Tool individual más lenta: **{name}** {sec:.1f}s ({fname})"]
+        if call_stats["iterations"]:
+            lines.append(
+                f"Llamadas de acción (bash/read) por iteración: media {call_stats['mean']:.1f} · "
+                f"mediana {call_stats['median']:.0f} · máximo {call_stats['max']} · "
+                f">12: {call_stats['over_12']} · >16: {call_stats['over_16']}"
+            )
+        lines.append("")
     else:
         lines.append(
             "Sin streams `logs/pi-*.jsonl` (campaña anterior al guardado de raw o aún no ejecutada "
@@ -267,10 +369,11 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
 
     lines += ["## Señales de atasco (heurística)", ""]
     if zero_iters:
-        lines.append(f"- Iteraciones sin hechos VERIFIED nuevos: {', '.join(zero_iters)}")
-        lines.append(f"- Racha máxima sin hechos nuevos: {best_streak}")
+        lines.append(f"- Iteraciones ejecutadas sin hechos VERIFIED nuevos: {', '.join(zero_iters)}")
+        lines.append(f"- Tiempo en iteraciones sin VERIFIED: {zero_sec:.0f}s ({zero_pct:.0f}% del tiempo ejecutado)")
+        lines.append(f"- Racha máxima sin hechos nuevos (excluye rechazos): {best_streak}")
     elif metrics:
-        lines.append("- Sin iteraciones con delta 0 registrado (o métricas incompletas).")
+        lines.append("- Sin iteraciones ejecutadas con delta 0 registrado (o métricas incompletas).")
     if raw["tools"]:
         top_seconds = max(raw["tools"].items(), key=lambda kv: kv[1]["seconds"])
         top_calls = max(raw["tools"].items(), key=lambda kv: kv[1]["calls"])
@@ -315,9 +418,9 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
     lines += [
         "## Lectura rápida",
         "",
-        "1. Mirá la fase con más segundos y la tool con más tiempo: ahí suele estar el cuello.",
-        "2. Mirá iteraciones con delta 0 y DEADENDS: son intentos que no movieron el grafo.",
-        "3. Compará llamadas por hecho VERIFIED contra el umbral de la metodología (≤4).",
+        "1. Mirá tiempo activo vs pausas, la fase con más segundos y la tool con más tiempo: ahí suele estar el cuello.",
+        "2. Mirá iteraciones ejecutadas sin VERIFIED y DEADENDS: son intentos que no movieron el grafo.",
+        "3. Mirá las llamadas de acción por iteración (>12/>16) y los rechazos: son coste de proceso, no del target.",
         "4. Escribí en `POSTMORTEM.md` qué cambiarías del protocolo/playbook/prompt antes de la próxima caja.",
         "",
     ]
@@ -329,6 +432,15 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         "loops": loops,
         "deadends": deadends,
         "zero_streak": best_streak,
+        "runs": runs,
+        "executed_iters": len(executed_rows),
+        "rejected_iters": len(rejected_rows),
+        "executed_seconds": executed_sec,
+        "rejected_seconds": rejected_sec,
+        "zero_verified_seconds": zero_sec,
+        "zero_verified_pct": zero_pct,
+        "timeouts": loops["timeouts"],
+        "call_stats": call_stats,
     }
 
 
@@ -348,7 +460,13 @@ def write_postmortem(campaign: Path, analysis: str, data: dict) -> bool:
         f"- Estado: {st['status'] or '—'} · Fase: {st['phase'] or '—'}",
         f"- Hechos: {st['facts_verified']} VERIFIED / {st['facts_total']} · "
         f"Intenciones: {st['intents_done']} DONE / {st['intents_total']} · {st['intents_dropped']} DROPPED",
-        f"- Tiempo registrado en metrics: {sum(p['seg'] for p in data['phases'].values()):.0f}s",
+        f"- Tiempo activo (ventanas de run): {format_duration(data['runs']['active_seconds'])} · "
+        f"pausas: {format_duration(data['runs']['paused_seconds'])} · reloj total: "
+        f"{format_duration(data['runs']['wall_seconds'])}",
+        f"- Tiempo registrado en metrics: {sum(p['seg'] for p in data['phases'].values()):.0f}s · "
+        f"iteraciones ejecutadas: {data['executed_iters']} · rechazos: {data['rejected_iters']}",
+        f"- Tiempo en iteraciones sin VERIFIED: {data['zero_verified_seconds']:.0f}s "
+        f"({data['zero_verified_pct']:.0f}% del tiempo ejecutado)",
         "",
         "## 2. Dónde se atoró",
         "- (completar: fase, intento, señal que faltó)",
@@ -356,7 +474,7 @@ def write_postmortem(campaign: Path, analysis: str, data: dict) -> bool:
     if state.get("BLOCKERS"):
         lines.append(f"- BLOCKERS: {state.get('BLOCKERS')}")
     if data["zero_streak"]:
-        lines.append(f"- Racha máxima sin hechos nuevos: {data['zero_streak']} iteraciones")
+        lines.append(f"- Racha máxima sin hechos nuevos (excluye rechazos): {data['zero_streak']} iteraciones")
     lines += [
         "",
         "## 3. Qué costó más",

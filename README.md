@@ -104,7 +104,8 @@ El modelo debe existir en `~/.pi/agent/models.json` (ejemplo en
 `config/pi-models.example.json`); `~/.pi/agent/settings.json` lo fija como
 default (ejemplo en `config/pi-settings.example.json`). El modelo configurado se
 usa en **todas** las iteraciones de una campaña. Cada arranque queda registrado
-en `RUNMETA.md` con proveedor, modelo, thinking, versión de Pi y si fue YOLO.
+en `RUNMETA.md` con proveedor, modelo, thinking, versión de Pi, si fue YOLO,
+target, commit y estado dirty del harness, y los límites de presupuesto vigentes.
 Para cambiarlo se edita `harness.env`, se pasa por entorno o se usa
 `talos --model/--provider`; el cambio aplica a toda la corrida. No hay fallback
 automático: si el proveedor falla o se queda sin créditos, el loop termina
@@ -256,8 +257,12 @@ campaña desatendida.
 Cada campaña deja evidencia para mejorar el protocolo, no solo para el
 portafolio:
 
-- `ANALYSIS.md` (auto): tiempo por fase, tools más costosas, iteraciones sin
-  hechos nuevos, DEADENDS, rechazos, gates, tokens/coste.
+- `ANALYSIS.md` (auto): tiempo activo por ventanas de run (y pausas), iteraciones
+  ejecutadas vs rechazos de validación, tiempo sin hechos VERIFIED, rachas,
+  llamadas de acción por iteración, tools más costosas, DEADENDS, gates,
+  timeouts y tokens/coste.
+- `RUNMETA.md`: por cada arranque, proveedor/modelo/thinking/Pi, target, commit
+  y estado dirty del harness, y los límites de presupuesto vigentes.
 - `POSTMORTEM.md`: lo completa el agente al cerrar (DONE/BLOCKED) y lo revisa un
   humano; el runner crea un esqueleto con lo que se puede medir.
 - `logs/pi-*.jsonl`: stream crudo de Pi (eventos, uso, duraciones) para el

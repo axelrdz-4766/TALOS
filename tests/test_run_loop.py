@@ -71,6 +71,10 @@ class RunLoopNoProgressTests(unittest.TestCase):
             progress = campaign / "logs" / "progress.json"
             self.assertTrue(progress.exists())
             self.assertIn('"blocked": true', progress.read_text(encoding="utf-8"))
+            runmeta = (campaign / "RUNMETA.md").read_text(encoding="utf-8")
+            self.assertIn("target=10.0.0.5", runmeta)
+            self.assertIn("commit=", runmeta)
+            self.assertIn("no_progress=2/3", runmeta)
 
 
 
