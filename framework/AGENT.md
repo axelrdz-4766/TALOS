@@ -41,6 +41,9 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
   fuente primaria; no re-leas completos FACTS/INTENTS/STATE/HINTS salvo que falte
   un dato. La metodología se consulta por secciones cuando hace falta.
 - Python bajo PEP 668: `uv tool` o `pipx`, nunca `pip` global.
+- Si `TALOS_BASH_SANDBOX=bwrap`, cada `bash` corre en un sandbox read-only
+  fuera de la caja; escribí en la carpeta de la caja (o `/tmp`) y no intentes
+  instalar/editar en el host.
 
 ## Arranque
 El arranque lo automatiza `scripts/run.sh` (crea la caja desde plantilla,

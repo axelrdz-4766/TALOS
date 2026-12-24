@@ -64,6 +64,11 @@ extra, declarar en `TARGET.md`:
 `--resolve vhost:puerto:IP` cuyo IP está en alcance no se considera egress, y un
 `Host:` header no se interpreta como destino.
 
+**Sandbox opcional.** `TALOS_BASH_SANDBOX=bwrap` envuelve cada bash con
+`tools/sandbox-exec`: `/` read-only, la caja read-write y `/tmp` tmpfs.
+`TALOS_SANDBOX_NET=none` aísla la red; `share` (default) la mantiene para
+VPN/HTB. Si falta `bwrap`, `run.sh` aborta antes de arrancar.
+
 `tools/ws-pty.py` es un cliente WebSocket PTY reutilizable (stdlib, sin
 dependencias). Hace el handshake con SNI/Host, desactiva eco con `stty -echo`,
 ejecuta comandos con sentinel único y sube archivos en base64 con verificación

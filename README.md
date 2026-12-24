@@ -304,6 +304,16 @@ base de datos. Devuelve iteración, tool, comando, artefactos (`logs/`, `loot/`,
 `notes/`) y fragmento de la coincidencia; acepta `--tool`, `--iter`, `--limit`
 y `--json`. El agente lo usa antes de repetir una familia de pruebas.
 
+### Sandbox opcional (bubblewrap)
+
+Está **off por defecto**. Con `TALOS_BASH_SANDBOX=bwrap`, el guard envuelve
+cada comando `bash` con `tools/sandbox-exec`: `/` queda read-only, la carpeta
+de la caja read-write en la misma ruta y `/tmp` como tmpfs (salvo que la caja
+viva bajo `/tmp`). `TALOS_SANDBOX_NET=share` (default, necesario para VPN/HTB)
+o `none` (aísla la red; no es una allowlist de egress). `run.sh` falla al
+inicio si se pide bwrap y falta el binario. No es un contenedor completo:
+probarlo en laboratorio antes de usarlo en una caja real.
+
 ### Escritura segura del grafo
 
 El agente no reescribe tablas a mano: usa `scripts/campaign_state.py` para
@@ -492,7 +502,7 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                campaign_budget.py, recon_state.py, recon_gate.py, llm_chain.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe.sh,
-               ws-pty.py, trace-search
+               ws-pty.py, trace-search, sandbox-exec
 tests/         pruebas stdlib del harness
 docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva, plan
 evidence/      exports sanitizados verificables
@@ -508,6 +518,8 @@ config/        ejemplos de models.json/settings.json de Pi y harness.env
   `logs/tool-policy.log`.
 - Corre el harness en una VM/red aislada: la herramienta bash de Pi ejecuta con
   tus privilegios y no es una sandbox.
+- `TALOS_BASH_SANDBOX=bwrap` agrega un sandbox opcional de filesystem
+  (bubblewrap); no es obligatorio ni reemplaza el aislamiento de la VM.
 - Nunca subas `campaigns/`, `loot/`, `logs/`, `harness.env` ni claves.
 - No se publican flags ni soluciones paso a paso de máquinas activas; la
   evidencia se anonimiza hasta su retiro.

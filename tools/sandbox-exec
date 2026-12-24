@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# sandbox-exec — ejecuta un comando bash dentro de bubblewrap (opcional).
+#
+# uso: sandbox-exec '<comando shell>'
+#
+# Variables:
+#   TALOS_SANDBOX_NET=share|none   red compartida (default) o aislada
+#   TALOS_SANDBOX_PID=0|1          unshare-pid opcional (default 0)
+#
+# Política: la raíz del host se monta read-only; el directorio de trabajo
+# actual (la caja) se monta read-write en la misma ruta; /tmp es tmpfs. Con
+# net=none se quita la red (útil para pruebas locales; rompe VPN/HTB).
+# No intenta ser un contenedor completo ni implementar egress por allowlist.
+set -uo pipefail
+
+if [ $# -ne 1 ]; then
+  echo "uso: sandbox-exec '<comando shell>'" >&2
+  exit 2
+fi
+command="${1:-}"
+if [ -z "$command" ]; then
+  echo "sandbox-exec: comando vacío" >&2
+  exit 2
+fi
+if ! command -v bwrap >/dev/null 2>&1; then
+  echo "sandbox-exec: falta bubblewrap (bwrap) en PATH; desactivá TALOS_BASH_SANDBOX o instalalo" >&2
+  exit 127
+fi
+
+workdir=$(pwd -P)
+args=(
+  --ro-bind / /
+  --bind "$workdir" "$workdir"
+  --dev /dev
+  --proc /proc
+  --chdir "$workdir"
+  --die-with-parent
+)
+# Si la caja vive bajo /tmp (tests, campañas temporales), no montamos un tmpfs
+# sobre /tmp porque ocultaría el bind del directorio de trabajo.
+case "$workdir" in
+  /tmp/*) ;;
+  *) args+=(--tmpfs /tmp --setenv TMPDIR /tmp --setenv XDG_CACHE_HOME /tmp/.cache) ;;
+esac
+case "${TALOS_SANDBOX_NET:-share}" in
+  none) args+=(--unshare-net) ;;
+  share|"") ;;
+  *)
+    echo "sandbox-exec: TALOS_SANDBOX_NET inválido '${TALOS_SANDBOX_NET}'; usá share|none" >&2
+    exit 2
+    ;;
+esac
+case "${TALOS_SANDBOX_PID:-0}" in
+  1|true|yes|on) args+=(--unshare-pid) ;;
+esac
+
+exec bwrap "${args[@]}" -- /bin/bash -c "$command"

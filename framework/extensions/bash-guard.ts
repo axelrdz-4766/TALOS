@@ -27,9 +27,13 @@
  *   TALOS_UNTRUSTED_BOUNDARY 1=enabled (default), 0=disabled
  *   TALOS_TOOL_POLICY       enforce=block destructive commands (default),
  *                           warn=only log/warn
+ *   TALOS_BASH_SANDBOX      off (default) or bwrap=wrap every bash command
+ *                           with tools/sandbox-exec
+ *   TALOS_SANDBOX_WRAPPER   path to sandbox-exec (default
+ *                           $TALOS_ROOT/tools/sandbox-exec)
  */
 import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { dirname, resolve } from "node:path";
 import {
@@ -63,6 +67,10 @@ const TOOL_POLICY: "warn" | "enforce" =
   (process.env.TALOS_TOOL_POLICY ?? "enforce").trim().toLowerCase() === "warn"
     ? "warn"
     : "enforce";
+const BASH_SANDBOX = (process.env.TALOS_BASH_SANDBOX ?? "off").trim().toLowerCase();
+const SANDBOX_WRAPPER =
+  process.env.TALOS_SANDBOX_WRAPPER ||
+  resolve(process.env.TALOS_ROOT ?? process.cwd(), "tools", "sandbox-exec");
 const POLICY_LOG = resolve(process.cwd(), "logs", "tool-policy.log");
 const STARTED_AT = Date.now();
 
@@ -162,6 +170,8 @@ const ROOT_GREP =
 const SEARCHSPLOIT_PATH = /\bsearchsploit\b[^\n;|&]*\s(?:-p|--path)(?=\s|$|=)/;
 
 const blockReason = (message: string) => ({ block: true, reason: message });
+
+const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
 
 const baseName = (token: string): string => token.replace(/^.*[\\/]/, "");
 
@@ -749,6 +759,16 @@ export default function (pi: ExtensionAPI) {
           `[TALOS POLICY] Scope: host(s) fuera de TARGET.md: ${outOfScope.join(", ")}. ` +
             "TALOS_TOOL_POLICY=warn no lo bloqueó; en enforce se bloquea. Corregí o justificá antes de insistir.",
         );
+      }
+
+      if (BASH_SANDBOX === "bwrap") {
+        if (!existsSync(SANDBOX_WRAPPER)) {
+          return blockReason(
+            `Sandbox de TALOS activado, pero no existe el wrapper ${SANDBOX_WRAPPER}. ` +
+              "Desactivá TALOS_BASH_SANDBOX o apuntá TALOS_SANDBOX_WRAPPER a tools/sandbox-exec.",
+          );
+        }
+        event.input.command = `${shellQuote(SANDBOX_WRAPPER)} ${shellQuote(command)}`;
       }
 
       const cap = Math.max(1, Math.min(BASH_TIMEOUT, remaining - TOOL_RESERVE));

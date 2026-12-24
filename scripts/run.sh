@@ -15,7 +15,8 @@
 #            TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS,
 #            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
 #            TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY,
-#            TALOS_TOOL_POLICY, TALOS_RECON_GATE, TALOS_LLM_CHAIN / PI_FALLBACKS.
+#            TALOS_TOOL_POLICY, TALOS_RECON_GATE, TALOS_LLM_CHAIN / PI_FALLBACKS,
+#            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none).
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -32,7 +33,7 @@ key_fp() {
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
 }
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -92,11 +93,14 @@ TALOS_CAMPAIGN_BUDGET_USD="${TALOS_CAMPAIGN_BUDGET_USD:-0}"
 TALOS_CAMPAIGN_WARN_PCT="${TALOS_CAMPAIGN_WARN_PCT:-80}"
 TALOS_TOOL_POLICY="${TALOS_TOOL_POLICY:-enforce}"
 TALOS_RECON_GATE="${TALOS_RECON_GATE:-enforce}"
+TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
+TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
 export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS
 export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
 export TALOS_TOOL_POLICY
 export TALOS_RECON_GATE
+export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export PI_FALLBACKS TALOS_LLM_CHAIN
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
@@ -121,6 +125,31 @@ for _llm_pair in "${LLM_CHAIN[@]}"; do
 done
 LLM_CHAIN_DISPLAY="${LLM_CHAIN_DISPLAY%,}"
 unset _llm_provider _llm_model _llm_pair
+
+case "$TALOS_BASH_SANDBOX" in
+  off) ;;
+  bwrap)
+    if ! command -v bwrap >/dev/null 2>&1; then
+      echo "ERROR: TALOS_BASH_SANDBOX=bwrap pero falta bubblewrap (bwrap) en PATH." >&2
+      exit 1
+    fi
+    if [ ! -x "$REPO_ROOT/tools/sandbox-exec" ]; then
+      echo "ERROR: falta el wrapper ejecutable $REPO_ROOT/tools/sandbox-exec." >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "ERROR: TALOS_BASH_SANDBOX inválido '$TALOS_BASH_SANDBOX'; usá off|bwrap." >&2
+    exit 2
+    ;;
+esac
+case "$TALOS_SANDBOX_NET" in
+  share|none) ;;
+  *)
+    echo "ERROR: TALOS_SANDBOX_NET inválido '$TALOS_SANDBOX_NET'; usá share|none." >&2
+    exit 2
+    ;;
+esac
 
 USE_COLOR=0
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then USE_COLOR=1; fi
@@ -282,7 +311,7 @@ build_pi_args() {
   )
 }
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE llm_chain=$LLM_CHAIN_DISPLAY api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET llm_chain=$LLM_CHAIN_DISPLAY api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
@@ -328,6 +357,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   printf '%s | tool_policy=%s\n' "$(date -Is)" "$TALOS_TOOL_POLICY" >> "$RUNMETA"
   printf '%s | recon_gate=%s\n' "$(date -Is)" "$TALOS_RECON_GATE" >> "$RUNMETA"
   printf '%s | llm_chain=%s\n' "$(date -Is)" "$LLM_CHAIN_DISPLAY" >> "$RUNMETA"
+  printf '%s | sandbox=%s/%s\n' "$(date -Is)" "$TALOS_BASH_SANDBOX" "$TALOS_SANDBOX_NET" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -339,6 +369,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "tool_policy=$TALOS_TOOL_POLICY"
   echo "recon_gate=$TALOS_RECON_GATE"
   echo "llm_chain=$LLM_CHAIN_DISPLAY"
+  echo "sandbox=$TALOS_BASH_SANDBOX net=$TALOS_SANDBOX_NET"
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
   echo "dry-run: no se ejecutó Pi"

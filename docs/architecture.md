@@ -32,6 +32,7 @@
 | `framework/extensions/bash-guard.ts` | guard de Pi: timeout, presupuesto de acciones, bloqueos, truncado, frontera no confiable con nonce y política de tool-call |
 | `tools/exploit-fetch` | search/copy/download de Exploit-DB al directorio de la caja |
 | `tools/trace-search` | busca errores/comandos/resultados en `logs/pi-*.jsonl` |
+| `tools/sandbox-exec` | wrapper opcional con bubblewrap para los comandos bash |
 | `scripts/migrate_campaign.py` | convierte cajas legacy (bullets, tablas viejas) a SCHEMA 3 |
 | `scripts/report.py` | tabla agregada de campañas |
 | `scripts/export_evidence.py` | export sanitizado + grafo + manifiesto |
@@ -214,6 +215,16 @@ motivo. Cuando la cadena se agota, la campaña queda `BLOCKED`; no hay reintento
 infinitos. El perfil primario de la cadena es el que usan `--tui`, el chequeo de
 credenciales y los campos de cabecera de `RUNMETA`.
 
+## Sandbox opcional
+
+`TALOS_BASH_SANDBOX=off` (default) deja el bash normal. Con `bwrap`, el guard
+reescribe cada comando a `sandbox-exec '<comando>'` y el wrapper ejecuta
+bubblewrap con `/` read-only, la caja actual read-write en la misma ruta y
+`/tmp` como tmpfs. `TALOS_SANDBOX_NET=share` (default) mantiene la red de la
+VPN/HTB; `none` usa `--unshare-net`. Si falta `bwrap`, `run.sh` falla al
+inicio. No es un contenedor completo ni una allowlist de egress; la política
+de scope de la extensión se sigue aplicando antes de envolver el comando.
+
 ## Observabilidad y aprendizaje
 
 - **Streaming:** el loop escribe en la terminal lo que Pi piensa y ejecuta mientras
@@ -258,6 +269,8 @@ artefactos crudos (loot/logs) permanecen privados.
   `tests/test_llm_chain.py` y `tests/test_run_fallback.py` cubren el parser y
   el failover real de `run.sh`; `tests/test_tool_policy.py` cubre el bloqueo de
   scope, la allowlist y los falsos positivos (`--resolve`/`Host:`).
+  `tests/test_sandbox.py` cubre el wrapper, el guard y (si hay bwrap) el
+  filesystem read-only/read-write.
 - `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
   `check-sanitized.sh`, `verify-evidence.sh`.
 - CI ejecuta lo mismo en cada push/PR.
