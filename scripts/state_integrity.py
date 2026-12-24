@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign_lib import (  # noqa: E402
     FACT_COLUMNS,
     INTENT_COLUMNS,
+    LEGACY_INTENT_COLUMNS,
     TableError,
     norm_header,
     read_table,
@@ -37,7 +38,8 @@ def _read_snapshot(campaign: Path) -> dict:
     intent_header, intent_rows = read_table(campaign / "INTENTS.md")
     if norm_header(fact_header) != norm_header(FACT_COLUMNS):
         raise TableError(f"FACTS.md: encabezado inesperado {fact_header}")
-    if norm_header(intent_header) != norm_header(INTENT_COLUMNS):
+    intent_headers = (norm_header(INTENT_COLUMNS), norm_header(LEGACY_INTENT_COLUMNS))
+    if norm_header(intent_header) not in intent_headers:
         raise TableError(f"INTENTS.md: encabezado inesperado {intent_header}")
     return {
         "version": 1,

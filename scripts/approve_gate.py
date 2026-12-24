@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from campaign_lib import FACT_COLUMNS, INTENT_COLUMNS, read_table, replace_first_table  # noqa: E402
+from campaign_lib import FACT_COLUMNS, INTENT_COLUMNS, LEGACY_INTENT_COLUMNS, norm_header, read_table, replace_first_table  # noqa: E402
 
 
 def main() -> int:
@@ -33,7 +33,11 @@ def main() -> int:
     ipath = campaign / "INTENTS.md"
     fheader, frows = read_table(fpath)
     iheader, irows = read_table(ipath)
-    if fheader != FACT_COLUMNS or iheader != INTENT_COLUMNS:
+    intent_ok = norm_header(iheader) in (
+        norm_header(INTENT_COLUMNS),
+        norm_header(LEGACY_INTENT_COLUMNS),
+    )
+    if fheader != FACT_COLUMNS or not intent_ok:
         print("esquema inesperado; ejecuta migrate_campaign.py", file=sys.stderr)
         return 1
 

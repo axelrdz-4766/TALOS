@@ -40,7 +40,7 @@ def make_campaign(root: Path) -> None:
     (root / "metrics.md").write_text("# METRICS\n\n" + render_table(METRIC_COLUMNS, rows) + "\n", encoding="utf-8")
     (root / "TARGET.md").write_text("- IP: 10.0.0.5\n", encoding="utf-8")
     (root / "STATE.md").write_text(
-        "TARGET: 10.0.0.5\nSCHEMA: 2\nPHASE: F1\nAUTONOMY: low\nSTATUS: RUNNING\n",
+        "TARGET: 10.0.0.5\nSCHEMA: 3\nPHASE: F1\nAUTONOMY: low\nSTATUS: RUNNING\n",
         encoding="utf-8",
     )
     (root / "logs").mkdir(exist_ok=True)

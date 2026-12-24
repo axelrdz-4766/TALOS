@@ -3,7 +3,8 @@ existe, HINTS.md. Revisá el tablero de la fase actual.
 
 Tomá la única intención OPEN válida. Si no hay ninguna, creá exactamente una
 desde hechos VERIFIED o FAILED existentes, alineada al objetivo, con `cmd`,
-`effect` y `gate` correctos, y ejecutala.
+`effect`, `gate` y una `familia` estable de primitiva, y ejecutala. Un rango,
+vhost o payload nuevo de la misma primitiva no es una familia nueva.
 
 Una sola intención por iteración. Presupuesto de acción: apuntá a ≤12 llamadas
 bash/read; el guard avisa a las 12 y corta a las 16. Las actualizaciones de

@@ -15,6 +15,8 @@ from campaign_lib import (  # noqa: E402
     DEADEND_COLUMNS,
     FACT_COLUMNS,
     INTENT_COLUMNS,
+    LEGACY_DEADEND_COLUMNS,
+    LEGACY_INTENT_COLUMNS,
     METRIC_COLUMNS,
     render_table,
 )
@@ -45,14 +47,14 @@ def make_campaign(root: Path, facts=None, intents=None, target_ip="10.0.0.5", st
     )
     (root / "TARGET.md").write_text(f"- IP: {target_ip}\n- Hostname:\n- ALLOWED_IPS:\n", encoding="utf-8")
     (root / "STATE.md").write_text(
-        f"TARGET: {target_ip}\nSCHEMA: 2\nPHASE: F1\nAUTONOMY: low\nSTATUS: {state_status}\n",
+        f"TARGET: {target_ip}\nSCHEMA: 3\nPHASE: F1\nAUTONOMY: low\nSTATUS: {state_status}\n",
         encoding="utf-8",
     )
     return root
 
 
-def intent(iid="I-001", estado="OPEN", sources="F-001", cmd="nmap -p- 10.0.0.5", effect="puertos", gate="no"):
-    return [iid, estado, sources, "probar", cmd, effect, gate, "objetivo", "2026-01-01"]
+def intent(iid="I-001", estado="OPEN", sources="F-001", cmd="nmap -p- 10.0.0.5", effect="puertos", gate="no", familia="prueba"):
+    return [iid, estado, sources, "probar", cmd, effect, gate, "objetivo", "2026-01-01", familia]
 
 
 def run_validate(root: Path):
@@ -142,6 +144,27 @@ class ValidatorTests(unittest.TestCase):
         make_campaign(self.root, intents=[intent()], state_status="DONE")
         rc, data = run_validate(self.root)
         self.assertEqual(rc, 1)
+
+    def test_open_intent_without_family_is_rejected(self):
+        make_campaign(self.root, intents=[intent(familia="")])
+        rc, data = run_validate(self.root)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("OPEN sin familia" in e for e in data["errors"]), data)
+
+    def test_schema2_legacy_headers_still_validate(self):
+        make_campaign(self.root)
+        legacy = ["I-001", "OPEN", "F-001", "probar", "nmap -p- 10.0.0.5", "puertos", "no", "objetivo", "2026-01-01"]
+        (self.root / "INTENTS.md").write_text(
+            "# INTENTS\n\n" + render_table(LEGACY_INTENT_COLUMNS, [legacy]) + "\n", encoding="utf-8"
+        )
+        (self.root / "DEADENDS.md").write_text(
+            "# DEADENDS\n\n" + render_table(LEGACY_DEADEND_COLUMNS, []) + "\n", encoding="utf-8"
+        )
+        state = (self.root / "STATE.md").read_text(encoding="utf-8").replace("SCHEMA: 3", "SCHEMA: 2")
+        (self.root / "STATE.md").write_text(state, encoding="utf-8")
+        rc, data = run_validate(self.root)
+        self.assertEqual(rc, 0, data)
+        self.assertFalse(any("familia" in e for e in data["errors"]), data)
 
     def test_escaped_pipe_round_trip(self):
         facts = BASE_FACTS + [

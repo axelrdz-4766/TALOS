@@ -48,7 +48,7 @@ def make_campaign(root: Path) -> None:
     )
     (root / "TARGET.md").write_text("- IP: 10.0.0.5\n- Hostname:\n", encoding="utf-8")
     (root / "STATE.md").write_text(
-        "TARGET: 10.0.0.5\nSCHEMA: 2\nPHASE: F1\nAUTONOMY: low\nSTATUS: RUNNING\n",
+        "TARGET: 10.0.0.5\nSCHEMA: 3\nPHASE: F1\nAUTONOMY: low\nSTATUS: RUNNING\n",
         encoding="utf-8",
     )
 
@@ -79,6 +79,7 @@ class StateWriterTests(unittest.TestCase):
             "--effect", "artefacto logs/x existe",
             "--gate", "no",
             "--alineacion", "objetivo",
+            "--familia", "prueba",
         )
         self.assertEqual(created.returncode, 0, created.stderr)
         self.assertEqual(created.stdout.strip(), "I-001")
@@ -112,7 +113,8 @@ class StateWriterTests(unittest.TestCase):
         self.assertIn("OPEN", orphan.stderr)
 
         dead = self.run_state(
-            "deadend", "add", "--primitiva", "scan", "--motivo", "negativo", "--fase", "F1", "--cambio", "otra"
+            "deadend", "add", "--primitiva", "scan", "--motivo", "negativo", "--fase", "F1",
+            "--cambio", "otra", "--familia", "prueba"
         )
         self.assertEqual(dead.returncode, 0, dead.stderr)
         self.assertEqual(dead.stdout.strip(), "D-001")
@@ -130,6 +132,7 @@ class StateWriterTests(unittest.TestCase):
             "--effect", "x",
             "--gate", "no",
             "--alineacion", "objetivo",
+            "--familia", "prueba",
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("F-999", proc.stderr)
@@ -139,7 +142,7 @@ class StateWriterTests(unittest.TestCase):
         created = self.run_state(
             "intent", "add",
             "--sources", "F-001", "--accion", "x", "--cmd", "true",
-            "--effect", "x", "--gate", "no", "--alineacion", "objetivo",
+            "--effect", "x", "--gate", "no", "--alineacion", "objetivo", "--familia", "prueba",
         )
         self.assertEqual(created.returncode, 0, created.stderr)
         done = self.run_state("intent", "done", "I-001")
@@ -155,7 +158,7 @@ class IntegrityManifestTests(unittest.TestCase):
         # Estado válido con una intención cerrada y un hecho hijo.
         self._run_state(
             "intent", "add", "--sources", "F-001", "--accion", "x", "--cmd", "true",
-            "--effect", "x", "--gate", "no", "--alineacion", "objetivo",
+            "--effect", "x", "--gate", "no", "--alineacion", "objetivo", "--familia", "prueba",
         )
         self._run_state(
             "fact", "add", "--tag", "VERIFIED", "--hecho", "x", "--comando", "true",
@@ -187,7 +190,7 @@ class IntegrityManifestTests(unittest.TestCase):
         # Una intención nueva y su hecho no rompen el manifiesto.
         self._run_state(
             "intent", "add", "--sources", "F-002", "--accion", "y", "--cmd", "true",
-            "--effect", "y", "--gate", "no", "--alineacion", "objetivo",
+            "--effect", "y", "--gate", "no", "--alineacion", "objetivo", "--familia", "prueba",
         )
         self._run_state(
             "fact", "add", "--tag", "VERIFIED", "--hecho", "y", "--artefacto", "logs/y", "--padre", "I-002",

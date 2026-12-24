@@ -1,13 +1,16 @@
-# Esquema de campaña (SCHEMA 2)
+# Esquema de campaña (SCHEMA 3)
 
 Todos los archivos viven en la carpeta de una caja. `STATE.md` declara
-`SCHEMA: 2`. Las tablas son markdown; una celda que contenga `|` se escribe como
-`\|`. El validador es `scripts/validate.py`.
+`SCHEMA: 3`. Las tablas son markdown; una celda que contenga `|` se escribe como
+`\|`. El validador es `scripts/validate.py`. Las campañas históricas SCHEMA 2
+(INTENTS sin `familia`, DEADENDS sin `familia`) siguen validando; para usar el
+guard de familias hay que migrarlas con `scripts/migrate_campaign.py`.
 
 ## STATE.md
 
 `KEY: value` en la cabecera, antes del primer `##`. Claves obligatorias:
-`TARGET`, `PHASE`, `AUTONOMY`, `STATUS`. `SCHEMA` debe ser `2`.
+`TARGET`, `PHASE`, `AUTONOMY`, `STATUS`. `SCHEMA` debe ser `3` (se acepta `2`
+legacy).
 Secciones recomendadas: `## CAPS`, `## SESSIONS`, `## TUNNELS`,
 `## GATE_APROBADO`, `## LAST CMDS`.
 
@@ -52,19 +55,24 @@ cita un hecho cuyo padre es otra intención.
 | gate | `no` \| `PENDIENTE:<clase>` \| `APROBADO:F-GATE-###` |
 | alineacion | qué acerca al objetivo |
 | creada | timestamp |
+| familia | etiqueta estable de la primitiva; obligatoria en OPEN del SCHEMA 3 |
 
 Reglas: **una sola OPEN** por campaña; las fuentes deben existir y no ser
 `PROVISIONAL`; una fuente con padre `I-###` debe ser de una intención anterior;
 `APROBADO:` exige un hecho `F-GATE-*` con tag `GATE_APROBADO`; el `cmd`/`effect`
 de una OPEN no puede citar IPs fuera de `TARGET.md` ni hosts `.htb` fuera del
-objetivo. Una intención cerrada no se reabre.
+objetivo. Una intención cerrada no se reabre. Cada intención OPEN declara una
+`familia`; el runner cuenta intentos `DONE` sin hecho `VERIFIED` hijo por
+familia y bloquea al llegar a `TALOS_FAMILY_FAILS` (default 5). Cambiar el rango
+de puertos o vhost del mismo barrido no crea una familia nueva.
 
 ## DEADENDS.md
 
-| ID | primitiva | params_hash | motivo | fase | fecha | cambio |
-| --- | --- | --- | --- | --- | --- | --- |
+| ID | primitiva | params_hash | motivo | fase | fecha | cambio | familia |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 
 Se indexa por `(primitiva, params_hash)`. Una variante debe declarar `cambio`.
+`familia` agrupa variantes del mismo barrido para el presupuesto de intentos.
 
 ## metrics.md
 

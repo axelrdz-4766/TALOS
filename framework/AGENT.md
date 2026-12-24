@@ -41,7 +41,10 @@ padre:
 - Hecho = `F-###` con tag (`VERIFIED`, `FAILED`, `PROVISIONAL`) y artefacto.
   Sin artefacto es `PROVISIONAL` y no habilita ejecución.
 - Intención = `I-###` con `SOURCES` no vacío, `cmd` exacto, predicado de
-  `effect` y `gate` (`no`, `PENDIENTE:<clase>` o `APROBADO:F-GATE-###`).
+  `effect`, `gate` (`no`, `PENDIENTE:<clase>` o `APROBADO:F-GATE-###`) y una
+  `familia` estable de primitiva. No cambies la familia para esquivar el
+  presupuesto: otro rango/vhost/payload del mismo barrido es la misma familia;
+  tras `TALOS_FAMILY_FAILS` intentos DONE sin VERIFIED el loop bloquea.
 - Sin `SOURCES` verificados o fallidos, no se ejecuta.
 - Una intención `OPEN` por iteración. Nunca dos.
 - Se cierra con `DONE` (con hecho nuevo de esa ejecución) o `DROPPED`; nunca
@@ -52,8 +55,9 @@ padre:
 ## Estado seguro
 - No reescribas a mano las tablas de `FACTS.md`, `INTENTS.md` o `DEADENDS.md`.
   Usá `$TALOS_ROOT/scripts/campaign_state.py`:
-  `fact add`, `intent add`, `intent done`/`close`, `intent drop`, `deadend add`
-  y `state set KEY VALUE` para los campos fijos de `STATE.md`.
+  `fact add`, `intent add` (con `--familia`), `intent done`/`close`,
+  `intent drop`, `deadend add` (con `--familia`) y `state set KEY VALUE` para
+  los campos fijos de `STATE.md`.
 - Un hecho nuevo cuelga de la única intención OPEN. Un `DONE` exige al menos un
   hecho hijo; el script lo exige y devuelve el ID nuevo. Las tablas del tablero
   y las secciones de `STATE` que no son campos fijos se siguen editando a mano.

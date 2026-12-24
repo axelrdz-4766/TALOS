@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 FACT_COLUMNS = ["ID", "tag", "hecho", "comando", "artefacto", "ts", "padre"]
-INTENT_COLUMNS = [
+LEGACY_INTENT_COLUMNS = [
     "ID",
     "estado",
     "sources",
@@ -21,7 +21,9 @@ INTENT_COLUMNS = [
     "alineacion",
     "creada",
 ]
-DEADEND_COLUMNS = ["ID", "primitiva", "params_hash", "motivo", "fase", "fecha", "cambio"]
+INTENT_COLUMNS = LEGACY_INTENT_COLUMNS + ["familia"]
+LEGACY_DEADEND_COLUMNS = ["ID", "primitiva", "params_hash", "motivo", "fase", "fecha", "cambio"]
+DEADEND_COLUMNS = LEGACY_DEADEND_COLUMNS + ["familia"]
 METRIC_COLUMNS = [
     "iter",
     "fase",

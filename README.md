@@ -185,8 +185,8 @@ El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej
 
 `talos hint <caja> "<pista>"` registra una pista sin lanzar Pi: agrega una fila
 a `HINTS.md` (`fecha`, `fase`, `pista`), pone la pista en `STATE.NEXT`, limpia
-`BLOCKERS`, deja `STATUS: RUNNING` y reinicia la racha del guard de
-no-progreso. Es el comando para responder a un `BLOCKED` con una hipótesis o un
+`BLOCKERS`, deja `STATUS: RUNNING` y reinicia los guards de no-progreso y de
+familias. Es el comando para responder a un `BLOCKED` con una hipótesis o un
 dato, en vez de editar `STATE.md` a mano. La caja debe existir y no estar
 `DONE`; usar `--YOLO` en el siguiente `talos` para seguir auto-aprobando gates.
 El agente lee `HINTS.md` al arrancar cada iteración.
@@ -223,6 +223,15 @@ prompt de la iteración siguiente para forzar una auditoría de cobertura; a las
 nuevo o un cambio de fase, y al reanudar tras un bloqueo del guard se limpia
 para dar lugar a la intervención humana. El estado vive en
 `logs/progress.json` de la caja.
+
+El loop también mantiene un presupuesto por **familia de primitiva**
+(`logs/family-progress.json`). Cada intención declara `familia` en
+`INTENTS.md`; cuando una intención se cierra `DONE` sin un hecho `VERIFIED`
+hijo, cuenta como intento fallido de esa familia. Cambiar el rango de puertos,
+el vhost o el payload dentro de la misma familia no reinicia el contador. Al
+llegar a `TALOS_FAMILY_FAILS` (default 5) el loop marca `BLOCKED` con
+`FAMILIA_AGOTADA`. Un VERIFIED de la familia o un `talos hint` reinician el
+contador.
 
 ### Escritura segura del grafo
 

@@ -12,7 +12,7 @@
 #            ITER_TIMEOUT, CAMPAIGNS_DIR, AUTONOMY, WORDLISTS,
 #            PI_TOOL_OUTPUT_CHARS, TALOS_MAX_TOOL_CALLS, TALOS_TOOL_WARN_AT,
 #            TALOS_BASH_RESULT_CHARS, TALOS_NO_PROGRESS_WARN,
-#            TALOS_NO_PROGRESS_BLOCK.
+#            TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS.
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -20,7 +20,7 @@ FRAMEWORK="$REPO_ROOT/framework"
 # shellcheck source=scripts/banner.sh
 . "$REPO_ROOT/scripts/banner.sh"
 # harness.env aporta defaults; las variables ya definidas en el entorno mandan.
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS VENICE_API_KEY PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS VENICE_API_KEY PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -51,8 +51,9 @@ TALOS_TOOL_WARN_AT="${TALOS_TOOL_WARN_AT:-12}"
 TALOS_BASH_RESULT_CHARS="${TALOS_BASH_RESULT_CHARS:-16000}"
 TALOS_NO_PROGRESS_WARN="${TALOS_NO_PROGRESS_WARN:-4}"
 TALOS_NO_PROGRESS_BLOCK="${TALOS_NO_PROGRESS_BLOCK:-8}"
+TALOS_FAMILY_FAILS="${TALOS_FAMILY_FAILS:-5}"
 export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS
-export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK
+export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
 
@@ -79,7 +80,7 @@ Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
 Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            CAMPAIGNS_DIR, AUTONOMY, WORDLISTS, PI_TOOL_OUTPUT_CHARS,
            TALOS_MAX_TOOL_CALLS, TALOS_TOOL_WARN_AT, TALOS_BASH_RESULT_CHARS,
-           TALOS_NO_PROGRESS_WARN, TALOS_NO_PROGRESS_BLOCK.
+           TALOS_NO_PROGRESS_WARN, TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS.
 EOF
 }
 
@@ -210,10 +211,10 @@ if [ "$DRY_RUN" -eq 0 ]; then
   if command -v git >/dev/null 2>&1 && [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null || true)" ]; then
     harness_dirty=1
   fi
-  printf '%s | target=%s provider=%s model=%s thinking=%s pi=%s yolo=%s commit=%s dirty=%s max_action=%s result_chars=%s no_progress=%s/%s\n' \
+  printf '%s | target=%s provider=%s model=%s thinking=%s pi=%s yolo=%s commit=%s dirty=%s max_action=%s result_chars=%s no_progress=%s/%s family_fails=%s\n' \
     "$(date -Is)" "${target_ip:-unknown}" "$PI_PROVIDER" "$PI_MODEL" "$PI_THINKING" "${pi_version:-unknown}" "$YOLO" \
     "$harness_commit" "$harness_dirty" "$TALOS_MAX_TOOL_CALLS" "$TALOS_BASH_RESULT_CHARS" \
-    "$TALOS_NO_PROGRESS_WARN" "$TALOS_NO_PROGRESS_BLOCK" >> "$RUNMETA"
+    "$TALOS_NO_PROGRESS_WARN" "$TALOS_NO_PROGRESS_BLOCK" "$TALOS_FAMILY_FAILS" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -229,6 +230,10 @@ fi
 progress_reset=$(python3 "$REPO_ROOT/scripts/progress_guard.py" --start "$campaign" 2>>"$LOG" || true)
 if [ -n "$progress_reset" ] && [ "$progress_reset" != "NOOP" ]; then
   log "NO-PROGRESO: $progress_reset (se reinicia la racha tras un bloqueo por no-progreso)"
+fi
+family_reset=$(python3 "$REPO_ROOT/scripts/family_guard.py" --start "$campaign" 2>>"$LOG" || true)
+if [ -n "$family_reset" ] && [ "$family_reset" != "NOOP" ]; then
+  log "FAMILIA: $family_reset (se reinician los contadores tras un bloqueo por familia)"
 fi
 
 rejects=0
@@ -367,6 +372,21 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
         log "NO-PROGRESO: ${p_streak:-?} iteraciones sin VERIFIED; la próxima iteración llevará revisión de cobertura obligatoria."
         ;;
     esac
+  fi
+
+  if [ "$reject_this" -eq 0 ]; then
+    family_out="$(python3 "$REPO_ROOT/scripts/family_guard.py" "$campaign" 2>>"$LOG" || true)"
+    if [ -n "$family_out" ]; then
+      f_verdict=""; f_family=""; f_fails=""
+      read -r f_verdict f_family f_fails <<< "$family_out" || true
+      if [ "${f_verdict:-}" = "BLOCK" ]; then
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "FAMILIA_AGOTADA: ${f_family} (${f_fails} intentos DONE sin hecho VERIFIED)"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" NEXT "FAMILIA_AGOTADA en ${f_family}: ¿cambio de primitiva/hipótesis o aportás una pista concreta?"
+        log "STOP: FAMILIA_AGOTADA ${f_family} (${f_fails} intentos sin VERIFIED). Estado guardado."
+        break
+      fi
+    fi
   fi
 done
 

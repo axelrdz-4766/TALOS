@@ -37,10 +37,11 @@ Para escribir el grafo sin romper tablas:
 $TALOS_ROOT/scripts/campaign_state.py fact add --tag VERIFIED \
   --hecho "..." --artefacto logs/x --padre I-001
 $TALOS_ROOT/scripts/campaign_state.py intent add --sources F-001 \
-  --accion "..." --cmd "..." --effect "..." --gate no --alineacion "..."
+  --accion "..." --cmd "..." --effect "..." --gate no --alineacion "..." \
+  --familia "ssrf-loopback-scan"
 $TALOS_ROOT/scripts/campaign_state.py intent done I-001
 $TALOS_ROOT/scripts/campaign_state.py deadend add --primitiva "..." \
-  --motivo "..." --fase F4 --cambio "..."
+  --motivo "..." --fase F4 --cambio "..." --familia "ssrf-loopback-scan"
 ```
 
 ## Exploits y búsqueda de PoCs

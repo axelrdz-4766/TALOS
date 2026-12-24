@@ -59,6 +59,18 @@ Los IDs son monótonos. Una intención solo puede citar hechos con ID anterior
 hecho posterior, es otra intención. Nada de ciclos, nada de "volver a abrir"
 una intención cerrada: se crea una nueva.
 
+## Familias de primitiva (SCHEMA 3)
+
+Cada intención declara una `familia` estable en `INTENTS.md` (p. ej.
+`ssrf-loopback-scan`, `web-vhost-enum`, `ssh-brute`). El runner cuenta los
+intentos `DONE` sin hecho `VERIFIED` hijo por familia; al llegar a
+`TALOS_FAMILY_FAILS` (default 5) marca `BLOCKED` con `FAMILIA_AGOTADA`. Un rango
+de puertos, un vhost o un payload nuevos **de la misma primitiva** no reinician
+el contador: es la misma familia. Un `VERIFIED` de la familia, un `talos hint` o
+un reinicio tras el bloqueo lo reinician. No se cambia la familia para esquivar
+el presupuesto; los `DEADENDS` declaran la misma `familia` que la intención que
+los produjo.
+
 ## Estados de intención
 | Estado | Significa | Transición |
 | --- | --- | --- |
@@ -419,7 +431,7 @@ Reglas del bloque:
 
 ## STATE
 Campos fijos, además de los actuales:
-    SCHEMA: 2
+    SCHEMA: 3
     CAPS: celdas PROBADO/NO_PROBADO con hecho
     SESSIONS: nombre, comando, PID, peldaño
     TUNNELS: ida, comando, PID, estado

@@ -5,8 +5,8 @@ Usage:
     hint.py <campaign-dir> <hint text>
 
 Appends the hint to HINTS.md, sets STATE.NEXT to the hint, clears BLOCKERS and
-sets STATUS=RUNNING. A hint is a new human-driven epoch: the no-progress guard
-is reset. The command does not run Pi.
+sets STATUS=RUNNING. A hint is a new human-driven epoch: the no-progress and
+per-family guards are reset. The command does not run Pi.
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from campaign_lib import (  # noqa: E402
     render_table,
     write_text_atomic,
 )
+from family_guard import reset as reset_family  # noqa: E402
 from progress_guard import reset as reset_progress  # noqa: E402
 from state_set import set_field  # noqa: E402
 from validate import load as load_campaign  # noqa: E402
@@ -94,8 +95,9 @@ def main() -> int:
     set_field(state_path, "STATUS", "RUNNING")
     try:
         reset_progress(campaign)
+        reset_family(campaign)
     except OSError as exc:
-        print(f"AVISO: no se pudo reiniciar el guard de no-progreso: {exc}", file=sys.stderr)
+        print(f"AVISO: no se pudieron reiniciar los guards de presupuesto: {exc}", file=sys.stderr)
 
     result = load_campaign(campaign)
     print(f"PISTA REGISTRADA: {campaign.name} ({phase}) -> STATUS RUNNING")

@@ -23,6 +23,8 @@ from campaign_lib import (  # noqa: E402
     DEADEND_COLUMNS,
     FACT_COLUMNS,
     INTENT_COLUMNS,
+    LEGACY_DEADEND_COLUMNS,
+    LEGACY_INTENT_COLUMNS,
     METRIC_COLUMNS,
     TableError,
     norm_header,
@@ -131,10 +133,12 @@ def load(campaign: Path) -> dict:
             }
 
     # ---------------- INTENTS ----------------
+    intent_has_family = True
     intents_path = campaign / "INTENTS.md"
     if not intents_path.exists():
         errors.append("INTENTS.md no existe")
     else:
+        intent_has_family = True
         try:
             header, rows = read_table(intents_path)
         except TableError:
@@ -142,15 +146,29 @@ def load(campaign: Path) -> dict:
             # works because the header rows are a table.
             header, rows = [], []
             errors.append("INTENTS.md: no se encontró tabla válida")
-        _rows(header, rows, INTENT_COLUMNS, errors, "INTENTS.md")
+        if norm_header(header) == norm_header(INTENT_COLUMNS):
+            intent_columns = INTENT_COLUMNS
+        elif norm_header(header) == norm_header(LEGACY_INTENT_COLUMNS):
+            intent_columns = LEGACY_INTENT_COLUMNS
+            intent_has_family = False
+        else:
+            errors.append(
+                f"INTENTS.md: encabezado inválido. Esperado {INTENT_COLUMNS} "
+                f"(SCHEMA 3) o {LEGACY_INTENT_COLUMNS} (SCHEMA 2), recibido {header}"
+            )
+            intent_columns = INTENT_COLUMNS
         for n, cells in enumerate(rows, 1):
-            if len(cells) != len(INTENT_COLUMNS):
+            if len(cells) != len(intent_columns):
                 errors.append(
-                    f"INTENTS.md fila {n}: {len(cells)} columnas, se esperan {len(INTENT_COLUMNS)} "
+                    f"INTENTS.md fila {n}: {len(cells)} columnas, se esperan {len(intent_columns)} "
                     "(escapa los pipes internos como \\|)"
                 )
-                cells = (cells + [""] * len(INTENT_COLUMNS))[: len(INTENT_COLUMNS)]
-            iid, estado, sources, accion, cmd, effect, gate, alineacion, creada = cells
+                cells = (cells + [""] * len(intent_columns))[: len(intent_columns)]
+            if intent_has_family:
+                iid, estado, sources, accion, cmd, effect, gate, alineacion, creada, familia = cells
+            else:
+                iid, estado, sources, accion, cmd, effect, gate, alineacion, creada = cells
+                familia = "—"
             if not INTENT_ID_RE.match(iid):
                 errors.append(f"INTENTS.md fila {n}: ID inválido '{iid}'")
             if iid in intents:
@@ -167,6 +185,7 @@ def load(campaign: Path) -> dict:
                 "gate": gate,
                 "alineacion": alineacion,
                 "creada": creada,
+                "familia": familia,
             }
 
     # ---------------- STATE / TARGET ----------------
@@ -174,8 +193,13 @@ def load(campaign: Path) -> dict:
     for key in REQUIRED_STATE:
         if not state.get(key):
             errors.append(f"STATE.md: falta '{key}: ...'")
-    if state.get("SCHEMA") and state.get("SCHEMA") != "2":
-        errors.append(f"STATE.md: SCHEMA={state.get('SCHEMA')} incompatible; esta versión usa SCHEMA: 2")
+    schema = str(state.get("SCHEMA", "") or "")
+    if schema and schema not in {"2", "3"}:
+        errors.append(f"STATE.md: SCHEMA={schema} incompatible; esta versión usa SCHEMA: 3 (o 2 legacy)")
+    if intent_has_family is False and schema == "3":
+        errors.append("STATE.md: SCHEMA=3 pero INTENTS.md no tiene la columna familia (migrá con migrate_campaign.py)")
+    if intent_has_family and schema == "2":
+        warnings.append("STATE.md: SCHEMA=2 con INTENTS de SCHEMA 3; actualizá SCHEMA a 3")
 
     target = read_kv(campaign / "TARGET.md")
     target_ip = ""
@@ -243,6 +267,8 @@ def load(campaign: Path) -> dict:
             errors.append(f"{iid}: OPEN sin cmd")
         if not it["effect"] or it["effect"] in {"—", "-"}:
             errors.append(f"{iid}: OPEN sin predicado de efecto (columna effect)")
+        if intent_has_family and it["familia"].strip() in {"", "—", "-"}:
+            errors.append(f"{iid}: OPEN sin familia (columna familia)")
 
         gate = it["gate"].strip()
         upper = gate.upper()
@@ -290,7 +316,10 @@ def load(campaign: Path) -> dict:
     errors.extend(compare_manifest(campaign))
 
     # ---------------- side tables ----------------
-    for fname, expected in (("DEADENDS.md", DEADEND_COLUMNS), ("metrics.md", METRIC_COLUMNS)):
+    for fname, allowed in (
+        ("DEADENDS.md", (DEADEND_COLUMNS, LEGACY_DEADEND_COLUMNS)),
+        ("metrics.md", (METRIC_COLUMNS,)),
+    ):
         path = campaign / fname
         if not path.exists():
             warnings.append(f"{fname} no existe")
@@ -300,8 +329,9 @@ def load(campaign: Path) -> dict:
         except TableError as exc:
             errors.append(f"{fname}: {exc}")
             continue
-        if norm_header(header) != norm_header(expected):
-            errors.append(f"{fname}: encabezado inválido. Esperado {expected}, recibido {header}")
+        expected = next((cols for cols in allowed if norm_header(header) == norm_header(cols)), None)
+        if expected is None:
+            errors.append(f"{fname}: encabezado inválido. Esperado {allowed}, recibido {header}")
             continue
         for n, cells in enumerate(rows, 1):
             if len(cells) != len(expected):

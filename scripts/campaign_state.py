@@ -9,11 +9,11 @@ Usage (from the campaign directory, or with --campaign):
     campaign_state.py fact add --tag VERIFIED --hecho TEXT --artefacto PATH \
         [--comando CMD] [--ts TS] --padre I-001
     campaign_state.py intent add --sources "F-001, F-002" --accion TEXT \
-        --cmd CMD --effect EFFECT --gate no --alineacion TEXT
+        --cmd CMD --effect EFFECT --gate no --alineacion TEXT --familia FAMILY
     campaign_state.py intent done I-001
     campaign_state.py intent drop I-001
     campaign_state.py deadend add --primitiva TEXT --motivo TEXT --fase F4 \
-        [--params-hash HASH] [--fecha TS] --cambio TEXT
+        [--params-hash HASH] [--fecha TS] --cambio TEXT --familia FAMILY
     campaign_state.py state set KEY VALUE...
 
 There is one OPEN intent at a time. New facts must hang from that OPEN intent;
@@ -35,6 +35,8 @@ from campaign_lib import (  # noqa: E402
     DEADEND_COLUMNS,
     FACT_COLUMNS,
     INTENT_COLUMNS,
+    LEGACY_DEADEND_COLUMNS,
+    LEGACY_INTENT_COLUMNS,
     TableError,
     norm_header,
     read_table,
@@ -73,6 +75,26 @@ def next_id(rows: list[list[str]], prefix: str, manifest_ids: list[str]) -> str:
 def check_header(header: list[str], expected: list[str], name: str) -> None:
     if norm_header(header) != norm_header(expected):
         raise StateError(f"{name}: encabezado inválido {header}; esperado {expected}")
+
+
+def check_intent_header(header: list[str]) -> None:
+    if norm_header(header) == norm_header(INTENT_COLUMNS):
+        return
+    if norm_header(header) == norm_header(LEGACY_INTENT_COLUMNS):
+        raise StateError(
+            "INTENTS.md está en SCHEMA 2 (sin columna familia); ejecutá scripts/migrate_campaign.py"
+        )
+    raise StateError(f"INTENTS.md: encabezado inválido {header}; esperado {INTENT_COLUMNS}")
+
+
+def check_deadend_header(header: list[str]) -> None:
+    if norm_header(header) == norm_header(DEADEND_COLUMNS):
+        return
+    if norm_header(header) == norm_header(LEGACY_DEADEND_COLUMNS):
+        raise StateError(
+            "DEADENDS.md está en SCHEMA 2 (sin columna familia); ejecutá scripts/migrate_campaign.py"
+        )
+    raise StateError(f"DEADENDS.md: encabezado inválido {header}; esperado {DEADEND_COLUMNS}")
 
 
 def backup(campaign: Path, path: Path) -> Path:
@@ -117,7 +139,7 @@ def fact_add(args, campaign: Path) -> str:
     fact_header, fact_rows = read_table(campaign / "FACTS.md")
     check_header(fact_header, FACT_COLUMNS, "FACTS.md")
     intent_header, intent_rows = read_table(campaign / "INTENTS.md")
-    check_header(intent_header, INTENT_COLUMNS, "INTENTS.md")
+    check_intent_header(intent_header)
 
     parent = args.padre.strip()
     if not parent or parent in {"—", "-"}:
@@ -152,7 +174,7 @@ def fact_add(args, campaign: Path) -> str:
 
 def intent_add(args, campaign: Path) -> str:
     header, rows = read_table(campaign / "INTENTS.md")
-    check_header(header, INTENT_COLUMNS, "INTENTS.md")
+    check_intent_header(header)
     open_rows = [row[0] for row in rows if len(row) > 1 and row[1] == "OPEN"]
     if open_rows:
         raise StateError("ya hay una intención OPEN: " + ", ".join(open_rows) + " (regla: una por iteración)")
@@ -169,6 +191,7 @@ def intent_add(args, campaign: Path) -> str:
         args.gate,
         args.alineacion,
         args.creada or now_iso(),
+        args.familia,
     ]
 
     def mutate(current: list[list[str]]) -> list[list[str]]:
@@ -182,7 +205,7 @@ def close_intent(args, campaign: Path, new_state: str) -> str:
     path = campaign / "INTENTS.md"
     original = path.read_text(encoding="utf-8")
     header, rows = read_table(path)
-    check_header(header, INTENT_COLUMNS, "INTENTS.md")
+    check_intent_header(header)
     row = next((item for item in rows if item[0] == args.intent), None)
     if row is None:
         raise StateError(f"no existe la intención {args.intent}")
@@ -206,7 +229,7 @@ def close_intent(args, campaign: Path, new_state: str) -> str:
 
 def deadend_add(args, campaign: Path) -> str:
     header, rows = read_table(campaign / "DEADENDS.md")
-    check_header(header, DEADEND_COLUMNS, "DEADENDS.md")
+    check_deadend_header(header)
     new_id = next_id(rows, "D", [])
     row = [
         new_id,
@@ -216,6 +239,7 @@ def deadend_add(args, campaign: Path) -> str:
         args.fase,
         args.fecha or now_iso(),
         args.cambio,
+        args.familia,
     ]
 
     def mutate(current: list[list[str]]) -> list[list[str]]:
@@ -262,6 +286,7 @@ def build_parser() -> argparse.ArgumentParser:
     iadd.add_argument("--gate", default="no")
     iadd.add_argument("--alineacion", required=True)
     iadd.add_argument("--creada", default="")
+    iadd.add_argument("--familia", required=True)
     for name in ("done", "close", "drop"):
         close = intent_sub.add_parser(name)
         close.add_argument("intent")
@@ -275,6 +300,7 @@ def build_parser() -> argparse.ArgumentParser:
     dadd.add_argument("--fase", required=True)
     dadd.add_argument("--fecha", default="")
     dadd.add_argument("--cambio", required=True)
+    dadd.add_argument("--familia", required=True)
 
     state = top.add_parser("state", help="set a top-level STATE field")
     state_sub = state.add_subparsers(dest="state_action", required=True)

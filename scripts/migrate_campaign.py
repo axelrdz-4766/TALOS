@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Migrate a legacy campaign to SCHEMA 2.
+"""Migrate a legacy campaign to SCHEMA 3.
 
-Converts bullet-style FACTS/INTENTS, the old 8-column INTENTS table, and the
-old 6-column DEADENDS table to the canonical schema. It also escapes stray
-pipes and adds the SCHEMA marker to STATE.md.
+Converts bullet-style FACTS/INTENTS, the old 8/9-column INTENTS table, and the
+old 6/7-column DEADENDS table to the canonical schema with the `familia`
+column. It also escapes stray pipes and adds/updates the SCHEMA marker.
 
 Usage:
     migrate_campaign.py <campaign-dir> [--dry-run]
@@ -95,11 +95,13 @@ def migrate_intents(path: Path) -> bool:
             if len(cells) == 8:
                 # old: ID estado sources accion cmd expected alineacion creada
                 iid, estado, sources, accion, cmd, expected, alineacion, creada = cells
-                new_rows.append([iid, estado, sources, accion, cmd, expected, "no", alineacion, creada])
+                new_rows.append([iid, estado, sources, accion, cmd, expected, "no", alineacion, creada, "sin-familia"])
             elif len(cells) == 9:
+                new_rows.append(cells + ["sin-familia"])
+            elif len(cells) == 10:
                 new_rows.append(cells)
             else:
-                new_rows.append((cells + ["—"] * 9)[:9])
+                new_rows.append((cells + ["—"] * 10)[:10])
         out = lines[: span[0]] + render_table(INTENT_COLUMNS, new_rows).splitlines() + lines[span[1] :]
         changed = True
     else:
@@ -127,7 +129,7 @@ def migrate_intents(path: Path) -> bool:
                     effect = stripped.split(":", 1)[1].strip()
                 elif effect == "—" and stripped:
                     effect = stripped
-            new_rows.append([iid, estado, sources, accion, "—", effect, gate, "—", "—"])
+            new_rows.append([iid, estado, sources, accion, "—", effect, gate, "—", "—", "sin-familia"])
         prefix = list(lines[: bullet_idx[0]])
         while prefix and not prefix[-1].strip():
             prefix.pop()
@@ -151,14 +153,16 @@ def migrate_deadends(path: Path) -> bool:
         if len(cells) == 6:
             # old: ID vector motivo fase fecha cambio
             iid, vector, motivo, fase, fecha, cambio = cells
-            new_rows.append([iid, vector, "—", motivo, fase, fecha, cambio])
+            new_rows.append([iid, vector, "—", motivo, fase, fecha, cambio, "sin-familia"])
         elif len(cells) == 4:
             # malformed legacy row: ID | primitiva | motivo | cambio
-            new_rows.append([cells[0], cells[1], "—", cells[2], "—", "—", cells[3]])
+            new_rows.append([cells[0], cells[1], "—", cells[2], "—", "—", cells[3], "sin-familia"])
         elif len(cells) == 7:
+            new_rows.append(cells + ["sin-familia"])
+        elif len(cells) == 8:
             new_rows.append(cells)
         else:
-            new_rows.append((cells + ["—"] * 7)[:7])
+            new_rows.append((cells + ["—"] * 8)[:8])
     out = lines[: span[0]] + render_table(DEADEND_COLUMNS, new_rows).splitlines() + lines[span[1] :]
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
     return True
@@ -168,15 +172,19 @@ def ensure_schema(path: Path) -> bool:
     if not path.exists():
         return False
     text = path.read_text(encoding="utf-8")
-    if re.search(r"^SCHEMA:\s*2\s*$", text, re.M):
+    if re.search(r"^SCHEMA:\s*3\s*$", text, re.M):
         return False
+    if re.search(r"^SCHEMA:\s*2\s*$", text, re.M):
+        text = re.sub(r"^SCHEMA:\s*2\s*$", "SCHEMA: 3", text, count=1, flags=re.M)
+        path.write_text(text, encoding="utf-8")
+        return True
     lines = text.splitlines()
     for i, line in enumerate(lines):
         if line.startswith("TARGET:"):
-            lines.insert(i + 1, "SCHEMA: 2")
+            lines.insert(i + 1, "SCHEMA: 3")
             break
     else:
-        lines.insert(0, "SCHEMA: 2")
+        lines.insert(0, "SCHEMA: 3")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return True
 
@@ -211,9 +219,13 @@ def main() -> int:
             print(str(exc), file=sys.stderr)
             return 1
     if actions:
+        manifest = campaign / "logs" / "state-manifest.json"
+        if manifest.exists():
+            manifest.unlink()
+            print("AVISO: se eliminó logs/state-manifest.json; se reconstruye en la próxima corrida")
         print(f"{campaign.name}: migrado -> {', '.join(actions)}")
     else:
-        print(f"{campaign.name}: ya estaba en SCHEMA 2")
+        print(f"{campaign.name}: ya estaba en SCHEMA 3")
     return 0
 
 
