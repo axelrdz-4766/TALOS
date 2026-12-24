@@ -23,6 +23,7 @@
 | `scripts/campaign_state.py` | escritura segura del grafo y validación con rollback |
 | `scripts/recon_state.py` | escritura segura de `ASSETS.md` y `HYPOTHESES.md` |
 | `scripts/recon_gate.py` | gate de cobertura F1/F2: scan, fingerprint/CVE, baseline, control-plane y motivos |
+| `scripts/llm_chain.py` | parsea `TALOS_LLM_CHAIN`/`PI_FALLBACKS` en perfiles ordenados |
 | `scripts/state_integrity.py` | manifiesto append-only de hechos e intenciones |
 | `scripts/hint.py` | registra pistas humanas y reanuda |
 | `scripts/analyze.py` | genera `ANALYSIS.md` y el esqueleto de `POSTMORTEM.md` |
@@ -30,6 +31,7 @@
 | `scripts/talos` | CLI corta (`talos --ip ... --name ... [--YOLO]`) |
 | `framework/extensions/bash-guard.ts` | guard de Pi: timeout, presupuesto de acciones, bloqueos, truncado, frontera no confiable con nonce y política de tool-call |
 | `tools/exploit-fetch` | search/copy/download de Exploit-DB al directorio de la caja |
+| `tools/trace-search` | busca errores/comandos/resultados en `logs/pi-*.jsonl` |
 | `scripts/migrate_campaign.py` | convierte cajas legacy (bullets, tablas viejas) a SCHEMA 3 |
 | `scripts/report.py` | tabla agregada de campañas |
 | `scripts/export_evidence.py` | export sanitizado + grafo + manifiesto |
@@ -45,7 +47,7 @@
    - exit 1 → escribe el motivo en el prompt de corrección; tres fallos seguidos
      marcan `STATUS: BLOCKED`.
    - exit 2 → imprime la intención pendiente y termina sin llamar a Pi.
-3. `pi_runner.py` lanza:
+3. `pi_runner.py` lanza Pi con el perfil activo:
    ```
    pi --mode json --no-session --no-context-files --no-extensions --no-mcp \
       --no-skills --tools bash,read,write,edit \
@@ -79,7 +81,9 @@
    como `# RECON INCOMPLETO`; en `enforce` revierte F3 prematuro y reabre
    `DONE`/`BLOCKED` a `RUNNING` salvo bloqueos del harness.
 6. Si Pi devuelve rc != 0 o el stream crudo indica falta de modelos/credenciales/
-   crédito/429/timeout, `run.sh` marca `STATUS: BLOCKED` con el motivo y para.
+   crédito/429/timeout, `run.sh` prueba el siguiente perfil de la cadena
+   (`TALOS_LLM_CHAIN`/`PI_FALLBACKS`) y registra cada intento; si la cadena se
+   agota, marca `STATUS: BLOCKED` con el motivo y para.
 7. Al salir del loop, `analyze.py` actualiza `ANALYSIS.md` y crea el esqueleto de
    `POSTMORTEM.md` si aún no existe; el agente lo completa al cerrar la caja.
 8. `run.sh --tui <caja>` abre Pi en modo interactivo con el mismo system prompt
@@ -117,13 +121,18 @@ registra y avisa en el resultado. La detección busca comandos simples (con
 wrappers habituales como `sudo`, `doas`, `env`, `timeout`) y no entra en
 comillas: `ssh target 'rm -rf /'` no se bloquea como comando local.
 
-En ambos modos, un comando de herramienta de red (`nmap`, `curl`, `ffuf`,
-`ssh`, `nxc`, etc.) que nombra una IP o host fuera de `TARGET.md` produce un
-aviso de scope; el permiso real sigue en el gate de intención. Cada decisión
-se anexa a `logs/tool-policy.log` con timestamp, decisión, regla, modo, cwd y
-comando. Los avisos se agregan como `[TALOS POLICY]` fuera de la frontera de
-salida no confiable. Es una primera capa: el endurecimiento del scope y la
-aprobación por reglas más finas quedan para M2.3.
+En `enforce`, un comando de herramienta de red (`nmap`, `curl`, `ffuf`, `ssh`,
+`nxc`, etc.) que nombra una IP o host literal fuera de
+`TARGET.md`/`ALLOWED_IPS`/`ALLOWED_HOSTS` se bloquea; en `warn` produce un aviso
+de scope. El atacante, loopback, `ALLOWED_HOSTS: host (motivo)` y una allowlist
+corta (Exploit-DB, NVD/CVE, GitHub) se permiten y se registran como
+`ALLOW | scope ... reason=...` (una vez por host/motivo). Un `--resolve
+vhost:puerto:IP` con IP en alcance no se considera egress y un `Host:` header no
+se interpreta como destino. Cada decisión se anexa a `logs/tool-policy.log` con
+timestamp, decisión, regla, modo, cwd y comando. Los avisos se agregan como
+`[TALOS POLICY]` fuera de la frontera de salida no confiable. El permiso de
+intención y el scope declarado siguen siendo la última palabra; el guard no
+pretende parsear shells completos.
 
 ## Ledger de activos e hipótesis
 
@@ -165,7 +174,8 @@ El harness no hardcodea el LLM: `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING` vienen 
 con el modelo `deepseek-v4-1-flash-1214-unrestricted` en
 `~/.pi/agent/models.json` y lo deja como default en `settings.json`. Con Pi
 instalado, cambiar de modelo es cambiar esas variables y añadir la entrada
-correspondiente en `models.json`.
+correspondiente en `models.json`. Para failover, `TALOS_LLM_CHAIN` define la
+cadena completa y `PI_FALLBACKS` agrega perfiles después del primario.
 
 La credencial de `harness.env` (`VENICE_API_KEY`) tiene prioridad sobre una
 variable exportada en la shell, para que la key que usa Pi no pise la del
@@ -192,12 +202,27 @@ Antes de cada llamada a Pi, `campaign_budget.py check` devuelve `OK`, `WARN`
 `STATUS: BLOCKED`, `BLOCKERS: BUDGET:CAMPAÑA (...)` y no lanza otra iteración.
 El digest y `ANALYSIS.md` muestran gasto, remanente y costo por hecho VERIFIED.
 
+## Failover de modelos
+
+`llm_chain.py` convierte `TALOS_LLM_CHAIN` (cadena completa) o `PI_FALLBACKS`
+(fallbacks después de `PI_PROVIDER`/`PI_MODEL`) en una lista ordenada de pares
+`provider<TAB>model`. `run.sh` la recorre por iteración: cada perfil se intenta
+una sola vez, se registra su gasto/intento en `logs/spend.jsonl` y, si falla,
+se registra el motivo y el siguiente destino en el log. `RUNMETA.md` guarda la
+cadena y una línea por iteración con `model_used`, `attempts`, `failovers` y el
+motivo. Cuando la cadena se agota, la campaña queda `BLOCKED`; no hay reintentos
+infinitos. El perfil primario de la cadena es el que usan `--tui`, el chequeo de
+credenciales y los campos de cabecera de `RUNMETA`.
+
 ## Observabilidad y aprendizaje
 
 - **Streaming:** el loop escribe en la terminal lo que Pi piensa y ejecuta mientras
   corre; no hay que esperar al resumen final ni mirar solo el export.
 - **JSONL crudo:** `logs/pi-*.jsonl` conserva eventos, resultados de tools,
   duraciones (`durationMs`), errores y uso de tokens; es la fuente de `ANALYSIS.md`.
+- **Búsqueda en trazas:** `tools/trace-search <caja> <regex>` indexa esos JSONL
+  por llamada (comando + resultado) y devuelve iteración, artefacto y fragmento
+  sin red ni base de datos.
 - **Análisis:** `analyze.py` agrega por fase (iteraciones, segundos, hechos,
   llamadas, rechazos), por tool (llamadas, segundos, errores, máxima), detecta
   iteraciones sin hechos nuevos, DEADENDS y gates/rechazos en logs.
@@ -229,6 +254,10 @@ artefactos crudos (loot/logs) permanecen privados.
   `tests/test_recon_gate.py` cubre cobertura, reapertura y modos;
   `tests/test_run_recon_gate.py` verifica la inyección en `run.sh`;
   `tests/test_review.py` y `tests/test_analyze.py` cubren el reporte de recon.
+  `tests/test_trace_search.py` ejercita `tools/trace-search` con JSONL fixture;
+  `tests/test_llm_chain.py` y `tests/test_run_fallback.py` cubren el parser y
+  el failover real de `run.sh`; `tests/test_tool_policy.py` cubre el bloqueo de
+  scope, la allowlist y los falsos positivos (`--resolve`/`Host:`).
 - `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
   `check-sanitized.sh`, `verify-evidence.sh`.
 - CI ejecuta lo mismo en cada push/PR.

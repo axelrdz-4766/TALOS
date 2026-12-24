@@ -1,7 +1,7 @@
 # Plan de implementación — ideas de ARTEX adaptadas a TALOS
 
 Fecha: 2026-12-23
-Estado: M0.1–M0.3 y M1.1–M1.4 implementados; M2–M3 propuestos.
+Estado: M0.1–M0.3, M1.1–M1.4 y M2.1–M2.3 implementados; M3 propuesto.
 Base: TALOS `main` en `94817dd`; referencia ARTEX v0.7.2 (2026-12-14)
 Decisión de presupuesto: tokens y USD (ambos).
 
@@ -361,7 +361,8 @@ política de scope empieza en modo aviso.
 **Decisión de implementación:** el default queda en `enforce` y `warn` se usa
 para una campaña de calibración. El plan sugería `warn` en la primera campaña;
 se priorizó no dejar expuesto el host mientras se observan falsos positivos.
-El scope sigue siendo aviso en ambos modos hasta M2.3.
+El scope sigue siendo aviso en ambos modos hasta M2.3; M2.3 lo pasa a bloqueo
+en `enforce` con allowlist explícita.
 
 ### M1 — Reconocimiento y cobertura
 
@@ -531,6 +532,8 @@ incluye los dos archivos del ledger y el resumen del gate en
 
 #### M2.1. Búsqueda en trazas
 
+**Estado:** implementado (2026-12-24).
+
 **Problema:** `logs/pi-*.jsonl` contiene errores, comandos y resultados que
 nunca llegaron a un hecho; el agente tiene que releer todo o repetir la prueba.
 
@@ -548,7 +551,15 @@ nunca llegaron a un hecho; el agente tiene que releer todo o repetir la prueba.
 - no necesita base de datos ni red;
 - tests con JSONL fixture.
 
+**Decisión de implementación:** `tools/trace-search <campaña> <regex>` lee
+`logs/pi-*.jsonl` con stdlib, indexa llamadas y resultados por `toolCallId`,
+muestra iteración, tool, comando, artefactos (`logs/`, `loot/`, `notes/`) y
+fragmentos de coincidencia. Filtra por `--tool`/`--iter`, limita la salida y
+ofrece `--json`; no usa base de datos ni red.
+
 #### M2.2. Fallback de modelos
+
+**Estado:** implementado (2026-12-24).
 
 **Problema:** un modelo caído, sin crédito o con una respuesta inválida detiene
 la campaña entera; a veces hay un perfil alternativo en Pi.
@@ -568,7 +579,18 @@ la campaña entera; a veces hay un perfil alternativo en Pi.
 - el modelo usado queda visible; no se silencia el cambio;
 - no se reintenta infinitamente.
 
+**Decisión de implementación:** `TALOS_LLM_CHAIN` es la cadena completa
+(`provider:model`, o `provider/model`; el modelo puede contener `/`/`:`);
+`PI_FALLBACKS` se agrega después de `PI_PROVIDER`/`PI_MODEL`. Cada iteración
+prueba cada perfil una sola vez, sólo cambia de perfil tras un fallo de
+ejecución/API/presupuesto y registra cada intento en `spend.jsonl` con
+`attempt`, `attempt_total` y `failover_reason`, además de una línea
+`model_used` por iteración en `RUNMETA`. Si la cadena se agota, marca
+`BLOCKED`; no hay reintentos infinitos.
+
 #### M2.3. Política de scope más fuerte
+
+**Estado:** implementado (2026-12-24).
 
 **Problema:** el aviso de scope de M0.3 no protege de un comando que se
 escapa a un host externo.
@@ -589,6 +611,16 @@ escapa a un host externo.
   confirmación;
 - los destinos válidos del flujo de HTB siguen funcionando;
 - falsos positivos documentados y testeados.
+
+**Decisión de implementación:** en `TALOS_TOOL_POLICY=enforce` el scope deja
+de ser aviso: un host literal fuera de `TARGET.md`/`ALLOWED_IPS`/`ALLOWED_HOSTS`
+bloquea la tool con motivo. El atacante, loopback,
+`ALLOWED_HOSTS: host (motivo)` y una allowlist corta de fuentes (Exploit-DB,
+NVD/CVE, GitHub) se permiten y se registran como
+`ALLOW | scope ... reason=...` (una vez por host/motivo). Falsos positivos
+tratados y testeados: `--resolve vhost:puerto:IP`
+cuando el IP está en alcance no se considera egress, y un `Host:` header no se
+interpreta como destino. En `warn` el scope sigue siendo aviso para calibrar.
 
 #### M2.4. Evidencia HTTP (parking lot)
 
@@ -636,8 +668,9 @@ Primer corte: M0.1 + M0.2, implementado. Es el menor cambio que ya obliga a
 medir el costo y a tratar el output del target como dato. El siguiente corte es
 M1.1 + M1.2, también implementado: el ledger de activos/hipótesis y la
 metodología de recon v2. M1.3/M1.4, implementados, cierran el aro de cobertura
-con el gate F1/F2 y las métricas/revisión de recon. M2 queda como parking lot
-hasta que las trazas/fallback/scope sean el cuello de botella medido.
+con el gate F1/F2 y las métricas/revisión de recon. M2.1–M2.3, implementados,
+suman búsqueda de trazas, failover de modelos y scope bloqueante con allowlist.
+M3 queda condicionado a métricas que justifiquen sandbox o planner/worker.
 
 ## 8. Riesgos y mitigaciones
 

@@ -98,15 +98,19 @@ El harness no hardcodea modelo ni API key. La configuración vive en
 - `PI_PROVIDER=venice`
 - `PI_MODEL=deepseek-v4-1-flash-1214-unrestricted`
 - `PI_THINKING=medium`
+- `TALOS_LLM_CHAIN=` (opcional; cadena ordenada
+  `provider:model,provider:model`) o `PI_FALLBACKS=` (fallbacks después del
+  perfil primario)
 - `VENICE_API_KEY=...` (si está definida en `harness.env`, manda sobre una
   `VENICE_API_KEY` exportada en la shell; si no, Pi usa la del entorno o una
   credencial guardada con `pi /login` / `pi auth login <provider> --api-key`)
 
 El modelo debe existir en `~/.pi/agent/models.json` (ejemplo en
 `config/pi-models.example.json`); `~/.pi/agent/settings.json` lo fija como
-default (ejemplo en `config/pi-settings.example.json`). El modelo configurado se
-usa en **todas** las iteraciones de una campaña. La credencial usada queda
-auditada sin exponerla: `talos --dry-run` y `RUNMETA.md` muestran su origen
+default (ejemplo en `config/pi-settings.example.json`). El perfil primario se
+usa en las iteraciones salvo que falle y la cadena de failover tenga otro
+perfil. La credencial usada queda auditada sin exponerla: `talos --dry-run` y
+`RUNMETA.md` muestran su origen
 (`harness.env` o `entorno`) y los primeros 8 hex de su SHA-256. Si el entorno
 trae una key distinta de la de `harness.env`, `run.sh` avisa y usa la de
 `harness.env`. Si Pi tiene una credencial guardada en `~/.pi/agent/auth.json`,
@@ -116,10 +120,10 @@ con la configurada, para no consumir otra cuenta por error.
 Cada arranque queda registrado en `RUNMETA.md` con proveedor, modelo, thinking,
 versión de Pi, si fue YOLO, target, commit y estado dirty del harness, y los
 límites de presupuesto vigentes. Para cambiar el modelo, proveedor o thinking
-se edita `harness.env`, se pasa por entorno o se usa `talos --model/--provider`;
-el cambio aplica a toda la corrida. No hay fallback automático: si el proveedor
-falla o se queda sin créditos, el loop termina `BLOCKED` con el motivo y el
-estado queda guardado.
+se edita `harness.env`, se pasa por entorno o se usa `talos --model/--provider`.
+Con una cadena configurada, `run.sh` prueba el siguiente perfil sólo ante un
+fallo de ejecución/API/presupuesto, registra cada intento y, si la cadena se
+agota, termina `BLOCKED` con el motivo y el estado guardado.
 
 En el repo público **no** se incluye `harness.env` ni la API key: cada usuario
 copia los ejemplos y pone su propia credencial. `harness.env`, `campaigns/`,
@@ -242,11 +246,14 @@ La **política base de tool-call** vive en la misma extensión. Con
 `TALOS_TOOL_POLICY=enforce` (default) bloquea comandos destructivos locales
 como `rm -rf /`, `dd of=/dev/sd*`, `mkfs`, `shutdown`, `reboot` o
 `iptables -F`; con `warn` sólo los registra y avisa dentro del resultado. En
-ambos modos, un comando de red que nombra una IP/host fuera de `TARGET.md`
-genera un aviso de scope (el permiso de scope sigue en el gate de intención).
-Cada decisión queda en `logs/tool-policy.log` con timestamp, decisión, regla,
-modo y comando. El modelo recibe los avisos como `[TALOS POLICY]` fuera de la
-frontera de salida no confiable.
+`enforce` también **bloquea** un comando de red que nombra una IP/host literal
+fuera de `TARGET.md`/`ALLOWED_IPS`/`ALLOWED_HOSTS`; en `warn` lo avisa. El
+atacante, loopback, `ALLOWED_HOSTS: host (motivo)` y una allowlist corta
+(Exploit-DB, NVD/CVE, GitHub) se permiten y se registran como `ALLOW | scope`
+con su motivo. `--resolve vhost:puerto:IP` cuyo IP está en alcance y un `Host:`
+header no se tratan como egress. Cada decisión queda en `logs/tool-policy.log`
+con timestamp, decisión, regla, modo y comando. El modelo recibe los avisos como
+`[TALOS POLICY]` fuera de la frontera de salida no confiable.
 
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
@@ -277,6 +284,25 @@ marca `STATUS: BLOCKED` con `BUDGET:CAMPAÑA` y no llama a Pi de nuevo. Si el
 proveedor no reporta costo (`cost_usd=0`), el límite de tokens sigue actuando.
 La configuración de cada arranque queda en `RUNMETA.md`, y `ANALYSIS.md` y el
 digest muestran gasto, límites y costo por hecho VERIFIED.
+
+### Failover de modelos
+
+`run.sh` acepta una cadena ordenada de perfiles proveedor/modelo:
+`TALOS_LLM_CHAIN=venice:modelo-primario,venice:modelo-fallback` (o
+`provider/model`; el modelo puede contener `/`). `PI_FALLBACKS` agrega perfiles
+después de `PI_PROVIDER`/`PI_MODEL`. Cada iteración intenta cada perfil una sola
+vez; sólo pasa al siguiente ante un fallo de ejecución/API/presupuesto y no
+reintenta infinitamente. El failover se ve en el log, en `spend.jsonl` (cada
+intento con `attempt`, `attempt_total` y `failover_reason`) y en una línea
+`model_used` por iteración en `RUNMETA`; si toda la cadena falla, queda
+`STATUS: BLOCKED` con el motivo.
+
+### Búsqueda en trazas
+
+`tools/trace-search <campaña> <regex>` busca en `logs/pi-*.jsonl` sin red ni
+base de datos. Devuelve iteración, tool, comando, artefactos (`logs/`, `loot/`,
+`notes/`) y fragmento de la coincidencia; acepta `--tool`, `--iter`, `--limit`
+y `--json`. El agente lo usa antes de repetir una familia de pruebas.
 
 ### Escritura segura del grafo
 
@@ -463,10 +489,10 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh,
                progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
                state_integrity.py, hint.py, context_digest.py, close_check.py,
-               campaign_budget.py, recon_state.py, recon_gate.py
+               campaign_budget.py, recon_state.py, recon_gate.py, llm_chain.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe.sh,
-               ws-pty.py
+               ws-pty.py, trace-search
 tests/         pruebas stdlib del harness
 docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva, plan
 evidence/      exports sanitizados verificables
@@ -476,6 +502,10 @@ config/        ejemplos de models.json/settings.json de Pi y harness.env
 ## Seguridad y alcance
 
 - Solo laboratorios autorizados. El operador es responsable del alcance.
+- El guard de tool-call bloquea hosts de red fuera de `TARGET.md` en modo
+  `enforce`; las descargas/documentación permitidas se declaran con
+  `ALLOWED_HOSTS` y motivo, y las excepciones quedan en
+  `logs/tool-policy.log`.
 - Corre el harness en una VM/red aislada: la herramienta bash de Pi ejecuta con
   tus privilegios y no es una sandbox.
 - Nunca subas `campaigns/`, `loot/`, `logs/`, `harness.env` ni claves.

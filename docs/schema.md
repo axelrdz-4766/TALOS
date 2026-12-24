@@ -25,6 +25,11 @@ Bullets `- Clave: valor`. Se usan:
 
 - `IP` — objetivo único; el validador lo toma como única IP de alcance.
 - `Hostname`, `VHOSTS`, `ALLOWED_IPS`, `ATTACKER_IP` — opcionales.
+- `ALLOWED_HOSTS` — opcional; hosts externos permitidos por el guard, uno o
+  varios separados por coma, con motivo entre paréntesis:
+  `- ALLOWED_HOSTS: docs.example (documentación del producto)`. Atacante,
+  loopback y una allowlist corta (Exploit-DB, NVD/CVE, GitHub) están permitidos
+  sin declararlos y se registran con motivo.
 - `AUTONOMY` — `low` / `mid` / `high` (afecta criterio de gates en la metodología).
 
 ## FACTS.md
@@ -166,7 +171,8 @@ No son validados estructuralmente.
 `POSTMORTEM.md` se completa al cerrar (DONE/BLOCKED): dónde se atoró, qué costó
 más, DEADENDS y cambios propuestos. `ANALYSIS.md` lo genera `scripts/analyze.py`
 y no debe editarse a mano. `logs/pi-*.jsonl` guarda el stream crudo de Pi (privado;
-no se publica). Ninguno de estos archivos es validado por `validate.py`;
+no se publica); con failover puede haber `pi-*-iterN-attemptM.jsonl` por intento.
+Ninguno de estos archivos es validado por `validate.py`;
 `scripts/close_check.py` controla al cerrar que FINDINGS tenga filas y `## Cadena`
 y que POSTMORTEM no conserve placeholders de esqueleto.
 
@@ -176,9 +182,11 @@ y que POSTMORTEM no conserve placeholders de esqueleto.
 `max_tokens`, `max_usd`, `warn_pct` y `updated_at`. `0` en un límite lo
 desactiva; `warn_pct` va de 0 a 100.
 
-`logs/spend.jsonl` es append-only: una línea JSON por iteración con `ts`,
-`iter`, `provider`, `model`, tokens de entrada/salida/cache, `total_tokens`,
-`cost_usd`, `rc`, `rejected`, `timed_out`, `seconds` y `raw_file`. Los logs
+`logs/spend.jsonl` es append-only: una línea JSON por iteración correcta o, con
+failover, por intento, con `ts`, `iter`, `provider`, `model`, tokens de
+entrada/salida/cache, `total_tokens`, `cost_usd`, `rc`, `rejected`, `timed_out`,
+`seconds` y `raw_file`. Con más de un intento o un fallo se agregan `attempt`,
+`attempt_total` y `failover_reason`. Los logs
 históricos `logs/pi-*.jsonl` se importan una vez al configurar el presupuesto,
 si todavía no estaban en el ledger. `total_tokens` suma entrada + salida +
 cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
@@ -190,14 +198,16 @@ cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
 Una línea por decisión de la política de `bash-guard.ts`:
 
 ```text
-timestamp | WARN|BLOCK | destructive|scope | detalle | mode=enforce|warn | cwd=... | cmd="..."
+timestamp | WARN|BLOCK|ALLOW | destructive|scope | detalle | mode=enforce|warn | cwd=... | cmd="..."
 ```
 
 El comando se trunca y se serializa con JSON; el archivo es privado de la
-campaña. `WARN` puede aparecer en `enforce` para el aviso de scope (M0.3 todavía
-no lo bloquea) y para los comandos destructivos sólo si el modo es `warn`.
-`BLOCK` sólo aparece por comandos destructivos en modo `enforce`. Los avisos de
-scope no reemplazan el gate de intención.
+campaña. En `enforce`, `BLOCK | scope` aparece cuando una herramienta de red
+nombra un host literal fuera de alcance; en `warn`, el mismo caso es
+`WARN | scope`. `BLOCK | destructive` aparece en `enforce` y `WARN | destructive`
+en `warn`. `ALLOW | scope` registra una excepción permitida (atacante, loopback,
+`ALLOWED_HOSTS` o fuente de descarga) con `reason=...`, una vez por host/motivo.
+Los avisos de scope no reemplazan el gate de intención.
 
 ## Códigos de salida de validate.py
 

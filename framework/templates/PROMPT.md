@@ -38,6 +38,10 @@ No repitas lo que está en LAST CMDS. No saltees fases: podés cerrar la fase
 actual y abrir la siguiente cuando se cumplan los criterios de salida de
 metodologia.md (actualizá PHASE en STATE.md). No saltees gate.
 
+Antes de repetir una familia de pruebas, buscá el error o comando en las trazas
+con `python3 "$TALOS_ROOT/tools/trace-search" . "regex" [--tool bash]`. Si ya
+se probó sin información nueva, cambiá de primitiva.
+
 Antes de barrer puertos/vhosts o declarar una superficie agotada con HTTP/SSRF,
 verificá la checklist de `_playbooks/edge-control-plane.md`: endpoints de
 estado internos, diferencial por código/tamaño/tipo y vhosts derivados del mapa.

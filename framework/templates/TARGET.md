@@ -8,5 +8,6 @@
 - AUTONOMY: {{AUTONOMY}}
 - ATTACKER_IP:
 - ALLOWED_IPS:
+- ALLOWED_HOSTS:
 - VHOSTS:
 - Notas de alcance: solo esta IP.

@@ -41,6 +41,29 @@ explica cuándo justificarlo. Después:
 nmap -Pn -sV -p <PUERTOS_ABIERTOS> <IP> -oN notes/nmap-services.txt
 ```
 
+Para recordar qué ya se probó sin releer todo el JSONL:
+
+```bash
+python3 "$TALOS_ROOT/tools/trace-search" . "connection refused" --tool bash
+python3 "$TALOS_ROOT/tools/trace-search" . "HTTP 401" --iter 3 --json
+```
+
+`trace-search` devuelve iteración, tool, comando, artefacto(s) y fragmento de la
+coincidencia. Es stdlib, no usa red ni base de datos.
+
+**Scope de red.** Con `TALOS_TOOL_POLICY=enforce`, un comando de red con un
+host literal fuera de `TARGET.md` se bloquea y queda en `logs/tool-policy.log`.
+El atacante, loopback y una allowlist corta (Exploit-DB, NVD/CVE, GitHub) se
+permiten con motivo y se registran como `ALLOW | scope`. Para documentación
+extra, declarar en `TARGET.md`:
+
+```text
+- ALLOWED_HOSTS: docs.example (documentación del producto)
+```
+
+`--resolve vhost:puerto:IP` cuyo IP está en alcance no se considera egress, y un
+`Host:` header no se interpreta como destino.
+
 `tools/ws-pty.py` es un cliente WebSocket PTY reutilizable (stdlib, sin
 dependencias). Hace el handshake con SNI/Host, desactiva eco con `stty -echo`,
 ejecuta comandos con sentinel único y sube archivos en base64 con verificación

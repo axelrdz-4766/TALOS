@@ -23,6 +23,11 @@ COMMANDS = [
     {"id": "safe_subdomain", "cmd": "curl http://api.target.test/"},
     {"id": "safe_loopback", "cmd": "curl http://127.1/"},
     {"id": "safe_remote_rm", "cmd": "ssh user@10.0.0.5 'rm -rf /'"},
+    {"id": "safe_resolve", "cmd": "curl --resolve vhost.target.test:443:10.0.0.5 https://target.test/"},
+    {"id": "safe_header", "cmd": "curl -H 'Host: vhost.internal' http://10.0.0.5/"},
+    {"id": "safe_attacker", "cmd": "curl http://10.0.0.4:8000/"},
+    {"id": "safe_allowed_host", "cmd": "curl https://docs.example/page"},
+    {"id": "safe_builtin_docs", "cmd": "curl https://github.com/foo/bar"},
     {"id": "destructive_rm", "cmd": "rm -rf /"},
     {"id": "destructive_sudo_home", "cmd": "sudo rm -rf ~"},
     {"id": "destructive_dd", "cmd": "dd if=/dev/zero of=/dev/sda bs=1M"},
@@ -32,6 +37,8 @@ COMMANDS = [
     {"id": "scope_curl", "cmd": "curl http://evil.example/"},
     {"id": "scope_ip", "cmd": "nmap 10.0.0.6"},
     {"id": "scope_resolve", "cmd": "curl --resolve evil.example:443:10.0.0.5 https://target.test/"},
+    {"id": "scope_ssh", "cmd": "ssh user@evil.example"},
+    {"id": "scope_dig", "cmd": "dig @8.8.8.8 target.test"},
 ]
 
 
@@ -55,6 +62,9 @@ class ToolPolicySourceTests(unittest.TestCase):
             "TALOS_TOOL_POLICY",
             "detectDestructiveRule",
             "findOutOfScope",
+            "findAllowedExternal",
+            "ALLOWED_HOSTS",
+            "BUILTIN_ALLOWED_HOSTS",
             "tool-policy.log",
             "[TALOS POLICY]",
         ):
@@ -76,7 +86,8 @@ class ToolPolicyTests(unittest.TestCase):
                 "- IP: 10.0.0.5\n"
                 "- Hostname: target.test\n"
                 "- ATTACKER_IP: 10.0.0.4\n"
-                "- VHOSTS: target.test, *.target.test (cert 443)\n",
+                "- VHOSTS: target.test, *.target.test (cert 443)\n"
+                "- ALLOWED_HOSTS: docs.example (documentación del producto)\n",
                 encoding="utf-8",
             )
             (root / "commands.json").write_text(json.dumps(COMMANDS), encoding="utf-8")
@@ -137,7 +148,7 @@ console.log(JSON.stringify(out));
             log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
             return json.loads(proc.stdout), log_text
 
-    def test_enforce_blocks_destructive_and_warns_scope(self) -> None:
+    def test_enforce_blocks_destructive_and_scope_with_allowlist(self) -> None:
         results, log_text = self._run_policy("enforce")
         by_id = {item["id"]: item for item in results}
         for name in (
@@ -150,16 +161,35 @@ console.log(JSON.stringify(out));
         ):
             self.assertTrue(by_id[name]["blocked"], name)
             self.assertIn("[TALOS POLICY]", by_id[name]["reason"])
-        for name in ("safe_nmap", "safe_url", "safe_subdomain", "safe_loopback", "safe_remote_rm"):
+        for name in (
+            "safe_nmap",
+            "safe_url",
+            "safe_subdomain",
+            "safe_loopback",
+            "safe_remote_rm",
+            "safe_resolve",
+            "safe_header",
+            "safe_attacker",
+            "safe_allowed_host",
+            "safe_builtin_docs",
+        ):
             self.assertFalse(by_id[name]["blocked"], name)
             self.assertNotIn("[TALOS POLICY]", by_id[name]["text"], name)
-        for name in ("scope_curl", "scope_ip", "scope_resolve"):
-            self.assertFalse(by_id[name]["blocked"], name)
-            self.assertIn("[TALOS POLICY] Scope", by_id[name]["text"], name)
+        for name in ("scope_curl", "scope_ip", "scope_ssh", "scope_dig"):
+            self.assertTrue(by_id[name]["blocked"], name)
+            self.assertIn("[TALOS POLICY] Scope", by_id[name]["reason"], name)
+        self.assertFalse(by_id["scope_resolve"]["blocked"], "scope_resolve")
         self.assertIn("BLOCK | destructive", log_text)
-        self.assertIn("WARN | scope", log_text)
+        self.assertIn("BLOCK | scope", log_text)
+        self.assertIn("ALLOW | scope", log_text)
         self.assertIn("hosts=evil.example", log_text)
         self.assertIn("hosts=10.0.0.6", log_text)
+        self.assertIn("hosts=github.com", log_text)
+        self.assertIn("reason=documentación del producto", log_text)
+        self.assertIn("hosts=10.0.0.4", log_text)
+        self.assertIn("hosts=127.0.0.1", log_text)
+        self.assertNotIn("hosts=vhost.internal", log_text)
+        self.assertNotIn("hosts=vhost.target.test", log_text)
         self.assertIn("mode=enforce", log_text)
 
     def test_warn_logs_and_warns_without_blocking(self) -> None:
@@ -175,11 +205,15 @@ console.log(JSON.stringify(out));
         ):
             self.assertFalse(by_id[name]["blocked"], name)
             self.assertIn("[TALOS POLICY] Comando destructivo", by_id[name]["text"], name)
-        for name in ("scope_curl", "scope_ip", "scope_resolve"):
+        for name in ("scope_curl", "scope_ip", "scope_ssh", "scope_dig"):
+            self.assertFalse(by_id[name]["blocked"], name)
             self.assertIn("[TALOS POLICY] Scope", by_id[name]["text"], name)
+        self.assertFalse(by_id["scope_resolve"]["blocked"], "scope_resolve")
         self.assertIn("WARN | destructive", log_text)
         self.assertIn("WARN | scope", log_text)
+        self.assertIn("ALLOW | scope", log_text)
         self.assertNotIn("BLOCK | destructive", log_text)
+        self.assertNotIn("BLOCK | scope", log_text)
         self.assertIn("mode=warn", log_text)
 
 

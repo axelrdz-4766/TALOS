@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.3)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.4)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -615,3 +615,15 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
   `DONE`/`BLOCKED` se reabre a `RUNNING`; `warn` sólo informa.
 - `analyze.py` y `review.sh` reportan tiempo F1/F2, activos por tipo/estado,
   costo por activo, barridos sin hipótesis y familias de recon agotadas.
+
+## Diff v3.3 → v3.4 (memoria y operación)
+- `tools/trace-search` permite buscar errores/comandos/resultados en
+  `logs/pi-*.jsonl` antes de repetir una prueba; no requiere red ni base de
+  datos.
+- En `TALOS_TOOL_POLICY=enforce` el scope deja de ser aviso: un host literal
+  fuera de `TARGET.md` se bloquea. Atacante, loopback, `ALLOWED_HOSTS` con
+  motivo y una allowlist de descargas/documentación quedan permitidos y se
+  registran.
+- `run.sh` admite una cadena ordenada de modelos (`TALOS_LLM_CHAIN` o
+  `PI_FALLBACKS`), prueba cada perfil una sola vez y registra el cambio; si la
+  cadena se agota, bloquea la campaña.

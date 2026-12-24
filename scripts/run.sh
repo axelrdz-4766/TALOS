@@ -15,7 +15,7 @@
 #            TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS,
 #            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
 #            TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY,
-#            TALOS_TOOL_POLICY, TALOS_RECON_GATE.
+#            TALOS_TOOL_POLICY, TALOS_RECON_GATE, TALOS_LLM_CHAIN / PI_FALLBACKS.
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -32,7 +32,7 @@ key_fp() {
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
 }
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -73,6 +73,8 @@ PI_BIN="${PI_BIN:-pi}"
 PI_PROVIDER="${PI_PROVIDER:-venice}"
 PI_MODEL="${PI_MODEL:-deepseek-v4-1-flash-1214-unrestricted}"
 PI_THINKING="${PI_THINKING:-medium}"
+PI_FALLBACKS="${PI_FALLBACKS:-}"
+TALOS_LLM_CHAIN="${TALOS_LLM_CHAIN:-}"
 MAX_ITERS="${MAX_ITERS:-60}"
 ITER_TIMEOUT="${ITER_TIMEOUT:-900}"
 AUTONOMY="${AUTONOMY:-low}"
@@ -95,8 +97,30 @@ export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
 export TALOS_TOOL_POLICY
 export TALOS_RECON_GATE
+export PI_FALLBACKS TALOS_LLM_CHAIN
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
+
+# Cadena ordenada de perfiles proveedor/modelo. Si TALOS_LLM_CHAIN está
+# definida, es la cadena completa; si no, PI_FALLBACKS se agrega al perfil
+# primario. El primer perfil pasa a ser el PI_PROVIDER/PI_MODEL efectivo.
+LLM_CHAIN=()
+while IFS=$'\t' read -r _llm_provider _llm_model; do
+  [ -n "${_llm_provider:-}" ] && [ -n "${_llm_model:-}" ] && \
+    LLM_CHAIN+=("${_llm_provider}"$'\t'"${_llm_model}")
+done < <(python3 "$REPO_ROOT/scripts/llm_chain.py" \
+  --default-provider "$PI_PROVIDER" --default-model "$PI_MODEL" 2>/dev/null || true)
+if [ "${#LLM_CHAIN[@]}" -eq 0 ]; then
+  LLM_CHAIN=("${PI_PROVIDER}"$'\t'"${PI_MODEL}")
+fi
+PI_PROVIDER="${LLM_CHAIN[0]%%$'\t'*}"
+PI_MODEL="${LLM_CHAIN[0]#*$'\t'}"
+LLM_CHAIN_DISPLAY=""
+for _llm_pair in "${LLM_CHAIN[@]}"; do
+  LLM_CHAIN_DISPLAY+="${_llm_pair//$'\t'//},"
+done
+LLM_CHAIN_DISPLAY="${LLM_CHAIN_DISPLAY%,}"
+unset _llm_provider _llm_model _llm_pair
 
 USE_COLOR=0
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then USE_COLOR=1; fi
@@ -246,16 +270,19 @@ log() {
   fi
 }
 
-PI_ARGS=(
-  "$PI_BIN" --mode json --no-session
-  --no-context-files --no-extensions --no-mcp --no-skills
-  --extension "$FRAMEWORK/extensions/bash-guard.ts"
-  --tools "bash,read,write,edit"
-  --provider "$PI_PROVIDER" --model "$PI_MODEL" --thinking "$PI_THINKING"
-  --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"
-)
+build_pi_args() {
+  local provider="$1" model="$2"
+  PI_ARGS=(
+    "$PI_BIN" --mode json --no-session
+    --no-context-files --no-extensions --no-mcp --no-skills
+    --extension "$FRAMEWORK/extensions/bash-guard.ts"
+    --tools "bash,read,write,edit"
+    --provider "$provider" --model "$model" --thinking "$PI_THINKING"
+    --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"
+  )
+}
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE llm_chain=$LLM_CHAIN_DISPLAY api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
@@ -300,6 +327,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     "$TALOS_CAMPAIGN_BUDGET_TOKENS" "$TALOS_CAMPAIGN_BUDGET_USD" "$TALOS_CAMPAIGN_WARN_PCT" >> "$RUNMETA"
   printf '%s | tool_policy=%s\n' "$(date -Is)" "$TALOS_TOOL_POLICY" >> "$RUNMETA"
   printf '%s | recon_gate=%s\n' "$(date -Is)" "$TALOS_RECON_GATE" >> "$RUNMETA"
+  printf '%s | llm_chain=%s\n' "$(date -Is)" "$LLM_CHAIN_DISPLAY" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -310,6 +338,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "campaign_budget tokens=$TALOS_CAMPAIGN_BUDGET_TOKENS usd=$TALOS_CAMPAIGN_BUDGET_USD warn_pct=$TALOS_CAMPAIGN_WARN_PCT"
   echo "tool_policy=$TALOS_TOOL_POLICY"
   echo "recon_gate=$TALOS_RECON_GATE"
+  echo "llm_chain=$LLM_CHAIN_DISPLAY"
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
   echo "dry-run: no se ejecutó Pi"
@@ -506,37 +535,101 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
 
   before_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
   stamp=$(date +%Y%m%d-%H%M%S)
-  outlog="$campaign/logs/iter-$stamp-$i.log"
-  rawfile="$campaign/logs/pi-$stamp-iter$i.jsonl"
-  summary=$(mktemp)
-  python3 "$REPO_ROOT/scripts/pi_runner.py" \
-    --cwd "$campaign" --prompt-file "$prompt_file" --log-file "$outlog" \
-    --summary-file "$summary" --raw-file "$rawfile" \
-    --timeout "$ITER_TIMEOUT" -- "${PI_ARGS[@]}"
-  cat "$outlog" >>"$LOG"
+  attempt_total=${#LLM_CHAIN[@]}
+  attempt=0
+  summary_final=""
+  final_provider=""
+  final_model=""
+  final_rc=0
+  final_raw_tail=""
+  final_reason=""
+  last_failure_reason=""
+  pi_failed=0
 
-  rc=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("rc", 1))' "$summary")
-  raw_tail=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("raw_tail", ""))' "$summary")
+  for pair in "${LLM_CHAIN[@]}"; do
+    attempt=$((attempt + 1))
+    attempt_provider="${pair%%$'\t'*}"
+    attempt_model="${pair#*$'\t'}"
+    build_pi_args "$attempt_provider" "$attempt_model"
+    if [ "$attempt_total" -gt 1 ]; then
+      outlog="$campaign/logs/iter-$stamp-$i-attempt$attempt.log"
+      rawfile="$campaign/logs/pi-$stamp-iter$i-attempt$attempt.jsonl"
+    else
+      outlog="$campaign/logs/iter-$stamp-$i.log"
+      rawfile="$campaign/logs/pi-$stamp-iter$i.jsonl"
+    fi
+    summary=$(mktemp)
+    python3 "$REPO_ROOT/scripts/pi_runner.py" \
+      --cwd "$campaign" --prompt-file "$prompt_file" --log-file "$outlog" \
+      --summary-file "$summary" --raw-file "$rawfile" \
+      --timeout "$ITER_TIMEOUT" -- "${PI_ARGS[@]}"
+    cat "$outlog" >>"$LOG"
+
+    rc=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("rc", 1))' "$summary")
+    raw_tail=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("raw_tail", ""))' "$summary")
+    reason=""
+    if [ "$rc" != "0" ] || printf '%s' "$raw_tail" | grep -qiE 'Unknown option|No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|insufficient|quota|credit limit|HTTP 401|HTTP 402|HTTP 429|\b401\b'; then
+      reason="PI_ERROR rc=$rc"
+      printf '%s' "$raw_tail" | grep -qiE 'No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|HTTP 401|\b401\b' && reason="API_AUTH"
+      printf '%s' "$raw_tail" | grep -qiE 'insufficient|quota|credit limit|HTTP 402' && reason="API_BUDGET"
+      [ "$rc" = "124" ] && reason="TIMEOUT"
+    fi
+    python3 "$REPO_ROOT/scripts/campaign_budget.py" append "$campaign" \
+      --iter "$i" --summary "$summary" --rejected "$reject_this" \
+      --provider "$attempt_provider" --model "$attempt_model" --raw-file "$rawfile" \
+      --attempt "$attempt" --attempt-total "$attempt_total" \
+      --failover-reason "$reason" >>"$LOG" 2>&1 || \
+      log "AVISO: no se pudo registrar el gasto de la iteración $i (intento $attempt)"
+
+    if [ -n "$reason" ] && [ "$attempt" -lt "$attempt_total" ]; then
+      next_pair="${LLM_CHAIN[$attempt]}"
+      next_provider="${next_pair%%$'\t'*}"
+      next_model="${next_pair#*$'\t'}"
+      log "MODELO: iter $i intento $attempt/$attempt_total $attempt_provider/$attempt_model falló ($reason); failover -> $next_provider/$next_model"
+      last_failure_reason="$reason"
+      rm -f "$summary"
+      continue
+    fi
+
+    summary_final="$summary"
+    final_provider="$attempt_provider"
+    final_model="$attempt_model"
+    final_rc="$rc"
+    final_raw_tail="$raw_tail"
+    final_reason="$reason"
+    [ -n "$reason" ] && pi_failed=1
+    break
+  done
+
+  if [ -z "$summary_final" ]; then
+    summary_final=$(mktemp)
+    printf '%s\n' '{"rc":1,"raw_tail":"pi_runner no produjo resumen","tool_calls":0,"seconds":0}' > "$summary_final"
+    final_reason="PI_ERROR rc=1"
+    pi_failed=1
+    final_provider="$PI_PROVIDER"
+    final_model="$PI_MODEL"
+    final_rc=1
+  fi
+  summary="$summary_final"
+  rc="$final_rc"
+  raw_tail="$final_raw_tail"
   after_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
 
   python3 "$REPO_ROOT/scripts/record_iteration.py" "$campaign" "$i" \
     "$before_stats" "$after_stats" "$(cat "$summary")" "$reject_this" >>"$LOG" || true
-  python3 "$REPO_ROOT/scripts/campaign_budget.py" append "$campaign" \
-    --iter "$i" --summary "$summary" --rejected "$reject_this" \
-    --provider "$PI_PROVIDER" --model "$PI_MODEL" --raw-file "$rawfile" >>"$LOG" 2>&1 || \
-    log "AVISO: no se pudo registrar el gasto de la iteración $i"
   rm -f "$summary" "$prompt_file"
+  printf '%s | iter=%s model_used=%s/%s attempts=%s/%s failovers=%s failover_reason=%s\n' \
+    "$(date -Is)" "$i" "$final_provider" "$final_model" "$attempt" "$attempt_total" \
+    "$((attempt - 1))" "${final_reason:-${last_failure_reason:-no}}" >> "$RUNMETA"
 
-  if [ "$rc" != "0" ] || printf '%s' "$raw_tail" | grep -qiE 'Unknown option|No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|insufficient|quota|credit limit|HTTP 401|HTTP 402|HTTP 429|\b401\b'; then
-    reason="PI_ERROR rc=$rc"
-    printf '%s' "$raw_tail" | grep -qiE 'No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|HTTP 401|\b401\b' && reason="API_AUTH"
-    printf '%s' "$raw_tail" | grep -qiE 'insufficient|quota|credit limit|HTTP 402' && reason="API_BUDGET"
-    [ "$rc" = "124" ] && reason="TIMEOUT"
-    [ "$rc" = "124" ] && [ -n "$raw_tail" ] && reason="TIMEOUT"
+  if [ "$pi_failed" -eq 1 ]; then
     python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
-    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$reason (ver $LOG)"
-    log "STOP: $reason. STATUS=BLOCKED. Estado guardado; reanuda con el mismo modelo cuando se resuelva."
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$final_reason (cadena de $attempt_total modelo(s) agotada; ver $LOG)"
+    log "STOP: $final_reason. Cadena de modelos agotada ($attempt/$attempt_total). STATUS=BLOCKED. Estado guardado."
     break
+  fi
+  if [ "$attempt" -gt 1 ]; then
+    log "MODELO: iter $i atendida por $final_provider/$final_model (intento $attempt/$attempt_total; failovers=$((attempt - 1)))"
   fi
 
   integrity_out="$(python3 "$REPO_ROOT/scripts/state_integrity.py" check "$campaign" 2>>"$LOG" || true)"

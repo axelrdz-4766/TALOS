@@ -2,8 +2,9 @@
 """Campaign-level spend ledger and budget checks for TALOS.
 
 The ledger is append-only JSONL in ``logs/spend.jsonl``. One line represents
-one Pi iteration (or one historical raw Pi log imported by ``sync``). Tokens
-count input + output + cache read + cache write, matching Pi's ``totalTokens``.
+one Pi attempt (normally one per iteration; with model failover, one per
+profile tried) or one historical raw Pi log imported by ``sync``. Tokens count
+input + output + cache read + cache write, matching Pi's ``totalTokens``.
 
 The configured limits live in ``logs/budget.json`` and are written by
 ``configure`` at the start of every run. ``check`` returns the current verdict
@@ -23,7 +24,7 @@ from pathlib import Path
 
 BUDGET_FILE = "logs/budget.json"
 SPEND_FILE = "logs/spend.jsonl"
-RAW_RE = re.compile(r"-iter(\d+)\.jsonl$")
+RAW_RE = re.compile(r"-iter(\d+)(?:-[^/]+)?\.jsonl$")
 
 TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
 
@@ -237,6 +238,9 @@ def append_iteration(
     provider: str,
     model: str,
     raw_file: str = "",
+    attempt: int = 1,
+    attempt_total: int = 1,
+    failover_reason: str = "",
 ) -> bool:
     input_tokens = int(summary.get("input_tokens") or 0)
     output_tokens = int(summary.get("output_tokens") or 0)
@@ -264,6 +268,10 @@ def append_iteration(
         "raw_file": Path(raw_file).name if raw_file else "",
         "source": "iteration",
     }
+    if attempt_total > 1 or attempt > 1 or failover_reason:
+        entry["attempt"] = int(attempt)
+        entry["attempt_total"] = int(attempt_total)
+        entry["failover_reason"] = failover_reason
     return bool(_append_entries(campaign, [entry]))
 
 
@@ -392,6 +400,9 @@ def main(argv: list[str] | None = None) -> int:
     append.add_argument("--provider", default="unknown")
     append.add_argument("--model", default="unknown")
     append.add_argument("--raw-file", default="")
+    append.add_argument("--attempt", type=int, default=1)
+    append.add_argument("--attempt-total", type=int, default=1)
+    append.add_argument("--failover-reason", default="")
 
     check = sub.add_parser("check", help="evaluar presupuesto y devolver 0/10/11")
     check.add_argument("campaign")
@@ -433,6 +444,9 @@ def main(argv: list[str] | None = None) -> int:
                 provider=args.provider,
                 model=args.model,
                 raw_file=args.raw_file,
+                attempt=args.attempt,
+                attempt_total=args.attempt_total,
+                failover_reason=args.failover_reason,
             )
             if added:
                 data = status(campaign)

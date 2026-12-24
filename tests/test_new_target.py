@@ -72,6 +72,10 @@ class NewTargetTests(unittest.TestCase):
                 (campaign / "ASSETS.md").read_text(encoding="utf-8"),
             )
             self.assertIn("10.0.0.6", (campaign / "STATE.md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "- ALLOWED_HOSTS:",
+                (campaign / "TARGET.md").read_text(encoding="utf-8"),
+            )
             facts = (campaign / "FACTS.md").read_text(encoding="utf-8")
             self.assertNotIn("{{FECHA}}", facts)
 

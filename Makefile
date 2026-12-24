@@ -6,7 +6,7 @@ test:
 lint:
 	bash -n scripts/*.sh tools/*.sh
 	@if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error scripts/*.sh tools/*.sh; else echo "shellcheck no instalado; se omite"; fi
-	python3 -m py_compile scripts/*.py tests/*.py
+	python3 -m py_compile scripts/*.py tests/*.py tools/trace-search
 
 sanitize:
 	bash scripts/check-sanitized.sh

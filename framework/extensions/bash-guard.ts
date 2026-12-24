@@ -12,9 +12,10 @@
  *   full artifact in logs when the command tees.
  * - Frames bash/read results as untrusted data with a per-process nonce so
  *   target output is not confused with operator instructions.
- * - Applies a conservative local tool policy: blocks host-destructive
- *   commands in enforce mode, warns on out-of-scope network hosts, and logs
- *   every policy decision to logs/tool-policy.log.
+ * - Applies a conservative local tool policy: in enforce mode blocks
+ *   host-destructive commands and out-of-scope network hosts, logs allowed
+ *   exceptions (attacker/loopback/ALLOWED_HOSTS/download sources) and writes
+ *   every decision to logs/tool-policy.log.
  *
  * Env:
  *   TALOS_BASH_TIMEOUT       per-command cap in seconds (default 180)
@@ -75,6 +76,14 @@ const NETWORK_TOOLS = new Set([
   "naabu",
   "curl",
   "wget",
+  "dig",
+  "nslookup",
+  "host",
+  "openssl",
+  "telnet",
+  "ftp",
+  "git",
+  "ssh-keyscan",
   "ffuf",
   "gobuster",
   "feroxbuster",
@@ -124,6 +133,16 @@ const DESTRUCTIVE_RM_TARGETS = new Set([
   "$HOME",
   "${HOME}",
 ]);
+const BUILTIN_ALLOWED_HOSTS: Array<[string, string]> = [
+  ["exploit-db.com", "descarga de exploits (Exploit-DB)"],
+  ["www.exploit-db.com", "descarga de exploits (Exploit-DB)"],
+  ["github.com", "documentación/repositorios de herramientas"],
+  ["raw.githubusercontent.com", "documentación/repositorios de herramientas"],
+  ["docs.github.com", "documentación de herramientas (GitHub Docs)"],
+  ["nvd.nist.gov", "consulta de CVE (NVD)"],
+  ["cve.org", "consulta de CVE"],
+  ["www.cve.org", "consulta de CVE"],
+];
 
 type ScopeData = {
   loaded: boolean;
@@ -131,6 +150,10 @@ type ScopeData = {
   networks: Array<{ base: number; mask: number }>;
   hosts: Set<string>;
   wildcards: string[];
+  attackerIps: Set<string>;
+  attackerNetworks: Array<{ base: number; mask: number }>;
+  allowedHosts: Map<string, string>;
+  allowedWildcards: Array<{ suffix: string; reason: string }>;
 };
 
 const ROOT_FIND = /\bfind\s+["']?\/(?:\s|["']|$)/;
@@ -302,6 +325,10 @@ const emptyScope = (): ScopeData => ({
   networks: [{ base: 0x7f000000, mask: 8 }],
   hosts: new Set(["localhost"]),
   wildcards: [],
+  attackerIps: new Set(),
+  attackerNetworks: [],
+  allowedHosts: new Map(BUILTIN_ALLOWED_HOSTS),
+  allowedWildcards: [],
 });
 
 const readScope = (): ScopeData => {
@@ -325,7 +352,7 @@ const readScope = (): ScopeData => {
     scope.hosts.add(host);
   };
 
-  const addAddress = (raw: string): void => {
+  const addAddress = (raw: string, attacker = false): void => {
     const value = raw.trim();
     if (!value) return;
     if (value.includes("/")) {
@@ -334,16 +361,19 @@ const readScope = (): ScopeData => {
       const base = ipv4ToInt(address);
       if (base !== null && Number.isInteger(mask) && mask >= 0 && mask <= 32) {
         scope.networks.push({ base, mask });
+        if (attacker) scope.attackerNetworks.push({ base, mask });
         return;
       }
       if (isIP(address)) {
         scope.ips.add(address.toLowerCase());
+        if (attacker) scope.attackerIps.add(address.toLowerCase());
         return;
       }
       return;
     }
     if (isIP(value)) {
       scope.ips.add(value.toLowerCase());
+      if (attacker) scope.attackerIps.add(value.toLowerCase());
       return;
     }
     addHost(value);
@@ -355,12 +385,36 @@ const readScope = (): ScopeData => {
     const key = match[1].trim().toUpperCase();
     const value = match[2].trim();
     if (!value) continue;
-    if (key === "IP" || key === "ATTACKER_IP") {
+    if (key === "IP") {
       addAddress(value.split(/\s+/)[0]);
+      continue;
+    }
+    if (key === "ATTACKER_IP") {
+      addAddress(value.split(/\s+/)[0], true);
       continue;
     }
     if (key === "HOSTNAME") {
       for (const token of value.split(/[\s,]+/)) addHost(token);
+      continue;
+    }
+    if (key === "ALLOWED_HOSTS") {
+      for (const chunk of value.split(",")) {
+        const item = chunk.trim();
+        if (!item) continue;
+        const reasonMatch = item.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+        const hostPart = (reasonMatch ? reasonMatch[1] : item)
+          .trim()
+          .toLowerCase()
+          .replace(/\.$/, "");
+        const reason = ((reasonMatch ? reasonMatch[2] : "") || "ALLOWED_HOSTS de TARGET.md").trim();
+        if (!hostPart) continue;
+        if (hostPart.startsWith("*.")) {
+          scope.allowedWildcards.push({ suffix: hostPart.slice(1), reason });
+          continue;
+        }
+        if (hostPart.includes("*")) continue;
+        scope.allowedHosts.set(hostPart, reason);
+      }
       continue;
     }
     if (key === "ALLOWED_IPS" || key === "VHOSTS") {
@@ -375,9 +429,42 @@ const readScope = (): ScopeData => {
   return scope;
 };
 
+const normalizeHost = (host: string): string =>
+  host.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+
+const isLoopbackHost = (host: string): boolean =>
+  host === "localhost" ||
+  host === "::1" ||
+  /^127(?:\.\d{1,3}){1,3}$/.test(host);
+
+const explicitAllowReason = (host: string, scope: ScopeData): string | null => {
+  const normalized = normalizeHost(host);
+  if (!normalized) return null;
+  if (isLoopbackHost(normalized)) return "loopback/local";
+  if (isIP(normalized)) {
+    if (scope.attackerIps.has(normalized)) return "ATTACKER_IP de TARGET.md";
+    if (
+      isIP(normalized) === 4 &&
+      scope.attackerNetworks.some((network) =>
+        inIpv4Network(normalized, network.base, network.mask)
+      )
+    ) {
+      return "red del atacante (ATTACKER_IP)";
+    }
+    return scope.allowedHosts.get(normalized) ?? null;
+  }
+  const exact = scope.allowedHosts.get(normalized);
+  if (exact) return exact;
+  const wildcard = scope.allowedWildcards.find(
+    (rule) => normalized.endsWith(rule.suffix) && normalized.length > rule.suffix.length
+  );
+  return wildcard ? wildcard.reason : null;
+};
+
 const isHostAllowed = (host: string, scope: ScopeData): boolean => {
-  const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const normalized = normalizeHost(host);
   if (!normalized) return true;
+  if (explicitAllowReason(normalized, scope)) return true;
   if (isIP(normalized)) {
     if (scope.ips.has(normalized)) return true;
     if (isIP(normalized) === 4) {
@@ -387,21 +474,17 @@ const isHostAllowed = (host: string, scope: ScopeData): boolean => {
     }
     return false;
   }
-  if (normalized === "localhost") return true;
-  if (/^127(?:\.\d{1,3}){1,3}$/.test(normalized)) return true;
   if (scope.hosts.has(normalized)) return true;
   return scope.wildcards.some(
     (suffix) => normalized.endsWith(suffix) && normalized.length > suffix.length
   );
 };
 
-const findOutOfScope = (command: string, scope: ScopeData): string[] => {
-  if (!scope.loaded) return [];
+const collectHosts = (command: string, scope: ScopeData): string[] => {
   const out = new Set<string>();
   const add = (raw: string): void => {
-    const host = raw.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-    if (!host) return;
-    if (!isHostAllowed(host, scope)) out.add(host);
+    const host = normalizeHost(raw);
+    if (host) out.add(host);
   };
 
   for (const segment of splitShellSegments(command)) {
@@ -438,7 +521,13 @@ const findOutOfScope = (command: string, scope: ScopeData): string[] => {
         (tokens[i - 1] === "--resolve" || tokens[i - 1] === "-resolve") &&
         token.includes(":")
       ) {
-        add(token.split(":")[0]);
+        const parts = token.split(":");
+        const address = parts[parts.length - 1];
+        // `--resolve vhost:443:IP` es un Host/SNI lógico, no egress: solo cuenta
+        // si el IP de destino está dentro del alcance.
+        if (!address || !isIP(address) || !isHostAllowed(address, scope)) {
+          add(parts[0]);
+        }
         continue;
       }
       const userHost = token.match(/^[^@\s]+@([A-Za-z0-9._-]+)(?::\d+)?$/);
@@ -462,6 +551,27 @@ const findOutOfScope = (command: string, scope: ScopeData): string[] => {
     }
   }
   return [...out].sort();
+};
+
+const findOutOfScope = (command: string, scope: ScopeData): string[] => {
+  if (!scope.loaded) return [];
+  return collectHosts(command, scope).filter((host) => !isHostAllowed(host, scope));
+};
+
+const findAllowedExternal = (
+  command: string,
+  scope: ScopeData
+): Array<{ host: string; reason: string }> => {
+  if (!scope.loaded) return [];
+  const out = new Map<string, string>();
+  for (const host of collectHosts(command, scope)) {
+    if (!isHostAllowed(host, scope)) continue;
+    const reason = explicitAllowReason(host, scope);
+    if (reason) out.set(host, reason);
+  }
+  return [...out.entries()]
+    .map(([host, reason]) => ({ host, reason }))
+    .sort((a, b) => a.host.localeCompare(b.host));
 };
 
 const detectDestructiveRule = (command: string): string | null => {
@@ -513,6 +623,7 @@ export default function (pi: ExtensionAPI) {
   let warned = false;
   const warningIds = new Set<string>();
   const policyWarnings = new Map<string, string[]>();
+  const scopeAllowsLogged = new Set<string>();
   const boundaryNonce = randomBytes(9).toString("hex");
 
   const wrapUntrusted = (text: string): string =>
@@ -530,7 +641,7 @@ export default function (pi: ExtensionAPI) {
   };
 
   const logPolicy = (
-    decision: "WARN" | "BLOCK",
+    decision: "WARN" | "BLOCK" | "ALLOW",
     rule: "destructive" | "scope",
     command: string,
     detail: string
@@ -607,13 +718,36 @@ export default function (pi: ExtensionAPI) {
         );
       }
 
-      const outOfScope = findOutOfScope(command, readScope());
+      const scope = readScope();
+      const outOfScope = findOutOfScope(command, scope);
+      for (const allowed of findAllowedExternal(command, scope)) {
+        const key = `${allowed.host}|${allowed.reason}`;
+        if (!scopeAllowsLogged.has(key)) {
+          scopeAllowsLogged.add(key);
+          logPolicy(
+            "ALLOW",
+            "scope",
+            command,
+            `hosts=${allowed.host} reason=${allowed.reason}`
+          );
+        }
+      }
       if (outOfScope.length > 0) {
-        logPolicy("WARN", "scope", command, `hosts=${outOfScope.join(",")}`);
+        const detail = `hosts=${outOfScope.join(",")}`;
+        if (TOOL_POLICY === "enforce") {
+          logPolicy("BLOCK", "scope", command, detail);
+          return blockReason(
+            `[TALOS POLICY] Scope bloqueado: host(s) fuera de TARGET.md: ${outOfScope.join(", ")}. ` +
+              "Si es una descarga o documentación necesaria, agregala a TARGET.md como " +
+              "`ALLOWED_HOSTS: host (motivo)`; si es superficie del objetivo, actualizá el " +
+              "alcance con aprobación humana. No insistas con el mismo comando.",
+          );
+        }
+        logPolicy("WARN", "scope", command, detail);
         addPolicyWarning(
           event.toolCallId,
           `[TALOS POLICY] Scope: host(s) fuera de TARGET.md: ${outOfScope.join(", ")}. ` +
-            "El permiso de scope sigue en el gate de intención; corregí o justificá antes de insistir.",
+            "TALOS_TOOL_POLICY=warn no lo bloqueó; en enforce se bloquea. Corregí o justificá antes de insistir.",
         );
       }
 

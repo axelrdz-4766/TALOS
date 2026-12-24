@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""trace-search — search remembered Pi traces without re-reading whole logs.
+
+Usage:
+  trace-search <campaign> <regex> [--tool bash|read|write|edit] [--iter N]
+               [--limit N] [--json]
+
+Reads `logs/pi-*.jsonl` (Pi's raw event stream) and returns, for each match,
+the iteration, tool, command, result snippet and paths (logs/, loot/, notes/)
+mentioned by the command or its result. No database, network or extra package
+is needed. The search is case-insensitive by default.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ITER_RE = re.compile(r"-iter(\d+)")
+ARTIFACT_RE = re.compile(
+    r"(?<![A-Za-z0-9._-])((?:logs|loot|notes)/[A-Za-z0-9._@+/%<>~=-]+)"
+)
+TRAILING = ".,;:)]}\"'"
+
+
+def iter_from_name(path: Path) -> int:
+    match = ITER_RE.search(path.name)
+    return int(match.group(1)) if match else 0
+
+
+def result_text(result) -> str:
+    if isinstance(result, str):
+        return result
+    if not isinstance(result, dict):
+        return ""
+    parts: list[str] = []
+    content = result.get("content")
+    if isinstance(content, list):
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text", "")))
+    structured = result.get("structuredContent")
+    if isinstance(structured, dict) and structured.get("output"):
+        output = str(structured["output"])
+        if not parts or output not in "\n".join(parts):
+            parts.append(output)
+    return "\n".join(parts)
+
+
+def call_text(args) -> str:
+    if not isinstance(args, dict):
+        return str(args or "")
+    if isinstance(args.get("command"), str):
+        return args["command"]
+    if isinstance(args.get("path"), str):
+        return args["path"]
+    try:
+        return json.dumps(args, ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError):
+        return str(args)
+
+
+def extract_artifacts(*texts: str) -> list[str]:
+    found: list[str] = []
+    for text in texts:
+        for match in ARTIFACT_RE.finditer(text or ""):
+            value = match.group(1).rstrip(TRAILING)
+            if value and value not in found:
+                found.append(value)
+    return found[:8]
+
+
+def snippet(text: str, match: re.Match[str], radius: int = 110) -> str:
+    start = max(0, match.start() - radius)
+    end = min(len(text), match.end() + radius)
+    body = text[start:end].replace("\r", "").replace("\n", "\\n")
+    return ("…" if start else "") + body + ("…" if end < len(text) else "")
+
+
+def matching_snippets(text: str, query: re.Pattern[str], field: str) -> list[dict]:
+    found: list[dict] = []
+    if not text:
+        return found
+    for index, match in enumerate(query.finditer(text)):
+        if index >= 2:
+            break
+        found.append({"field": field, "snippet": snippet(text, match)})
+    return found
+
+
+def scan_file(path: Path, query: re.Pattern[str], wanted_iter: int | None,
+              wanted_tool: str | None) -> list[dict]:
+    iteration = iter_from_name(path)
+    if wanted_iter is not None and iteration != wanted_iter:
+        return []
+    records: list[dict] = []
+    starts: dict[str, dict] = {}
+    pseudo: list[dict] = []
+
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for lineno, line in enumerate(handle, 1):
+            text = line.rstrip("\n")
+            if not text.strip():
+                continue
+            try:
+                event = json.loads(text)
+            except json.JSONDecodeError:
+                matches = matching_snippets(text, query, "stdout")
+                if matches:
+                    pseudo.append(
+                        {
+                            "iter": iteration,
+                            "file": path.name,
+                            "tool": "raw",
+                            "call_id": "",
+                            "command": "",
+                            "artifacts": extract_artifacts(text),
+                            "is_error": False,
+                            "duration_ms": None,
+                            "line": lineno,
+                            "matches": matches,
+                        }
+                    )
+                continue
+            if not isinstance(event, dict):
+                continue
+            etype = event.get("type")
+            if etype == "tool_execution_start":
+                call_id = str(event.get("toolCallId") or "")
+                tool = str(event.get("toolName") or "?")
+                command = call_text(event.get("args") or event.get("input") or {})
+                record = {
+                    "iter": iteration,
+                    "file": path.name,
+                    "tool": tool,
+                    "call_id": call_id,
+                    "command": command,
+                    "artifacts": [],
+                    "is_error": False,
+                    "duration_ms": None,
+                    "line": lineno,
+                    "matches": matching_snippets(command, query, "command"),
+                }
+                records.append(record)
+                if call_id:
+                    starts[call_id] = record
+            elif etype == "tool_execution_end":
+                call_id = str(event.get("toolCallId") or "")
+                record = starts.get(call_id)
+                result = result_text(event.get("result"))
+                if record is None:
+                    record = {
+                        "iter": iteration,
+                        "file": path.name,
+                        "tool": str(event.get("toolName") or "?"),
+                        "call_id": call_id,
+                        "command": "",
+                        "artifacts": [],
+                        "is_error": bool(event.get("isError")),
+                        "duration_ms": event.get("durationMs"),
+                        "line": lineno,
+                        "matches": [],
+                    }
+                    records.append(record)
+                record["is_error"] = bool(event.get("isError"))
+                record["duration_ms"] = event.get("durationMs")
+                record["matches"].extend(matching_snippets(result, query, "result"))
+                artifacts = extract_artifacts(record.get("command", ""), result)
+                for artifact in artifacts:
+                    if artifact not in record["artifacts"]:
+                        record["artifacts"].append(artifact)
+            elif etype == "message_end":
+                message = event.get("message") or {}
+                if not isinstance(message, dict) or message.get("role") != "assistant":
+                    continue
+                error = message.get("errorMessage")
+                if not error and message.get("stopReason") != "error":
+                    continue
+                error_text = str(error or "stopReason=error")
+                matches = matching_snippets(error_text, query, "error")
+                if matches:
+                    pseudo.append(
+                        {
+                            "iter": iteration,
+                            "file": path.name,
+                            "tool": "assistant",
+                            "call_id": "",
+                            "command": "",
+                            "artifacts": extract_artifacts(error_text),
+                            "is_error": True,
+                            "duration_ms": None,
+                            "line": lineno,
+                            "matches": matches,
+                        }
+                    )
+    output = []
+    for record in records + pseudo:
+        if wanted_tool and record["tool"] != wanted_tool:
+            continue
+        if record["matches"]:
+            output.append(record)
+    return output
+
+
+def print_human(record: dict) -> None:
+    error = "yes" if record.get("is_error") else "no"
+    duration = record.get("duration_ms")
+    timing = f" · {float(duration) / 1000:.1f}s" if isinstance(duration, (int, float)) else ""
+    print(
+        f"iter {record['iter'] or '?'} · tool {record['tool']} · {record['file']} "
+        f"· error {error}{timing}"
+    )
+    if record.get("command"):
+        command = record["command"].replace("\n", "\\n")
+        print(f"  cmd: {command[:700]}{'…' if len(command) > 700 else ''}")
+    if record.get("artifacts"):
+        print(f"  artifact: {', '.join(record['artifacts'])}")
+    for match in record.get("matches", []):
+        print(f"  {match['field']}: {match['snippet']}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Busca en las trazas Pi de una campaña (sin red ni base de datos)."
+    )
+    parser.add_argument("campaign", help="carpeta de la campaña")
+    parser.add_argument("pattern", help="regex a buscar (case-insensitive)")
+    parser.add_argument("--tool", help="filtrar por toolName (bash, read, write, edit...)")
+    parser.add_argument("--iter", type=int, dest="iteration", help="filtrar por iteración")
+    parser.add_argument("--limit", type=int, default=50, help="máximo de registros (default 50)")
+    parser.add_argument("--json", action="store_true", help="salida JSON")
+    args = parser.parse_args()
+
+    campaign = Path(args.campaign).resolve()
+    if not campaign.is_dir():
+        print(f"no existe la campaña {campaign}", file=sys.stderr)
+        return 2
+    try:
+        query = re.compile(args.pattern, re.IGNORECASE)
+    except re.error as exc:
+        print(f"regex inválida: {exc}", file=sys.stderr)
+        return 2
+    logs = sorted((campaign / "logs").glob("pi-*.jsonl"))
+    if not logs:
+        print(f"sin logs pi-*.jsonl en {campaign / 'logs'}", file=sys.stderr)
+        return 1
+
+    found: list[dict] = []
+    limit = args.limit if args.limit and args.limit > 0 else 0
+    for path in logs:
+        found.extend(scan_file(path, query, args.iteration, args.tool))
+        if limit and len(found) >= limit:
+            found = found[:limit]
+            break
+    if args.json:
+        print(json.dumps(found[:limit] if limit else found, ensure_ascii=False, indent=2))
+    else:
+        for record in found[:limit] if limit else found:
+            print_human(record)
+            print()
+        if not found:
+            print("sin coincidencias")
+    return 0 if found else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
