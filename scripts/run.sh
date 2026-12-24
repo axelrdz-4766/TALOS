@@ -315,6 +315,16 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       log "AVISO: no se pudo actualizar el manifiesto de integridad de estado"
   fi
 
+  if [ "$reject_this" -eq 0 ]; then
+    digest="$(python3 "$REPO_ROOT/scripts/context_digest.py" "$campaign" 2>>"$LOG" || true)"
+    if [ -n "$digest" ]; then
+      { printf '%s\n\n' "$digest"; cat "$prompt_file"; } > "$prompt_file.digest"
+      mv "$prompt_file.digest" "$prompt_file"
+    else
+      log "AVISO: no se pudo generar el digest de contexto; se leerán los archivos completos"
+    fi
+  fi
+
   if [ "$reject_this" -eq 0 ] && [ -s "$campaign/logs/STUCK_REVIEW.md" ]; then
     { cat "$campaign/logs/STUCK_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.stuck"
     mv "$prompt_file.stuck" "$prompt_file"

@@ -23,6 +23,9 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
   playbook si hay material nuevo validado.
 - Si `TALOS_ROOT` está definido, es el repo del harness: `$TALOS_ROOT/tools`
   contiene utilidades como `edge-probe.sh` y `exploit-fetch`.
+- Si el prompt de la iteración incluye un `# DIGEST DE ESTADO`, usalo como
+  fuente primaria; no re-leas completos FACTS/INTENTS/STATE/HINTS salvo que falte
+  un dato. La metodología se consulta por secciones cuando hace falta.
 - Python bajo PEP 668: `uv tool` o `pipx`, nunca `pip` global.
 
 ## Arranque

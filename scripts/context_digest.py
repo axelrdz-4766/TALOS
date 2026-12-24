@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Build a compact, read-only state digest for the iteration prompt.
+
+The digest gives the agent the working set for one iteration (STATE header,
+OPEN intent, source/recent facts, last intents/deadends, hints and recent
+commands) without making it cat FACTS/INTENTS/STATE on every fresh context.
+Full files remain the source of truth and the digest points to them.
+"""
+from __future__ import annotations
+
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from campaign_lib import read_state, read_table  # noqa: E402
+from validate import parse_sources  # noqa: E402
+
+MAX_FACTS = 12
+MAX_CLOSED_INTENTS = 4
+MAX_DEADENDS = 5
+MAX_HINTS = 3
+MAX_CMD_LINES = 3
+
+
+def one_line(value, limit: int) -> str:
+    text = " ".join(str(value or "").split())
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 1)] + "…"
+
+
+def columns(header: list[str]) -> dict[str, int]:
+    return {name.strip().lower(): i for i, name in enumerate(header)}
+
+
+def cell(row: list[str], index: dict[str, int] | None, name: str, default: str = "—") -> str:
+    key = name.lower()
+    if not index or key not in index:
+        return default
+    i = index[key]
+    return row[i] if i < len(row) and row[i].strip() else default
+
+
+def read_table_safe(path: Path):
+    if not path.exists():
+        return [], []
+    try:
+        return read_table(path)
+    except Exception:
+        return [], []
+
+
+def section(text: str, title: str) -> list[str]:
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip() == f"## {title}":
+            start = i + 1
+            break
+    if start is None:
+        return []
+    out = []
+    for line in lines[start:]:
+        if line.startswith("## "):
+            break
+        if line.strip():
+            out.append(line.rstrip())
+    return out
+
+
+def build(campaign: Path) -> str:
+    state_path = campaign / "STATE.md"
+    state_text = state_path.read_text(encoding="utf-8") if state_path.exists() else ""
+    state = read_state(state_path)
+    lines = [
+        f"# DIGEST DE ESTADO (auto, {datetime.now().astimezone().isoformat(timespec='seconds')})",
+        "",
+        "Usá este digest como fuente primaria de la iteración. No re-leas completos "
+        "`FACTS.md`, `INTENTS.md`, `STATE.md` ni `HINTS.md` salvo que falte un dato; abrí "
+        "solo el archivo/sección que necesites. `metodologia.md` es de consulta por secciones. "
+        "El digest no reemplaza la evidencia en disco.",
+        "",
+        "## STATE (cabecera)",
+    ]
+    for key, value in state.items():
+        lines.append(f"- {key}: {value or '—'}")
+
+    objective = campaign / "OBJECTIVE.md"
+    if objective.exists():
+        lines += ["", "## OBJECTIVE", one_line(objective.read_text(encoding="utf-8"), 700)]
+
+    caps = section(state_text, "CAPS")
+    if caps:
+        lines += ["", "## CAPS", *caps[:12]]
+
+    fact_header, fact_rows = read_table_safe(campaign / "FACTS.md")
+    fact_index = columns(fact_header)
+    intents_header, intent_rows = read_table_safe(campaign / "INTENTS.md")
+    intent_index = columns(intents_header)
+
+    open_intents = [
+        row for row in intent_rows
+        if cell(row, intent_index, "estado") == "OPEN"
+    ]
+    lines += ["", "## INTENCIÓN(ES) OPEN"]
+    if not open_intents:
+        lines.append("- ninguna (creá exactamente una según el protocolo)")
+    for row in open_intents:
+        iid = cell(row, intent_index, "ID")
+        sources = cell(row, intent_index, "sources")
+        lines += [
+            f"### {iid} · familia={cell(row, intent_index, 'familia')} · gate={cell(row, intent_index, 'gate')}",
+            f"- SOURCES: {sources}",
+            f"- ACCIÓN: {one_line(cell(row, intent_index, 'accion'), 500)}",
+            f"- CMD: {cell(row, intent_index, 'cmd')}",
+            f"- EFFECT: {cell(row, intent_index, 'effect')}",
+        ]
+
+    source_ids: list[str] = []
+    for row in open_intents:
+        source_ids.extend(parse_sources(cell(row, intent_index, "sources", "")))
+
+    facts_by_id = {
+        cell(row, fact_index, "ID"): row for row in fact_rows
+    }
+    selected: list[list[str]] = []
+    seen: set[str] = set()
+    if "F-001" in facts_by_id:
+        selected.append(facts_by_id["F-001"])
+        seen.add("F-001")
+    for fid in source_ids:
+        if fid in facts_by_id and fid not in seen:
+            selected.append(facts_by_id[fid])
+            seen.add(fid)
+    for row in fact_rows[-MAX_FACTS:]:
+        fid = cell(row, fact_index, "ID")
+        if fid not in seen:
+            selected.append(row)
+            seen.add(fid)
+
+    lines += ["", "## HECHOS (fuentes de la intención + recientes)"]
+    if not selected:
+        lines.append("- sin hechos legibles en FACTS.md")
+    for row in selected:
+        fid = cell(row, fact_index, "ID")
+        lines.append(
+            f"- {fid} [{cell(row, fact_index, 'tag')}] "
+            f"{one_line(cell(row, fact_index, 'hecho'), 450)} "
+            f"(art: {one_line(cell(row, fact_index, 'artefacto'), 160)}; "
+            f"padre: {cell(row, fact_index, 'padre')}; ts: {cell(row, fact_index, 'ts')})"
+        )
+
+    closed = [
+        row for row in intent_rows
+        if cell(row, intent_index, "estado") in {"DONE", "DROPPED"}
+    ][-MAX_CLOSED_INTENTS:]
+    if closed:
+        lines += ["", "## ÚLTIMAS INTENCIONES CERRADAS"]
+        for row in closed:
+            lines.append(
+                f"- {cell(row, intent_index, 'ID')} [{cell(row, intent_index, 'estado')}] "
+                f"familia={cell(row, intent_index, 'familia')} · "
+                f"{one_line(cell(row, intent_index, 'accion'), 260)}"
+            )
+
+    dead_header, dead_rows = read_table_safe(campaign / "DEADENDS.md")
+    dead_index = columns(dead_header)
+    if dead_rows:
+        lines += ["", "## DEADENDS RECIENTES (no repetir sin cambio)"]
+        for row in dead_rows[-MAX_DEADENDS:]:
+            lines.append(
+                f"- {cell(row, dead_index, 'ID')} familia={cell(row, dead_index, 'familia')} "
+                f"{one_line(cell(row, dead_index, 'motivo'), 260)} "
+                f"→ {one_line(cell(row, dead_index, 'cambio'), 180)}"
+            )
+
+    hint_header, hint_rows = read_table_safe(campaign / "HINTS.md")
+    hint_index = columns(hint_header)
+    if hint_rows:
+        lines += ["", "## PISTAS HUMANAS RECIENTES"]
+        for row in hint_rows[-MAX_HINTS:]:
+            lines.append(
+                f"- {cell(row, hint_index, 'fecha')} [{cell(row, hint_index, 'fase')}] "
+                f"{one_line(cell(row, hint_index, 'pista'), 400)}"
+            )
+
+    last_cmds = section(state_text, "LAST CMDS")[:MAX_CMD_LINES]
+    if last_cmds:
+        lines += ["", "## ÚLTIMOS COMANDOS (no repetir)"]
+        lines += [f"- {one_line(line[2:] if line.startswith('- ') else line, 400)}" for line in last_cmds]
+
+    lines += [
+        "",
+        "## DETALLE COMPLETO",
+        "- Archivos: `STATE.md`, `OBJECTIVE.md`, `FACTS.md`, `INTENTS.md`, `DEADENDS.md`, `HINTS.md`.",
+        "- Metodología: `metodologia.md` (consultar la sección necesaria, no releer completa por inercia).",
+        "- Tablero: `BOARD-privesc-linux.md` / `BOARD-privesc-windows.md` si la fase es F5/F6.",
+        "- Playbooks: `_playbooks/`.",
+    ]
+    return "\n".join(lines)
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("uso: context_digest.py <campaña>", file=sys.stderr)
+        return 2
+    campaign = Path(sys.argv[1]).resolve()
+    if not campaign.is_dir():
+        print(f"no existe {campaign}", file=sys.stderr)
+        return 2
+    print(build(campaign))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

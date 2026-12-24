@@ -65,6 +65,7 @@ class RunLoopNoProgressTests(unittest.TestCase):
                 for path in sorted((campaign / "logs").glob("loop-*.log"))
             )
             self.assertIn("NO-PROGRESO: revisión de cobertura agregada", logs)
+            self.assertIn("# DIGEST DE ESTADO", logs)
             self.assertIn("STOP: SIN_PROGRESO", logs)
             self.assertIn("=== ITER 3", logs)
             self.assertNotIn("=== ITER 4", logs)

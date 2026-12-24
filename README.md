@@ -266,6 +266,17 @@ exploit-fetch update             # searchsploit -u
 wrapper del repo en `tools/exploit-fetch`. El agente ya recibe estas reglas en
 `AGENT.md` y `herramientas.md`.
 
+## Contexto compacto por iteración
+
+Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con
+`scripts/context_digest.py`: cabecera de STATE, intención OPEN, hechos fuente y
+recientes, últimas intenciones/deadends, pistas humanas y últimos comandos. Lo
+antepone al prompt y el agente lo usa como fuente primaria; los archivos
+completos (FACTS/INTENTS/STATE/HINTS) y `metodologia.md` quedan para consulta por
+sección. En la campaña de referencia el digest ocupó ~13 KB frente a ~199 KB de
+STATE/FACTS/INTENTS/HINTS/metodología completos. Los archivos siguen siendo la
+fuente de verdad.
+
 ## Ver en vivo lo que hace Pi
 
 El loop corre en tu terminal, en primer plano: Pi se ejecuta como subproceso en

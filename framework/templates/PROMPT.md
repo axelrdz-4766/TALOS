@@ -1,5 +1,11 @@
-Leé metodologia.md. Leé STATE.md, OBJECTIVE.md, FACTS.md e INTENTS.md y, si
-existe, HINTS.md. Revisá el tablero de la fase actual.
+Este prompt incluye un `# DIGEST DE ESTADO` al inicio. Usalo como fuente primaria
+de la iteración (STATE, intención OPEN, hechos fuente/recientes, hints y últimos
+comandos). No re-leas completos FACTS.md, INTENTS.md, STATE.md ni HINTS.md salvo
+que falte un dato; abrí solo el archivo o la sección necesaria. La metodología
+completa está en `metodologia.md`: consultá la sección que necesites en vez de
+releerla entera en cada iteración. Si no hay DIGEST (por ejemplo, una iteración
+de corrección de validación), leé los archivos que correspondan. Revisá el
+tablero de la fase actual.
 
 Tomá la única intención OPEN válida. Si no hay ninguna, creá exactamente una
 desde hechos VERIFIED o FAILED existentes, alineada al objetivo, con `cmd`,

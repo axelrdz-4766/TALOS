@@ -17,6 +17,7 @@
 | `scripts/progress_guard.py` | racha sin VERIFIED: aviso y corte por no-progreso |
 | `scripts/family_guard.py` | presupuesto de intentos fallidos por familia de primitiva |
 | `scripts/target_epoch.py` | detecta cambio de IP y marca hechos/intenciones de épocas anteriores |
+| `scripts/context_digest.py` | arma el digest de estado que se antepone al prompt |
 | `scripts/campaign_state.py` | escritura segura del grafo y validación con rollback |
 | `scripts/state_integrity.py` | manifiesto append-only de hechos e intenciones |
 | `scripts/hint.py` | registra pistas humanas y reanuda |
@@ -56,11 +57,12 @@
    de `find /`/`grep -R /`/`searchsploit -p` y truncado de la salida de bash que
    ve el modelo (inicio+fin), sin tocar el artefacto que el comando haya volcado
    a `logs/`.
-4. El agente lee `metodologia.md`, `STATE.md`, `FACTS.md`, `INTENTS.md`, ejecuta
-   **una** intención OPEN y actualiza los archivos. El grafo se escribe con
-   `campaign_state.py`; el runner guarda `logs/state-manifest.json` antes de
-   cada llamada a Pi y verifica después que no se hayan borrado hechos ni
-   reabierto intenciones.
+4. El runner antepone al prompt un `# DIGEST DE ESTADO` compacto
+   (`scripts/context_digest.py`). El agente lo usa como fuente primaria, lee
+   archivos/secciones solo si falta un dato, ejecuta **una** intención OPEN y
+   actualiza el estado. El grafo se escribe con `campaign_state.py`; el runner
+   guarda `logs/state-manifest.json` antes de cada llamada a Pi y verifica
+   después que no se hayan borrado hechos ni reabierto intenciones.
 5. `record_iteration.py` calcula deltas (hechos VERIFIED, DROPPED) y añade la
    fila a `metrics.md`. `progress_guard.py` mantiene la racha de iteraciones sin
    VERIFIED (excluyendo rechazos), inyecta una revisión de cobertura al alcanzar
