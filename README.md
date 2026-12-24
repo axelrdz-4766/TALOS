@@ -503,6 +503,8 @@ disciplina del operador.
 - [`docs/defensive-mapping.md`](docs/defensive-mapping.md): lectura defensiva.
 - [`docs/plan-artex-talos.md`](docs/plan-artex-talos.md): plan de implementación
   de ideas de ARTEX adaptadas a TALOS y metodología de recon v2.
+- [`docs/plan-recon-evidencia.md`](docs/plan-recon-evidencia.md): plan R/E para
+  recon sin pistas, auto-scope de vhosts, evidencia HTTP y verificación.
 
 ## Estructura
 

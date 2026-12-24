@@ -637,6 +637,10 @@ exacto y normalizado como ARTEX.
 Se deja como parking lot hasta que los findings web sean el cuello de botella
 de evidencia.
 
+Plan detallado y contratos propuestos en
+[`plan-recon-evidencia.md`](plan-recon-evidencia.md) (E1/E2). Sigue sin
+implementar; este plan no levanta el parking lot hasta que se apruebe.
+
 ### M3 — Escala (sólo si los datos lo piden)
 
 #### M3.1. Sandbox
