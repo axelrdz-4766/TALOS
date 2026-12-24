@@ -12,6 +12,9 @@
  *   full artifact in logs when the command tees.
  * - Frames bash/read results as untrusted data with a per-process nonce so
  *   target output is not confused with operator instructions.
+ * - Applies a conservative local tool policy: blocks host-destructive
+ *   commands in enforce mode, warns on out-of-scope network hosts, and logs
+ *   every policy decision to logs/tool-policy.log.
  *
  * Env:
  *   TALOS_BASH_TIMEOUT       per-command cap in seconds (default 180)
@@ -21,8 +24,13 @@
  *   TALOS_TOOL_WARN_AT       warn after N action calls (0=off, default 12)
  *   TALOS_BASH_RESULT_CHARS  max bash result chars shown to model (0=off, default 16000)
  *   TALOS_UNTRUSTED_BOUNDARY 1=enabled (default), 0=disabled
+ *   TALOS_TOOL_POLICY       enforce=block destructive commands (default),
+ *                           warn=only log/warn
  */
 import { randomBytes } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { isIP } from "node:net";
+import { dirname, resolve } from "node:path";
 import {
   isBashToolResult,
   isToolCallEventType,
@@ -50,10 +58,80 @@ const MAX_ACTION_CALLS = envLimit("TALOS_MAX_TOOL_CALLS", 16);
 const WARN_ACTION_CALLS = envLimit("TALOS_TOOL_WARN_AT", 12);
 const BASH_RESULT_CHARS = envLimit("TALOS_BASH_RESULT_CHARS", 16000);
 const UNTRUSTED_BOUNDARY = (process.env.TALOS_UNTRUSTED_BOUNDARY ?? "1").trim() !== "0";
+const TOOL_POLICY: "warn" | "enforce" =
+  (process.env.TALOS_TOOL_POLICY ?? "enforce").trim().toLowerCase() === "warn"
+    ? "warn"
+    : "enforce";
+const POLICY_LOG = resolve(process.cwd(), "logs", "tool-policy.log");
 const STARTED_AT = Date.now();
 
 const ACTION_TOOLS = new Set(["bash", "read"]);
 const UNTRUSTED_TOOLS = new Set(["bash", "read"]);
+
+const NETWORK_TOOLS = new Set([
+  "nmap",
+  "masscan",
+  "rustscan",
+  "naabu",
+  "curl",
+  "wget",
+  "ffuf",
+  "gobuster",
+  "feroxbuster",
+  "dirsearch",
+  "wfuzz",
+  "nc",
+  "ncat",
+  "netcat",
+  "socat",
+  "ssh",
+  "scp",
+  "sftp",
+  "sshpass",
+  "smbclient",
+  "smbmap",
+  "rpcclient",
+  "enum4linux",
+  "enum4linux-ng",
+  "nxc",
+  "netexec",
+  "crackmapexec",
+  "evil-winrm",
+]);
+const OUTPUT_VALUE_FLAGS = new Set([
+  "-o",
+  "-oX",
+  "-oN",
+  "-oG",
+  "-oA",
+  "-oJ",
+  "-oM",
+  "-w",
+  "--wordlist",
+  "--output",
+]);
+const FILE_EXTENSION =
+  /\.(?:txt|log|json|jsonl|ya?ml|xml|html?|php|py|sh|md|csv|png|jpe?g|gif|pdf|zip|gz|tgz|tar|7z|sql|db|out|conf|cfg|bak|old|list|lst|map|js|css|woff2?|ttf|ico|svg)$/i;
+const HOSTNAME =
+  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\.?$/i;
+const DESTRUCTIVE_RM_TARGETS = new Set([
+  "/",
+  "/*",
+  "//",
+  "/.",
+  "/..",
+  "~",
+  "$HOME",
+  "${HOME}",
+]);
+
+type ScopeData = {
+  loaded: boolean;
+  ips: Set<string>;
+  networks: Array<{ base: number; mask: number }>;
+  hosts: Set<string>;
+  wildcards: string[];
+};
 
 const ROOT_FIND = /\bfind\s+["']?\/(?:\s|["']|$)/;
 const ROOT_GREP =
@@ -62,10 +140,379 @@ const SEARCHSPLOIT_PATH = /\bsearchsploit\b[^\n;|&]*\s(?:-p|--path)(?=\s|$|=)/;
 
 const blockReason = (message: string) => ({ block: true, reason: message });
 
+const baseName = (token: string): string => token.replace(/^.*[\\/]/, "");
+
+const shellWords = (text: string): string[] => {
+  const words: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+  for (const ch of text) {
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && quote !== "'") {
+      escaped = true;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = null;
+      else current += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+      if (current) {
+        words.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current) words.push(current);
+  return words;
+};
+
+const splitShellSegments = (text: string): string[] => {
+  const segments: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+  for (const ch of text) {
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && quote !== "'") {
+      current += ch;
+      escaped = true;
+      continue;
+    }
+    if (quote) {
+      current += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === ";" || ch === "|" || ch === "&" || ch === "\n") {
+      if (current.trim()) segments.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) segments.push(current);
+  return segments;
+};
+
+const WRAPPERS = new Set([
+  "sudo",
+  "doas",
+  "env",
+  "timeout",
+  "nice",
+  "nohup",
+  "stdbuf",
+  "command",
+  "exec",
+  "time",
+]);
+const WRAPPER_VALUE_FLAGS: Record<string, Set<string>> = {
+  sudo: new Set([
+    "-u",
+    "-g",
+    "-C",
+    "-D",
+    "-h",
+    "-p",
+    "-r",
+    "-t",
+    "-U",
+    "--user",
+    "--group",
+    "--chdir",
+    "--host",
+    "--prompt",
+    "--role",
+    "--type",
+    "--other-user",
+  ]),
+  doas: new Set(["-u", "-C"]),
+  env: new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]),
+  timeout: new Set(["-s", "--signal", "-k", "--kill-after"]),
+  nice: new Set(["-n", "--adjustment"]),
+  stdbuf: new Set(["-i", "--input", "-o", "--output", "-e", "--error"]),
+};
+
+const stripWrappers = (tokens: string[]): string[] => {
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      i += 1;
+      continue;
+    }
+    const cmd = baseName(token).toLowerCase();
+    if (!WRAPPERS.has(cmd)) break;
+    i += 1;
+    while (i < tokens.length && tokens[i].startsWith("-")) {
+      const flag = tokens[i];
+      i += 1;
+      if (WRAPPER_VALUE_FLAGS[cmd]?.has(flag) && i < tokens.length) i += 1;
+    }
+    if (cmd === "timeout" && i < tokens.length) i += 1;
+  }
+  return tokens.slice(i);
+};
+
+const ipv4ToInt = (ip: string): number | null => {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const number = Number(part);
+    if (number > 255) return null;
+    value = value * 256 + number;
+  }
+  return value >>> 0;
+};
+
+const inIpv4Network = (ip: string, base: number, mask: number): boolean => {
+  const value = ipv4ToInt(ip);
+  if (value === null) return false;
+  const bits = mask === 0 ? 0 : (0xffffffff << (32 - mask)) >>> 0;
+  return ((value & bits) >>> 0) === ((base & bits) >>> 0);
+};
+
+const emptyScope = (): ScopeData => ({
+  loaded: false,
+  ips: new Set(["127.0.0.1", "::1", "0.0.0.0", "::"]),
+  networks: [{ base: 0x7f000000, mask: 8 }],
+  hosts: new Set(["localhost"]),
+  wildcards: [],
+});
+
+const readScope = (): ScopeData => {
+  const scope = emptyScope();
+  let text: string;
+  try {
+    text = readFileSync(resolve(process.cwd(), "TARGET.md"), "utf8");
+  } catch {
+    return scope;
+  }
+  scope.loaded = true;
+
+  const addHost = (raw: string): void => {
+    const host = raw.trim().toLowerCase().replace(/\.$/, "");
+    if (!host) return;
+    if (host.startsWith("*.")) {
+      scope.wildcards.push(host.slice(1));
+      return;
+    }
+    if (host.includes("*")) return;
+    scope.hosts.add(host);
+  };
+
+  const addAddress = (raw: string): void => {
+    const value = raw.trim();
+    if (!value) return;
+    if (value.includes("/")) {
+      const [address, rawMask] = value.split("/");
+      const mask = Number(rawMask);
+      const base = ipv4ToInt(address);
+      if (base !== null && Number.isInteger(mask) && mask >= 0 && mask <= 32) {
+        scope.networks.push({ base, mask });
+        return;
+      }
+      if (isIP(address)) {
+        scope.ips.add(address.toLowerCase());
+        return;
+      }
+      return;
+    }
+    if (isIP(value)) {
+      scope.ips.add(value.toLowerCase());
+      return;
+    }
+    addHost(value);
+  };
+
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/^\s*-\s*([^:]+):\s*(.*)$/);
+    if (!match) continue;
+    const key = match[1].trim().toUpperCase();
+    const value = match[2].trim();
+    if (!value) continue;
+    if (key === "IP" || key === "ATTACKER_IP") {
+      addAddress(value.split(/\s+/)[0]);
+      continue;
+    }
+    if (key === "HOSTNAME") {
+      for (const token of value.split(/[\s,]+/)) addHost(token);
+      continue;
+    }
+    if (key === "ALLOWED_IPS" || key === "VHOSTS") {
+      const cleaned = value.replace(/\([^)]*\)/g, "");
+      for (const token of cleaned.split(/[\s,]+/)) {
+        if (!token) continue;
+        if (key === "VHOSTS") addHost(token);
+        else addAddress(token);
+      }
+    }
+  }
+  return scope;
+};
+
+const isHostAllowed = (host: string, scope: ScopeData): boolean => {
+  const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!normalized) return true;
+  if (isIP(normalized)) {
+    if (scope.ips.has(normalized)) return true;
+    if (isIP(normalized) === 4) {
+      return scope.networks.some((network) =>
+        inIpv4Network(normalized, network.base, network.mask)
+      );
+    }
+    return false;
+  }
+  if (normalized === "localhost") return true;
+  if (/^127(?:\.\d{1,3}){1,3}$/.test(normalized)) return true;
+  if (scope.hosts.has(normalized)) return true;
+  return scope.wildcards.some(
+    (suffix) => normalized.endsWith(suffix) && normalized.length > suffix.length
+  );
+};
+
+const findOutOfScope = (command: string, scope: ScopeData): string[] => {
+  if (!scope.loaded) return [];
+  const out = new Set<string>();
+  const add = (raw: string): void => {
+    const host = raw.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (!host) return;
+    if (!isHostAllowed(host, scope)) out.add(host);
+  };
+
+  for (const segment of splitShellSegments(command)) {
+    const tokens = stripWrappers(shellWords(segment));
+    if (!tokens.length) continue;
+    const tool = baseName(tokens[0]).toLowerCase();
+    if (!NETWORK_TOOLS.has(tool) && !tool.startsWith("impacket-")) continue;
+
+    for (const match of segment.matchAll(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)) {
+      add(match[0]);
+    }
+
+    let skipNext = false;
+    for (let i = 1; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (skipNext) {
+        skipNext = false;
+        continue;
+      }
+      if (OUTPUT_VALUE_FLAGS.has(token)) {
+        skipNext = true;
+        continue;
+      }
+      if (token.startsWith("-")) continue;
+      if (/^https?:\/\//i.test(token)) {
+        try {
+          add(new URL(token).hostname);
+        } catch {
+          // Un URL incompleto no es motivo para romper la tool.
+        }
+        continue;
+      }
+      if (
+        (tokens[i - 1] === "--resolve" || tokens[i - 1] === "-resolve") &&
+        token.includes(":")
+      ) {
+        add(token.split(":")[0]);
+        continue;
+      }
+      const userHost = token.match(/^[^@\s]+@([A-Za-z0-9._-]+)(?::\d+)?$/);
+      if (userHost) {
+        add(userHost[1]);
+        continue;
+      }
+      let candidate = token;
+      const hostPort = candidate.match(/^([A-Za-z0-9._-]+):\d+$/);
+      if (hostPort) candidate = hostPort[1];
+      if (
+        candidate.includes("*") ||
+        candidate.includes("/") ||
+        candidate.includes("\\") ||
+        candidate.includes("=") ||
+        FILE_EXTENSION.test(candidate)
+      ) {
+        continue;
+      }
+      if (isIP(candidate) || HOSTNAME.test(candidate)) add(candidate);
+    }
+  }
+  return [...out].sort();
+};
+
+const detectDestructiveRule = (command: string): string | null => {
+  for (const segment of splitShellSegments(command)) {
+    const tokens = stripWrappers(shellWords(segment));
+    if (!tokens.length) continue;
+    const cmd = baseName(tokens[0]).toLowerCase();
+    const args = tokens.slice(1);
+    if (cmd === "rm") {
+      const targets = args.filter((arg) => !arg.startsWith("-"));
+      if (targets.some((target) => DESTRUCTIVE_RM_TARGETS.has(target))) return "rm-root";
+    }
+    if (
+      cmd === "dd" &&
+      args.some((arg) =>
+        /^of=\/dev\/(?:sd|nvme|hd|vd|xvd|disk|mmcblk|mapper|loop|md|dm-|block\/)/i.test(arg)
+      )
+    ) {
+      return "dd-device";
+    }
+    if (/^mkfs(?:\.|$)/i.test(cmd)) return "mkfs";
+    if (["shutdown", "reboot", "poweroff", "halt"].includes(cmd)) return "power-control";
+    if (cmd === "iptables" && args.some((arg) => arg === "-F" || arg === "--flush")) {
+      return "iptables-flush";
+    }
+  }
+  return null;
+};
+
+const destructiveDescription = (rule: string): string => {
+  switch (rule) {
+    case "rm-root":
+      return "rm con objetivo / o home";
+    case "dd-device":
+      return "dd escribiendo sobre un dispositivo de bloque";
+    case "mkfs":
+      return "mkfs sobre un dispositivo";
+    case "power-control":
+      return "apagado o reinicio del host";
+    case "iptables-flush":
+      return "iptables -F/--flush en el host";
+    default:
+      return rule;
+  }
+};
+
 export default function (pi: ExtensionAPI) {
   let actionCalls = 0;
   let warned = false;
   const warningIds = new Set<string>();
+  const policyWarnings = new Map<string, string[]>();
   const boundaryNonce = randomBytes(9).toString("hex");
 
   const wrapUntrusted = (text: string): string =>
@@ -75,6 +522,30 @@ export default function (pi: ExtensionAPI) {
       text,
       `<<<TALOS_UNTRUSTED_DATA_END nonce="${boundaryNonce}">>>`,
     ].join("\n");
+
+  const addPolicyWarning = (toolCallId: string, message: string): void => {
+    const current = policyWarnings.get(toolCallId) ?? [];
+    current.push(message);
+    policyWarnings.set(toolCallId, current);
+  };
+
+  const logPolicy = (
+    decision: "WARN" | "BLOCK",
+    rule: "destructive" | "scope",
+    command: string,
+    detail: string
+  ): void => {
+    try {
+      mkdirSync(dirname(POLICY_LOG), { recursive: true });
+      const line =
+        `${new Date().toISOString()} | ${decision} | ${rule} | ${detail} | ` +
+        `mode=${TOOL_POLICY} | cwd=${process.cwd()} | ` +
+        `cmd=${JSON.stringify(command.slice(0, 1000))}\n`;
+      appendFileSync(POLICY_LOG, line, "utf8");
+    } catch {
+      // La política es best-effort: no debe tumbar la ejecución de la tool.
+    }
+  };
 
   pi.on("tool_call", async (event) => {
     const isAction = ACTION_TOOLS.has(event.toolName);
@@ -114,6 +585,35 @@ export default function (pi: ExtensionAPI) {
           "Bloqueado por el guard de TALOS: `searchsploit -p` intenta copiar la ruta al " +
             "portapapeles y puede colgar la iteración. Usá `searchsploit -j <EDB-ID>` o " +
             "`exploit-fetch get <EDB-ID>`.",
+        );
+      }
+
+      const destructiveRule = detectDestructiveRule(command);
+      if (destructiveRule) {
+        const detail = `${destructiveRule}: ${destructiveDescription(destructiveRule)}`;
+        if (TOOL_POLICY === "enforce") {
+          logPolicy("BLOCK", "destructive", command, detail);
+          return blockReason(
+            `[TALOS POLICY] Bloqueado: comando destructivo sobre el host (${detail}). ` +
+              "Si esa operación es sobre el target, ejecutala dentro de ssh/PTY y no como " +
+              "comando local. Si no, cambiá el comando o pedí aprobación humana.",
+          );
+        }
+        logPolicy("WARN", "destructive", command, detail);
+        addPolicyWarning(
+          event.toolCallId,
+          `[TALOS POLICY] Comando destructivo local detectado (${detail}). ` +
+            "TALOS_TOOL_POLICY=warn no lo bloqueó; no lo repitas y revisá logs/tool-policy.log.",
+        );
+      }
+
+      const outOfScope = findOutOfScope(command, readScope());
+      if (outOfScope.length > 0) {
+        logPolicy("WARN", "scope", command, `hosts=${outOfScope.join(",")}`);
+        addPolicyWarning(
+          event.toolCallId,
+          `[TALOS POLICY] Scope: host(s) fuera de TARGET.md: ${outOfScope.join(", ")}. ` +
+            "El permiso de scope sigue en el gate de intención; corregí o justificá antes de insistir.",
         );
       }
 
@@ -193,6 +693,16 @@ export default function (pi: ExtensionAPI) {
         },
       ] as typeof content;
       warningIds.delete(event.toolCallId);
+      changed = true;
+    }
+
+    const policyMessages = policyWarnings.get(event.toolCallId);
+    if (policyMessages?.length) {
+      content = [
+        ...content,
+        { type: "text", text: `\n\n${policyMessages.join("\n\n")}` },
+      ] as typeof content;
+      policyWarnings.delete(event.toolCallId);
       changed = true;
     }
 

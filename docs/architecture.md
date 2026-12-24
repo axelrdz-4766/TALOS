@@ -26,7 +26,7 @@
 | `scripts/analyze.py` | genera `ANALYSIS.md` y el esqueleto de `POSTMORTEM.md` |
 | `scripts/review.sh` | arma `logs/review-context-*.md` para revisar una campaña |
 | `scripts/talos` | CLI corta (`talos --ip ... --name ... [--YOLO]`) |
-| `framework/extensions/bash-guard.ts` | guard de Pi: timeout, presupuesto de acciones, bloqueos, truncado y frontera no confiable con nonce |
+| `framework/extensions/bash-guard.ts` | guard de Pi: timeout, presupuesto de acciones, bloqueos, truncado, frontera no confiable con nonce y política de tool-call |
 | `tools/exploit-fetch` | search/copy/download de Exploit-DB al directorio de la caja |
 | `scripts/migrate_campaign.py` | convierte cajas legacy (bullets, tablas viejas) a SCHEMA 3 |
 | `scripts/report.py` | tabla agregada de campañas |
@@ -100,6 +100,24 @@ Eso añade `F-GATE-###` con tag `GATE_APROBADO` y cambia la celda de la intenci�
 `APROBADO:F-GATE-###`. La siguiente validación deja pasar la intención. El
 aprobado es por clase, no por operación suelta.
 
+## Política de tool-call
+
+`bash-guard.ts` aplica una política local y conservadora sobre los comandos
+bash antes de ejecutarlos. `TALOS_TOOL_POLICY=enforce` (default) bloquea
+comandos destructivos del host (`rm` sobre `/` o home, `dd` sobre dispositivos
+de bloque, `mkfs`, `shutdown`/`reboot`/`halt`, `iptables -F`); `warn` sólo los
+registra y avisa en el resultado. La detección busca comandos simples (con
+wrappers habituales como `sudo`, `doas`, `env`, `timeout`) y no entra en
+comillas: `ssh target 'rm -rf /'` no se bloquea como comando local.
+
+En ambos modos, un comando de herramienta de red (`nmap`, `curl`, `ffuf`,
+`ssh`, `nxc`, etc.) que nombra una IP o host fuera de `TARGET.md` produce un
+aviso de scope; el permiso real sigue en el gate de intención. Cada decisión
+se anexa a `logs/tool-policy.log` con timestamp, decisión, regla, modo, cwd y
+comando. Los avisos se agregan como `[TALOS POLICY]` fuera de la frontera de
+salida no confiable. Es una primera capa: el endurecimiento del scope y la
+aprobación por reglas más finas quedan para M2.3.
+
 ## Modelo proveedor-agnóstico
 
 El harness no hardcodea el LLM: `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING` vienen de
@@ -164,7 +182,8 @@ artefactos crudos (loot/logs) permanecen privados.
 - `tests/test_campaign_budget.py` y `tests/test_run_budget.py` cubren el ledger
   y el corte por tokens/USD; `tests/test_untrusted_boundary.py` carga la
   extensión con los helpers de Pi 1.10.0 (se omite si Pi/Node no están
-  instalados).
+  instalados). `tests/test_tool_policy.py` verifica denegaciones, avisos de
+  scope y el log con el mismo mecanismo.
 - `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
   `check-sanitized.sh`, `verify-evidence.sh`.
 - CI ejecuta lo mismo en cada push/PR.

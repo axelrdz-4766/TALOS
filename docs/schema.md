@@ -116,6 +116,20 @@ cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
 (OK/OFF), 10 (WARN) o 11 (BLOCK). Ninguno de estos archivos lo valida
 `validate.py`; los usan `run.sh`, `context_digest.py` y `analyze.py`.
 
+## logs/tool-policy.log
+
+Una línea por decisión de la política de `bash-guard.ts`:
+
+```text
+timestamp | WARN|BLOCK | destructive|scope | detalle | mode=enforce|warn | cwd=... | cmd="..."
+```
+
+El comando se trunca y se serializa con JSON; el archivo es privado de la
+campaña. `WARN` puede aparecer en `enforce` para el aviso de scope (M0.3 todavía
+no lo bloquea) y para los comandos destructivos sólo si el modo es `warn`.
+`BLOCK` sólo aparece por comandos destructivos en modo `enforce`. Los avisos de
+scope no reemplazan el gate de intención.
+
 ## Códigos de salida de validate.py
 
 - `0` — válido (puede haber avisos históricos).

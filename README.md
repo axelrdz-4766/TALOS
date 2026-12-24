@@ -238,6 +238,16 @@ ayuda completa.
   target sea dato y no instrucciones. `TALOS_UNTRUSTED_BOUNDARY=0` lo desactiva
   para depuración.
 
+La **política base de tool-call** vive en la misma extensión. Con
+`TALOS_TOOL_POLICY=enforce` (default) bloquea comandos destructivos locales
+como `rm -rf /`, `dd of=/dev/sd*`, `mkfs`, `shutdown`, `reboot` o
+`iptables -F`; con `warn` sólo los registra y avisa dentro del resultado. En
+ambos modos, un comando de red que nombra una IP/host fuera de `TARGET.md`
+genera un aviso de scope (el permiso de scope sigue en el gate de intención).
+Cada decisión queda en `logs/tool-policy.log` con timestamp, decisión, regla,
+modo y comando. El modelo recibe los avisos como `[TALOS POLICY]` fuera de la
+frontera de salida no confiable.
+
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
 (`TALOS_NO_PROGRESS_WARN`) escribe `logs/STUCK_REVIEW.md` y la antepone al

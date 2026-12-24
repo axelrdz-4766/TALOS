@@ -1,8 +1,8 @@
 # Plan de implementación — ideas de ARTEX adaptadas a TALOS
 
 Fecha: 2026-12-23
-Estado: M0.1 (presupuesto) y M0.2 (frontera no confiable) implementados;
-M0.3–M3 propuestos.
+Estado: M0.1 (presupuesto), M0.2 (frontera no confiable) y M0.3 (política
+base de tool-call) implementados; M1–M3 propuestos.
 Base: TALOS `main` en `94817dd`; referencia ARTEX v0.7.2 (2026-12-14)
 Decisión de presupuesto: tokens y USD (ambos).
 
@@ -333,6 +333,8 @@ sólo marcar `bash`, pero se acepta el costo de seguridad.
 
 #### M0.3. Política base de tool-call
 
+**Estado:** implementado (2026-12-23).
+
 **Problema:** el guard actual bloquea unos pocos patrones; no hay una política
 general de operaciones destructivas ni de scope en el momento de la tool.
 
@@ -356,6 +358,11 @@ general de operaciones destructivas ni de scope en el momento de la tool.
 
 **Riesgo:** falsos positivos; por eso la primera versión es conservadora y la
 política de scope empieza en modo aviso.
+
+**Decisión de implementación:** el default queda en `enforce` y `warn` se usa
+para una campaña de calibración. El plan sugería `warn` en la primera campaña;
+se priorizó no dejar expuesto el host mientras se observan falsos positivos.
+El scope sigue siendo aviso en ambos modos hasta M2.3.
 
 ### M1 — Reconocimiento y cobertura
 
