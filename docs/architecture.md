@@ -16,6 +16,7 @@
 | `scripts/record_iteration.py` | escribe la fila de métricas de la iteración |
 | `scripts/progress_guard.py` | racha sin VERIFIED: aviso y corte por no-progreso |
 | `scripts/family_guard.py` | presupuesto de intentos fallidos por familia de primitiva |
+| `scripts/target_epoch.py` | detecta cambio de IP y marca hechos/intenciones de épocas anteriores |
 | `scripts/campaign_state.py` | escritura segura del grafo y validación con rollback |
 | `scripts/state_integrity.py` | manifiesto append-only de hechos e intenciones |
 | `scripts/hint.py` | registra pistas humanas y reanuda |

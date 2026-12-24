@@ -51,6 +51,9 @@ padre:
   se reabre.
 - `F-001` es la raíz y la única fuente admitida en F1. El objetivo no se cita
   como fuente.
+- Si `TARGET_EPOCH` cambia, los hechos e intenciones de la época anterior no
+  son fuentes válidas. Re-baseliná desde F1 usando `F-001`; no intentes reutilizar
+  hechos de la IP anterior.
 
 ## Estado seguro
 - No reescribas a mano las tablas de `FACTS.md`, `INTENTS.md` o `DEADENDS.md`.

@@ -150,6 +150,10 @@ fi
 if [ "$TUI_MODE" -eq 1 ]; then
   echo "MODO TUI: Pi interactivo con el system prompt del harness." >&2
   echo "No pasa por el validador ni por gates automáticos; para eso usa el loop normal." >&2
+  epoch_out=$(python3 "$REPO_ROOT/scripts/target_epoch.py" ensure "$campaign" 2>/dev/null || true)
+  if [ -n "$epoch_out" ] && [ "$epoch_out" != "OK" ]; then
+    echo "TARGET: $epoch_out" >&2
+  fi
   python3 "$REPO_ROOT/scripts/validate.py" "$campaign" || true
   cd "$campaign" || exit 1
   exec "$PI_BIN" --no-context-files --no-extensions --no-mcp --no-skills \
@@ -193,6 +197,13 @@ PI_ARGS=(
 
 log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO ==="
 
+if [ "$DRY_RUN" -eq 0 ]; then
+  epoch_out=$(python3 "$REPO_ROOT/scripts/target_epoch.py" ensure "$campaign" 2>>"$LOG" || true)
+  if [ -n "$epoch_out" ] && [ "$epoch_out" != "OK" ]; then
+    log "TARGET: $epoch_out"
+  fi
+fi
+
 if [ "$DRY_RUN" -eq 0 ] && [ "$YOLO" -eq 1 ]; then
   q_autonomy=$(grep -m1 '^AUTONOMY:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
   if [ "${q_autonomy:-}" != "high" ]; then
@@ -206,13 +217,14 @@ if [ "$DRY_RUN" -eq 0 ]; then
   [ -f "$RUNMETA" ] || printf '# RUNMETA\n\n' > "$RUNMETA"
   pi_version=$("$PI_BIN" --version 2>/dev/null | head -1 || true)
   target_ip=$(grep -m1 '^TARGET:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  target_epoch=$(grep -m1 '^TARGET_EPOCH:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
   harness_commit=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
   harness_dirty=0
   if command -v git >/dev/null 2>&1 && [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null || true)" ]; then
     harness_dirty=1
   fi
-  printf '%s | target=%s provider=%s model=%s thinking=%s pi=%s yolo=%s commit=%s dirty=%s max_action=%s result_chars=%s no_progress=%s/%s family_fails=%s\n' \
-    "$(date -Is)" "${target_ip:-unknown}" "$PI_PROVIDER" "$PI_MODEL" "$PI_THINKING" "${pi_version:-unknown}" "$YOLO" \
+  printf '%s | target=%s epoch=%s provider=%s model=%s thinking=%s pi=%s yolo=%s commit=%s dirty=%s max_action=%s result_chars=%s no_progress=%s/%s family_fails=%s\n' \
+    "$(date -Is)" "${target_ip:-unknown}" "${target_epoch:-unknown}" "$PI_PROVIDER" "$PI_MODEL" "$PI_THINKING" "${pi_version:-unknown}" "$YOLO" \
     "$harness_commit" "$harness_dirty" "$TALOS_MAX_TOOL_CALLS" "$TALOS_BASH_RESULT_CHARS" \
     "$TALOS_NO_PROGRESS_WARN" "$TALOS_NO_PROGRESS_BLOCK" "$TALOS_FAMILY_FAILS" >> "$RUNMETA"
 fi

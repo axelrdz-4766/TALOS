@@ -33,3 +33,6 @@ Un lote nuevo del mismo barrido no cuenta como información nueva.
 En F6, antes del tablero clásico, hacé el inventario de servicios root:
 paquetes + versiones/CVEs, procesos root, systemd, D-Bus y polkit. Si hay
 PackageKit o un gestor de paquetes root, revisá `_playbooks/packagekit.md`.
+
+Si `TARGET_EPOCH` cambió, no uses hechos ni intenciones de la época anterior:
+re-baseline desde F1 usando F-001.

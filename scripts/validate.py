@@ -33,6 +33,7 @@ from campaign_lib import (  # noqa: E402
     read_table,
 )
 from state_integrity import compare_manifest  # noqa: E402
+from target_epoch import epoch_sets, load_epochs  # noqa: E402
 
 FACT_TAGS = {"VERIFIED", "FAILED", "PROVISIONAL", "GATE_APROBADO", "GATE_PENDIENTE"}
 SOURCE_OK = {"VERIFIED", "FAILED", "GATE_APROBADO"}
@@ -217,6 +218,21 @@ def load(campaign: Path) -> dict:
         for host in HTB_HOST_RE.findall(target.get(key, "")):
             allowed_hosts.add(host.lower())
 
+    stale_facts, stale_intents, epoch_error = epoch_sets(campaign)
+    epoch_data = None
+    if epoch_error:
+        errors.append(epoch_error)
+    else:
+        try:
+            epoch_data = load_epochs(campaign)
+        except ValueError as exc:
+            errors.append(str(exc))
+    if epoch_data and target_ip and str(epoch_data.get("current_ip", "")) != target_ip:
+        errors.append(
+            "TARGET.md cambió de IP; ejecutá scripts/target_epoch.py ensure y re-baséate en F1 "
+            "(los hechos de la época anterior quedarán no utilizables)"
+        )
+
     # ---------------- semantic checks ----------------
     open_intents: list[str] = []
     gate_pending: list[dict] = []
@@ -226,12 +242,16 @@ def load(campaign: Path) -> dict:
         if state_name == "OPEN":
             open_intents.append(iid)
         sources = parse_sources(it["sources"])
+        if state_name == "OPEN" and iid in stale_intents:
+            errors.append(f"{iid}: intención OPEN de una época anterior del target; descartala y re-baseline")
         if not sources:
             if state_name == "OPEN":
                 errors.append(f"{iid}: OPEN sin SOURCES")
             else:
                 warnings.append(f"{iid}: sin SOURCES (intento histórico)")
         for src in sources:
+            if state_name == "OPEN" and src in stale_facts:
+                errors.append(f"{iid}: fuente {src} es de una época anterior del target; re-baseline")
             fact = facts.get(src)
             if fact is None:
                 errors.append(f"{iid}: fuente inexistente {src}")

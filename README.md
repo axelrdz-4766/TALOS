@@ -191,6 +191,16 @@ dato, en vez de editar `STATE.md` a mano. La caja debe existir y no estar
 `DONE`; usar `--YOLO` en el siguiente `talos` para seguir auto-aprobando gates.
 El agente lee `HINTS.md` al arrancar cada iteración.
 
+### Reinicio/cambio de objetivo
+
+Si cambiás la IP de `TARGET.md`, `run.sh` detecta la época nueva al arrancar
+(`scripts/target_epoch.py`): registra `logs/target-epochs.json`, marca los
+hechos anteriores (salvo `F-001`) y las intenciones existentes como no
+utilizables, vuelve a `PHASE: F1`, limpia `FOOTHOLD/CREDS` y deja una nota en
+`NEXT`. El validador rechaza intenciones OPEN que citen hechos o IDs de la época
+anterior; hay que re-baselinar. Una caja `DONE` no se reabre automáticamente:
+para un objetivo nuevo conviene crear una campaña nueva.
+
 `talos` muestra un banner ASCII y colores en terminal (se apagan con
 `NO_COLOR=1` o al redirigir la salida). `--tui` no imprime el banner porque
 entrega la terminal a Pi. `talos --h` / `talos --help` muestran el banner y la

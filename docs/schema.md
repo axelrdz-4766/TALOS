@@ -10,7 +10,9 @@ guard de familias hay que migrarlas con `scripts/migrate_campaign.py`.
 
 `KEY: value` en la cabecera, antes del primer `##`. Claves obligatorias:
 `TARGET`, `PHASE`, `AUTONOMY`, `STATUS`. `SCHEMA` debe ser `3` (se acepta `2`
-legacy).
+legacy). `TARGET_EPOCH` es la época del objetivo (el runner la mantiene en
+`logs/target-epochs.json`; cuando cambia la IP de `TARGET.md`, los hechos e
+intenciones anteriores quedan no utilizables y hay que re-baseline desde F1).
 Secciones recomendadas: `## CAPS`, `## SESSIONS`, `## TUNNELS`,
 `## GATE_APROBADO`, `## LAST CMDS`.
 
