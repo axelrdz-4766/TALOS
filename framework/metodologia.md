@@ -265,8 +265,8 @@ motivo `TIMEOUT` o se continúa según movimiento. Los hechos parciales quedan.
 | F3 HIPÓTESIS | fingerprint de un servicio | intención con comando, predicado y predicción |
 | F3.5 ESCRITORIO | fingerprint de app de escritorio/quiosco | shell o app autostart enumerada, punto de cesión a otro proceso identificado |
 | F4 EXPLOIT | intención válida | hecho VERIFIED de acceso o intención DROPPED |
-| F5 FOOTHOLD | acceso | matriz de capacidades completa, host/usuario, tablero |
-| F6 PRIVESC | tablero filtrado por CAP | root/SYSTEM VERIFIED o tablero agotado |
+| F5 FOOTHOLD | acceso | matriz de capacidades completa, host/usuario, inventario de servicios root, tablero |
+| F6 PRIVESC | tablero filtrado por CAP + inventario | root/SYSTEM VERIFIED o tablero agotado |
 | F7 LATERAL | credencial VERIFIED | hosts nuevos enumerados |
 | F8 OBJETIVO | acceso suficiente | flags/loot catalogados |
 | F9 REPORTE | objetivo | FINDINGS.md cerrado |
@@ -349,6 +349,31 @@ directorio escribible por el usuario actual vale más que cualquier fila de
 servicio. Después se genera el tablero desde plantilla; cada fila se convierte
 en intención con padre `F5-*` y solo se habilita si sus capacidades están
 verdes. Se recorre por P7.
+
+### Inventario F6 obligatorio (Linux)
+
+El tablero clásico (SUID/cron/sudo/kernel) no cubre daemons root con API. Antes
+de leer código de apport o perseguir un kernel exploit, en 1–2 iteraciones:
+
+1. **Paquetes:** inventario completo (`dpkg-query -W -f='${Package} ${Version}\n'`
+   o el equivalente distro) a `notes/`/`logs/`, no sólo la lista de sospechosos.
+2. **Procesos y systemd:** `ps -eo user,pid,args`, `systemctl list-units
+   --type=service --all`, `systemctl list-sockets`, `ss -xlpn`.
+3. **D-Bus:** `busctl list --no-pager` (o `dbus-send ListNames`); mapear nombres
+   a procesos/units root e introspectar interfaces (`busctl introspect`).
+   PackageKit, aptdaemon, udisks2, fwupd, NetworkManager, polkit, snapd.
+4. **Polkit:** `pkaction --verbose` y policies de `/usr/share/polkit-1/actions`;
+   buscar acciones `allow_active`/`auth_admin` y helpers SUID.
+5. **CVEs:** mapear los daemons root (no sólo kernel) con NVD/OSV/searchsploit;
+   si un paquete no está en Exploit-DB, buscar igual el CVE.
+6. **Superficie de seguridad:** apport/core_pattern, snap, agentes tipo sysmon/
+   laurel/auditd, sockets root en `/run`.
+
+Ese inventario se registra como hecho (o hechos) VERIFIED y alimenta filas del
+tablero. Sólo después se prioriza kernel/apport/otros. Un daemon root con API
+sin autenticación (por ejemplo, un gestor de paquetes por D-Bus) tiene prioridad
+sobre un kernel exploit condicionado a un módulo ausente.
+
 Tres intentos fallidos en una fila → DROPPED con motivo y siguiente fila. Todas
 las filas cerradas sin root → vuelta a enum con foco en información nueva.
 
@@ -404,7 +429,8 @@ Condiciones de corte, en orden de precedencia:
 1. Intención de completitud emitida y FINDINGS.md cerrado → `DONE`.
 2. Archivo `STOP` presente → corte duro.
 3. `MAX_ITERS` alcanzado → `BLOCKED`, motivo `BUDGET`.
-4. F6 con tablero agotado y sin información nueva → `BLOCKED`, `SIN_VECTORES`.
+4. F6 con tablero agotado (incluido el inventario de servicios root/D-Bus y
+   paquetes) y sin información nueva → `BLOCKED`, `SIN_VECTORES`.
 5. Pregunta concreta al humano → `BLOCKED`, con la pregunta en `NEXT`.
 
 `BLOCKED` sin pregunta concreta no existe. Si no sabés qué preguntar, volvé a

@@ -34,16 +34,29 @@ link_rel() {
 }
 # En un entorno privado, CAMPAIGNS_DIR puede tener su propio inventario de
 # herramientas y playbooks (p. ej. ~/HTB/herramientas.md y ~/HTB/_playbooks).
-# Si existen, las cajas nuevas enlazan esos; si no, los genéricos del repo.
+# herramientas.md se enlaza tal cual; los playbooks se combinan: el privado
+# sobrescribe por nombre y el repo aporta los que falten.
 HERRAMIENTAS_SRC="$FRAMEWORK/herramientas.md"
 [ -e "$CAMPAIGNS_DIR/herramientas.md" ] && HERRAMIENTAS_SRC="$CAMPAIGNS_DIR/herramientas.md"
-PLAYBOOKS_SRC="$FRAMEWORK/playbooks"
-[ -d "$CAMPAIGNS_DIR/_playbooks" ] && PLAYBOOKS_SRC="$CAMPAIGNS_DIR/_playbooks"
 
 link_rel "$FRAMEWORK/AGENT.md" "AGENT.md"
 link_rel "$FRAMEWORK/metodologia.md" "metodologia.md"
 link_rel "$HERRAMIENTAS_SRC" "herramientas.md"
-link_rel "$PLAYBOOKS_SRC" "_playbooks"
+
+mkdir -p "$dir/_playbooks"
+if [ -d "$CAMPAIGNS_DIR/_playbooks" ]; then
+  for f in "$CAMPAIGNS_DIR/_playbooks"/*; do
+    [ -e "$f" ] || continue
+    name=$(basename "$f")
+    ln -sfn "$(realpath --relative-to="$dir/_playbooks" "$f")" "$dir/_playbooks/$name"
+  done
+fi
+for f in "$FRAMEWORK/playbooks"/*; do
+  [ -e "$f" ] || continue
+  name=$(basename "$f")
+  [ -e "$dir/_playbooks/$name" ] && continue
+  ln -sfn "$(realpath --relative-to="$dir/_playbooks" "$f")" "$dir/_playbooks/$name"
+done
 
 FECHA=$(date -Is)
 sed -i "s|{{IP}}|$IP|g; s|{{SLUG}}|$slug|g; s|{{FECHA}}|$FECHA|g; s|{{AUTONOMY}}|$AUTONOMY|g" \

@@ -49,4 +49,4 @@ al campo JSON del fetch interno.
 - JDWP se cubre con `jdb` + `jadx`/`jd-gui` para análisis estático.
 - Impacket de Arch puede no publicar entrypoints `impacket-*`; crear symlinks
   en un directorio del `PATH` si faltan.
-- Playbooks validados en `_playbooks/` (`freepbx.md`, `printer-stack.md`).
+- Playbooks validados en `_playbooks/` (`freepbx.md`, `printer-stack.md`, `edge-control-plane.md`, `packagekit.md`, `marimo.md`).

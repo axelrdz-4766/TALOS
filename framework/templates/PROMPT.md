@@ -21,3 +21,7 @@ Antes de barrer puertos/vhosts o declarar una superficie agotada con HTTP/SSRF,
 verificá la checklist de `_playbooks/edge-control-plane.md`: endpoints de
 estado internos, diferencial por código/tamaño/tipo y vhosts derivados del mapa.
 Un lote nuevo del mismo barrido no cuenta como información nueva.
+
+En F6, antes del tablero clásico, hacé el inventario de servicios root:
+paquetes + versiones/CVEs, procesos root, systemd, D-Bus y polkit. Si hay
+PackageKit o un gestor de paquetes root, revisá `_playbooks/packagekit.md`.

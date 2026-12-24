@@ -10,3 +10,5 @@ nuevo.
 - [freepbx.md](freepbx.md) — FreePBX/Asterisk (SQLi→RCE, privesc por incron/dahdi)
 - [printer-stack.md](printer-stack.md) — stack de impresión LPD/PJL (RCE → FS → FD relay)
 - [edge-control-plane.md](edge-control-plane.md) — edge HTTP/SSRF: mapa de upstreams, vhosts y endpoints de estado
+- [packagekit.md](packagekit.md) — PackageKit D-Bus / CVE-2026-41651 (TOCTOU de flags, misma conexión)
+- [marimo.md](marimo.md) — Marimo notebook: CVE-2026-39987, WebSocket pre-auth /terminal/ws
