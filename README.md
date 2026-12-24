@@ -368,6 +368,8 @@ disciplina del operador.
 - [`docs/lessons-learned.md`](docs/lessons-learned.md): defectos encontrados y
   correcciones (incluye lo que rompía la reproducibilidad).
 - [`docs/defensive-mapping.md`](docs/defensive-mapping.md): lectura defensiva.
+- [`docs/plan-artex-talos.md`](docs/plan-artex-talos.md): plan de implementación
+  de ideas de ARTEX adaptadas a TALOS y metodología de recon v2.
 
 ## Estructura
 
@@ -382,7 +384,7 @@ tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe.sh,
                ws-pty.py
 tests/         pruebas stdlib del harness
-docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva
+docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva, plan
 evidence/      exports sanitizados verificables
 config/        ejemplos de models.json/settings.json de Pi y harness.env
 ```
