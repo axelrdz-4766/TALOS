@@ -106,6 +106,13 @@ con el modelo `deepseek-v4-1-flash-1214-unrestricted` en
 instalado, cambiar de modelo es cambiar esas variables y añadir la entrada
 correspondiente en `models.json`.
 
+La credencial de `harness.env` (`VENICE_API_KEY`) tiene prioridad sobre una
+variable exportada en la shell, para que la key que usa Pi no pise la del
+harness. `RUNMETA.md` y el log guardan origen y huella SHA-256 corta sin
+exponer el secreto. Pi sigue priorizando `~/.pi/agent/auth.json`; antes de
+arrancar, `run.sh` compara la credencial que Pi resolvería y aborta si difiere
+de la configurada.
+
 ## Presupuesto y reanudación
 
 `MAX_ITERS`, `ITER_TIMEOUT` y el chequeo de errores del proveedor evitan que una

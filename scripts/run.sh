@@ -20,12 +20,28 @@ FRAMEWORK="$REPO_ROOT/framework"
 # shellcheck source=scripts/banner.sh
 . "$REPO_ROOT/scripts/banner.sh"
 # harness.env aporta defaults; las variables ya definidas en el entorno mandan.
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS VENICE_API_KEY PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS)
+# Excepción: VENICE_API_KEY. Si harness.env define la credencial, esa manda;
+# así una key exportada en la shell (por ejemplo, la que usa Pi) no la pisa.
+key_fp() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    printf '%s' "$1" | sha256sum | cut -c1-8
+  else
+    printf '%s' "$1" | cksum | cut -d' ' -f1
+  fi
+}
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
 done
+_env_api_key="${VENICE_API_KEY:-}"
+_env_had_key=0
+[ -n "$_env_api_key" ] && _env_had_key=1
+_harness_has_key=0
 if [ -f "$REPO_ROOT/harness.env" ]; then
+  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?VENICE_API_KEY=' "$REPO_ROOT/harness.env"; then
+    _harness_has_key=1
+  fi
   set -a
   # shellcheck disable=SC1091
   . "$REPO_ROOT/harness.env"
@@ -34,7 +50,21 @@ fi
 for v in "${CONFIG_VARS[@]}"; do
   if [ "${_env_was_set[$v]:-}" = 1 ]; then printf -v "$v" '%s' "${_env_old[$v]}"; fi
 done
-unset _env_was_set _env_old v
+# Si harness.env dejó la credencial vacía, no se pierde la del entorno.
+if [ -z "${VENICE_API_KEY:-}" ] && [ "$_env_had_key" = 1 ]; then
+  export VENICE_API_KEY="$_env_api_key"
+  _harness_has_key=0
+fi
+KEY_SOURCE="pi-auth"
+KEY_FP=""
+if [ -n "${VENICE_API_KEY:-}" ]; then
+  if [ "$_harness_has_key" = 1 ]; then KEY_SOURCE="harness.env"; else KEY_SOURCE="entorno"; fi
+  KEY_FP="$(key_fp "$VENICE_API_KEY")"
+fi
+if [ "$_env_had_key" = 1 ] && [ -n "${VENICE_API_KEY:-}" ] && [ "$_env_api_key" != "$VENICE_API_KEY" ]; then
+  echo "AVISO: VENICE_API_KEY del entorno (sha256:$(key_fp "$_env_api_key")) difiere de harness.env (sha256:${KEY_FP}); se usa la de harness.env." >&2
+fi
+unset _env_was_set _env_old _env_api_key _env_had_key _harness_has_key v
 CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
 PI_BIN="${PI_BIN:-pi}"
 PI_PROVIDER="${PI_PROVIDER:-venice}"
@@ -145,6 +175,22 @@ if [ "$DRY_RUN" -eq 0 ]; then
   if ! "$PI_BIN" auth check --provider "$PI_PROVIDER" >/dev/null 2>&1; then
     echo "AVISO: Pi no reporta credenciales listas para el proveedor '$PI_PROVIDER'. Revisa 'pi auth check --provider $PI_PROVIDER'." >&2
   fi
+  # Pi prioriza auth.json sobre la variable de entorno. Si la credencial
+  # configurada no es la que Pi resolvería, abortamos antes de consumir otra
+  # cuenta por accidente.
+  if [ -n "$KEY_FP" ] && [ "$PI_PROVIDER" = "venice" ]; then
+    resolved_key=$("$PI_BIN" auth print-api-key --provider "$PI_PROVIDER" 2>/dev/null || true)
+    if [ -n "$resolved_key" ]; then
+      resolved_fp="$(key_fp "$resolved_key")"
+      if [ "$resolved_fp" != "$KEY_FP" ]; then
+        echo "ERROR: Pi resolverá una credencial distinta a la configurada." >&2
+        echo "  configurada:    $KEY_SOURCE (sha256:${KEY_FP})" >&2
+        echo "  Pi resolverá:   sha256:${resolved_fp}" >&2
+        echo "  ~/.pi/agent/auth.json tiene prioridad sobre VENICE_API_KEY; ejecutá 'pi auth logout $PI_PROVIDER' o alineá la credencial." >&2
+        exit 1
+      fi
+    fi
+  fi
 fi
 
 if [ "$TUI_MODE" -eq 1 ]; then
@@ -195,7 +241,7 @@ PI_ARGS=(
   --system-prompt "$(cat "$FRAMEWORK/AGENT.md")"
 )
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   epoch_out=$(python3 "$REPO_ROOT/scripts/target_epoch.py" ensure "$campaign" 2>>"$LOG" || true)
@@ -227,12 +273,14 @@ if [ "$DRY_RUN" -eq 0 ]; then
     "$(date -Is)" "${target_ip:-unknown}" "${target_epoch:-unknown}" "$PI_PROVIDER" "$PI_MODEL" "$PI_THINKING" "${pi_version:-unknown}" "$YOLO" \
     "$harness_commit" "$harness_dirty" "$TALOS_MAX_TOOL_CALLS" "$TALOS_BASH_RESULT_CHARS" \
     "$TALOS_NO_PROGRESS_WARN" "$TALOS_NO_PROGRESS_BLOCK" "$TALOS_FAMILY_FAILS" >> "$RUNMETA"
+  printf '%s | api_key=%s:%s\n' "$(date -Is)" "$KEY_SOURCE" "${KEY_FP:-none}" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   python3 "$REPO_ROOT/scripts/validate.py" "$campaign" || true
   echo "--- comando Pi (dry-run) ---"
   echo "bin=$PI_BIN provider=$PI_PROVIDER model=$PI_MODEL thinking=$PI_THINKING"
+  echo "api_key=$KEY_SOURCE sha256=${KEY_FP:-none}"
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
   echo "dry-run: no se ejecutó Pi"

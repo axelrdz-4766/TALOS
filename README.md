@@ -98,18 +98,28 @@ El harness no hardcodea modelo ni API key. La configuración vive en
 - `PI_PROVIDER=venice`
 - `PI_MODEL=deepseek-v4-1-flash-1214-unrestricted`
 - `PI_THINKING=medium`
-- `VENICE_API_KEY=...` (o `pi /login` / `pi auth login <provider> --api-key`)
+- `VENICE_API_KEY=...` (si está definida en `harness.env`, manda sobre una
+  `VENICE_API_KEY` exportada en la shell; si no, Pi usa la del entorno o una
+  credencial guardada con `pi /login` / `pi auth login <provider> --api-key`)
 
 El modelo debe existir en `~/.pi/agent/models.json` (ejemplo en
 `config/pi-models.example.json`); `~/.pi/agent/settings.json` lo fija como
 default (ejemplo en `config/pi-settings.example.json`). El modelo configurado se
-usa en **todas** las iteraciones de una campaña. Cada arranque queda registrado
-en `RUNMETA.md` con proveedor, modelo, thinking, versión de Pi, si fue YOLO,
-target, commit y estado dirty del harness, y los límites de presupuesto vigentes.
-Para cambiarlo se edita `harness.env`, se pasa por entorno o se usa
-`talos --model/--provider`; el cambio aplica a toda la corrida. No hay fallback
-automático: si el proveedor falla o se queda sin créditos, el loop termina
-`BLOCKED` con el motivo y el estado queda guardado.
+usa en **todas** las iteraciones de una campaña. La credencial usada queda
+auditada sin exponerla: `talos --dry-run` y `RUNMETA.md` muestran su origen
+(`harness.env` o `entorno`) y los primeros 8 hex de su SHA-256. Si el entorno
+trae una key distinta de la de `harness.env`, `run.sh` avisa y usa la de
+`harness.env`. Si Pi tiene una credencial guardada en `~/.pi/agent/auth.json`,
+esa tiene prioridad: `run.sh` compara la huella y se detiene si no coincide
+con la configurada, para no consumir otra cuenta por error.
+
+Cada arranque queda registrado en `RUNMETA.md` con proveedor, modelo, thinking,
+versión de Pi, si fue YOLO, target, commit y estado dirty del harness, y los
+límites de presupuesto vigentes. Para cambiar el modelo, proveedor o thinking
+se edita `harness.env`, se pasa por entorno o se usa `talos --model/--provider`;
+el cambio aplica a toda la corrida. No hay fallback automático: si el proveedor
+falla o se queda sin créditos, el loop termina `BLOCKED` con el motivo y el
+estado queda guardado.
 
 En el repo público **no** se incluye `harness.env` ni la API key: cada usuario
 copia los ejemplos y pone su propia credencial. `harness.env`, `campaigns/`,

@@ -33,6 +33,12 @@ como guía para no repetirlos.
 7. **Contradicción de batching.** `AGENT.md` permitía 3–5 intenciones por
    iteración y la metodología exigía una. Se fijó una intención por iteración y el
    validador rechaza más de una OPEN.
+8. **La key de la shell pisaba la de `harness.env`.** `run.sh` restauraba
+   cualquier variable ya definida, incluida `VENICE_API_KEY`; si la shell tenía
+   exportada la key de Pi (o de otra cuenta), Pi consumía esa y no la del
+   harness sin aviso. Ahora la key de `harness.env` manda, `run.sh` avisa si
+   había otra, registra origen y huella sin exponerla, y compara la credencial
+   que resolvería Pi (`auth.json` tiene prioridad) para abortar si no coincide.
 
 ## Diseño del agente
 
