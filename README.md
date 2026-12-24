@@ -202,6 +202,16 @@ ayuda completa.
 - bloquea `find /`, `grep -R /` y `searchsploit -p` (este último intenta usar
   xclip y puede colgar la iteración).
 
+Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
+VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
+(`TALOS_NO_PROGRESS_WARN`) escribe `logs/STUCK_REVIEW.md` y la antepone al
+prompt de la iteración siguiente para forzar una auditoría de cobertura; a las
+8 (`TALOS_NO_PROGRESS_BLOCK`) marca `STATUS: BLOCKED` con
+`SIN_PROGRESO` y una pregunta concreta. La racha se reinicia con un VERIFIED
+nuevo o un cambio de fase, y al reanudar tras un bloqueo del guard se limpia
+para dar lugar a la intervención humana. El estado vive en
+`logs/progress.json` de la caja.
+
 Para buscar y traer exploits de Exploit-DB:
 
 ```bash

@@ -11,7 +11,8 @@
 # Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS,
 #            ITER_TIMEOUT, CAMPAIGNS_DIR, AUTONOMY, WORDLISTS,
 #            PI_TOOL_OUTPUT_CHARS, TALOS_MAX_TOOL_CALLS, TALOS_TOOL_WARN_AT,
-#            TALOS_BASH_RESULT_CHARS.
+#            TALOS_BASH_RESULT_CHARS, TALOS_NO_PROGRESS_WARN,
+#            TALOS_NO_PROGRESS_BLOCK.
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -19,7 +20,7 @@ FRAMEWORK="$REPO_ROOT/framework"
 # shellcheck source=scripts/banner.sh
 . "$REPO_ROOT/scripts/banner.sh"
 # harness.env aporta defaults; las variables ya definidas en el entorno mandan.
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS VENICE_API_KEY PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS VENICE_API_KEY PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -48,7 +49,10 @@ TALOS_TOOL_RESERVE="${TALOS_TOOL_RESERVE:-60}"
 TALOS_MAX_TOOL_CALLS="${TALOS_MAX_TOOL_CALLS:-16}"
 TALOS_TOOL_WARN_AT="${TALOS_TOOL_WARN_AT:-12}"
 TALOS_BASH_RESULT_CHARS="${TALOS_BASH_RESULT_CHARS:-16000}"
+TALOS_NO_PROGRESS_WARN="${TALOS_NO_PROGRESS_WARN:-4}"
+TALOS_NO_PROGRESS_BLOCK="${TALOS_NO_PROGRESS_BLOCK:-8}"
 export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS
+export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
 
@@ -73,7 +77,8 @@ uso:
 Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
 Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            CAMPAIGNS_DIR, AUTONOMY, WORDLISTS, PI_TOOL_OUTPUT_CHARS,
-           TALOS_MAX_TOOL_CALLS, TALOS_TOOL_WARN_AT, TALOS_BASH_RESULT_CHARS.
+           TALOS_MAX_TOOL_CALLS, TALOS_TOOL_WARN_AT, TALOS_BASH_RESULT_CHARS,
+           TALOS_NO_PROGRESS_WARN, TALOS_NO_PROGRESS_BLOCK.
 EOF
 }
 
@@ -201,6 +206,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
+progress_reset=$(python3 "$REPO_ROOT/scripts/progress_guard.py" --start "$campaign" 2>>"$LOG" || true)
+if [ -n "$progress_reset" ] && [ "$progress_reset" != "NOOP" ]; then
+  log "NO-PROGRESO: $progress_reset (se reinicia la racha tras un bloqueo por no-progreso)"
+fi
+
 rejects=0
 for ((i = 1; i <= MAX_ITERS; i++)); do
   [ -f "$campaign/STOP" ] && { log "STOP presente; fin."; break; }
@@ -263,6 +273,13 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     fi
   fi
 
+  if [ "$reject_this" -eq 0 ] && [ -s "$campaign/logs/STUCK_REVIEW.md" ]; then
+    { cat "$campaign/logs/STUCK_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.stuck"
+    mv "$prompt_file.stuck" "$prompt_file"
+    rm -f "$campaign/logs/STUCK_REVIEW.md"
+    log "NO-PROGRESO: revisión de cobertura agregada al prompt de la iteración $i"
+  fi
+
   { echo "=== ITER $i $(date -Is) ==="; echo "--- prompt ---"; cat "$prompt_file"; } >>"$LOG"
 
   before_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
@@ -294,6 +311,25 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$reason (ver $LOG)"
     log "STOP: $reason. STATUS=BLOCKED. Estado guardado; reanuda con el mismo modelo cuando se resuelva."
     break
+  fi
+
+  progress="$(python3 "$REPO_ROOT/scripts/progress_guard.py" "$campaign" "$before_stats" "$after_stats" "$reject_this" 2>>"$LOG" || true)"
+  if [ -n "$progress" ]; then
+    p_verdict=""; p_streak=""; p_phase=""
+    read -r p_verdict p_streak p_phase <<< "$progress" || true
+    case "${p_verdict:-}" in
+      BLOCK)
+        p_phase="${p_phase:-$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)}"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "SIN_PROGRESO: ${p_streak:-?} iteraciones sin hecho VERIFIED (fase ${p_phase:-—})"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" NEXT "SIN_PROGRESO en ${p_phase:-—}: ¿reviso cobertura/cambio de primitiva o aportás una pista concreta?"
+        log "STOP: SIN_PROGRESO (${p_streak:-?} iteraciones sin VERIFIED). Estado guardado."
+        break
+        ;;
+      WARN)
+        log "NO-PROGRESO: ${p_streak:-?} iteraciones sin VERIFIED; la próxima iteración llevará revisión de cobertura obligatoria."
+        ;;
+    esac
   fi
 done
 

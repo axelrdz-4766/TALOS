@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""End-to-end test of the no-progress guard wired into run.sh.
+
+Uses a fake Pi binary that exits without changing state. After the configured
+number of zero-VERIFIED iterations the loop must inject the review prompt and
+then stop with STATUS=BLOCKED / SIN_PROGRESO.
+"""
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+NEW_TARGET = REPO / "scripts" / "new-target.sh"
+RUN = REPO / "scripts" / "run.sh"
+
+
+class RunLoopNoProgressTests(unittest.TestCase):
+    def test_loop_blocks_after_no_progress_threshold(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            campaigns = tmp_path / "campaigns"
+            campaigns.mkdir()
+            fake_pi = tmp_path / "fake-pi"
+            fake_pi.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            fake_pi.chmod(fake_pi.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            env = {
+                **os.environ,
+                "CAMPAIGNS_DIR": str(campaigns),
+                "PI_BIN": str(fake_pi),
+                "NO_COLOR": "1",
+                "MAX_ITERS": "10",
+                "TALOS_NO_PROGRESS_WARN": "2",
+                "TALOS_NO_PROGRESS_BLOCK": "3",
+            }
+            created = subprocess.run(
+                ["bash", str(NEW_TARGET), "10.0.0.5", "loopbox"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+            )
+            self.assertEqual(created.returncode, 0, created.stderr)
+            campaign = campaigns / "loopbox"
+
+            proc = subprocess.run(
+                ["bash", str(RUN), str(campaign)],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            state = (campaign / "STATE.md").read_text(encoding="utf-8")
+            self.assertIn("STATUS: BLOCKED", state)
+            self.assertIn("SIN_PROGRESO", state)
+            self.assertIn("NEXT: SIN_PROGRESO", state)
+            logs = "\n".join(
+                path.read_text(encoding="utf-8", errors="replace")
+                for path in sorted((campaign / "logs").glob("loop-*.log"))
+            )
+            self.assertIn("NO-PROGRESO: revisión de cobertura agregada", logs)
+            self.assertIn("STOP: SIN_PROGRESO", logs)
+            self.assertIn("=== ITER 3", logs)
+            self.assertNotIn("=== ITER 4", logs)
+            progress = campaign / "logs" / "progress.json"
+            self.assertTrue(progress.exists())
+            self.assertIn('"blocked": true', progress.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

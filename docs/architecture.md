@@ -53,7 +53,9 @@
 4. El agente lee `metodologia.md`, `STATE.md`, `FACTS.md`, `INTENTS.md`, ejecuta
    **una** intención OPEN y actualiza los archivos.
 5. `record_iteration.py` calcula deltas (hechos VERIFIED, DROPPED) y añade la
-   fila a `metrics.md`.
+   fila a `metrics.md`. `progress_guard.py` mantiene la racha de iteraciones sin
+   VERIFIED (excluyendo rechazos), inyecta una revisión de cobertura al alcanzar
+   el umbral blando y para con `SIN_PROGRESO` al alcanzar el duro.
 6. Si Pi devuelve rc != 0 o el stream crudo indica falta de modelos/credenciales/
    crédito/429/timeout, `run.sh` marca `STATUS: BLOCKED` con el motivo y para.
 7. Al salir del loop, `analyze.py` actualiza `ANALYSIS.md` y crea el esqueleto de

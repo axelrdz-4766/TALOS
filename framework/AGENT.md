@@ -110,6 +110,9 @@ como `GATE_APROBADO` automático.
 - La salida de bash que ves se trunca a ~16k caracteres (inicio y fin) por
   defecto (`TALOS_BASH_RESULT_CHARS`). El log completo sólo queda si lo
   redirigís con tee; para el detalle usá grep/read sobre el artefacto.
+- Si el prompt arranca con "Revisión obligatoria por no-progreso", respetala:
+  no repitas el mismo barrido; hacé la auditoría de cobertura o dejá
+  `STATUS: BLOCKED` con la pregunta concreta.
 - Cap por comando: 120-180 s, con `timeout` explícito. Antes de un barrido masivo
   (p. ej. 65k puertos vía SSRF), medí la tasa con una muestra y estimá el tiempo;
   si no cabe, usá lista acotada (top-ports/curadas) o partí en lotes con
