@@ -9,6 +9,7 @@
 | `framework/templates/` | estado inicial de una caja (FACTS, INTENTS, STATE, ...) |
 | `framework/playbooks/` | recetas validadas por producto |
 | `scripts/run.sh` | orquestador: valida, lanza Pi, mide, para en gate/error |
+| `scripts/campaign_budget.py` | ledger de gasto (`logs/spend.jsonl`) y presupuesto acumulado de campaña |
 | `scripts/validate.py` | única implementación de las reglas estructurales |
 | `scripts/new-target.sh` | crea carpeta, enlaza framework y rellena TARGET/STATE |
 | `scripts/pi_runner.py` | ejecuta Pi en `--mode json`, streamea eventos a la terminal, guarda JSONL crudo y métricas |
@@ -25,7 +26,7 @@
 | `scripts/analyze.py` | genera `ANALYSIS.md` y el esqueleto de `POSTMORTEM.md` |
 | `scripts/review.sh` | arma `logs/review-context-*.md` para revisar una campaña |
 | `scripts/talos` | CLI corta (`talos --ip ... --name ... [--YOLO]`) |
-| `framework/extensions/bash-guard.ts` | guard de Pi: cap de timeout, deadline de iteración y bloqueo de `find /` |
+| `framework/extensions/bash-guard.ts` | guard de Pi: timeout, presupuesto de acciones, bloqueos, truncado y frontera no confiable con nonce |
 | `tools/exploit-fetch` | search/copy/download de Exploit-DB al directorio de la caja |
 | `scripts/migrate_campaign.py` | convierte cajas legacy (bullets, tablas viejas) a SCHEMA 3 |
 | `scripts/report.py` | tabla agregada de campañas |
@@ -57,7 +58,9 @@
    de cada tool: timeout de bash, tope de llamadas de acción (bash/read), bloqueo
    de `find /`/`grep -R /`/`searchsploit -p` y truncado de la salida de bash que
    ve el modelo (inicio+fin), sin tocar el artefacto que el comando haya volcado
-   a `logs/`.
+   a `logs/`. Además envuelve los resultados de `bash`/`read` con marcadores
+   `TALOS_UNTRUSTED_DATA` y un nonce por proceso, para que el contenido del
+   target se trate como dato y no como instrucciones.
 4. El runner antepone al prompt un `# DIGEST DE ESTADO` compacto
    (`scripts/context_digest.py`). El agente lo usa como fuente primaria, lee
    archivos/secciones solo si falta un dato, ejecuta **una** intención OPEN y
@@ -121,6 +124,16 @@ campaña quede colgada. Cuando la API se queda sin créditos, `STATE.md` queda c
 escritos se conservan. Al reanudar con crédito, el loop retoma desde la única
 intención OPEN o crea una nueva si no hay.
 
+Además, `run.sh` configura el presupuesto acumulado de la campaña en
+`logs/budget.json` (`TALOS_CAMPAIGN_BUDGET_TOKENS`,
+`TALOS_CAMPAIGN_BUDGET_USD`, `TALOS_CAMPAIGN_WARN_PCT`). Cada iteración se
+anota en `logs/spend.jsonl` con tokens, cache, costo, modelo y resultado; al
+importar una campaña existente se reconstruye desde los `logs/pi-*.jsonl`.
+Antes de cada llamada a Pi, `campaign_budget.py check` devuelve `OK`, `WARN`
+(≥80 % por defecto) o `BLOCK` (≥100 % en tokens o USD). El bloqueo deja
+`STATUS: BLOCKED`, `BLOCKERS: BUDGET:CAMPAÑA (...)` y no lanza otra iteración.
+El digest y `ANALYSIS.md` muestran gasto, remanente y costo por hecho VERIFIED.
+
 ## Observabilidad y aprendizaje
 
 - **Streaming:** el loop escribe en la terminal lo que Pi piensa y ejecuta mientras
@@ -148,6 +161,10 @@ artefactos crudos (loot/logs) permanecen privados.
 
 - `tests/test_validate.py` cubre esquema, fuentes, PROVISIONAL, ciclos, doble
   OPEN, gates, scope, etc.
+- `tests/test_campaign_budget.py` y `tests/test_run_budget.py` cubren el ledger
+  y el corte por tokens/USD; `tests/test_untrusted_boundary.py` carga la
+  extensión con los helpers de Pi 1.10.0 (se omite si Pi/Node no están
+  instalados).
 - `make check`: unittest, `bash -n`, shellcheck (si está), `py_compile`,
   `check-sanitized.sh`, `verify-evidence.sh`.
 - CI ejecuta lo mismo en cada push/PR.

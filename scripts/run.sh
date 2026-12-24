@@ -12,7 +12,9 @@
 #            ITER_TIMEOUT, CAMPAIGNS_DIR, AUTONOMY, WORDLISTS,
 #            PI_TOOL_OUTPUT_CHARS, TALOS_MAX_TOOL_CALLS, TALOS_TOOL_WARN_AT,
 #            TALOS_BASH_RESULT_CHARS, TALOS_NO_PROGRESS_WARN,
-#            TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS.
+#            TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS,
+#            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
+#            TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY.
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -29,7 +31,7 @@ key_fp() {
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
 }
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -82,8 +84,12 @@ TALOS_BASH_RESULT_CHARS="${TALOS_BASH_RESULT_CHARS:-16000}"
 TALOS_NO_PROGRESS_WARN="${TALOS_NO_PROGRESS_WARN:-4}"
 TALOS_NO_PROGRESS_BLOCK="${TALOS_NO_PROGRESS_BLOCK:-8}"
 TALOS_FAMILY_FAILS="${TALOS_FAMILY_FAILS:-5}"
+TALOS_CAMPAIGN_BUDGET_TOKENS="${TALOS_CAMPAIGN_BUDGET_TOKENS:-0}"
+TALOS_CAMPAIGN_BUDGET_USD="${TALOS_CAMPAIGN_BUDGET_USD:-0}"
+TALOS_CAMPAIGN_WARN_PCT="${TALOS_CAMPAIGN_WARN_PCT:-80}"
 export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS
 export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
+export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
 
@@ -110,7 +116,9 @@ Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
 Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            CAMPAIGNS_DIR, AUTONOMY, WORDLISTS, PI_TOOL_OUTPUT_CHARS,
            TALOS_MAX_TOOL_CALLS, TALOS_TOOL_WARN_AT, TALOS_BASH_RESULT_CHARS,
-           TALOS_NO_PROGRESS_WARN, TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS.
+           TALOS_NO_PROGRESS_WARN, TALOS_NO_PROGRESS_BLOCK, TALOS_FAMILY_FAILS,
+           TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
+           TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY.
 EOF
 }
 
@@ -244,6 +252,14 @@ PI_ARGS=(
 log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
+  budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
+    --max-tokens "$TALOS_CAMPAIGN_BUDGET_TOKENS" \
+    --max-usd "$TALOS_CAMPAIGN_BUDGET_USD" \
+    --warn-pct "$TALOS_CAMPAIGN_WARN_PCT" 2>&1) || {
+    echo "ERROR: presupuesto de campaña inválido: $budget_cfg" >&2
+    exit 1
+  }
+  log "PRESUPUESTO: $budget_cfg"
   epoch_out=$(python3 "$REPO_ROOT/scripts/target_epoch.py" ensure "$campaign" 2>>"$LOG" || true)
   if [ -n "$epoch_out" ] && [ "$epoch_out" != "OK" ]; then
     log "TARGET: $epoch_out"
@@ -274,6 +290,8 @@ if [ "$DRY_RUN" -eq 0 ]; then
     "$harness_commit" "$harness_dirty" "$TALOS_MAX_TOOL_CALLS" "$TALOS_BASH_RESULT_CHARS" \
     "$TALOS_NO_PROGRESS_WARN" "$TALOS_NO_PROGRESS_BLOCK" "$TALOS_FAMILY_FAILS" >> "$RUNMETA"
   printf '%s | api_key=%s:%s\n' "$(date -Is)" "$KEY_SOURCE" "${KEY_FP:-none}" >> "$RUNMETA"
+  printf '%s | campaign_budget tokens=%s usd=%s warn_pct=%s\n' "$(date -Is)" \
+    "$TALOS_CAMPAIGN_BUDGET_TOKENS" "$TALOS_CAMPAIGN_BUDGET_USD" "$TALOS_CAMPAIGN_WARN_PCT" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -281,6 +299,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "--- comando Pi (dry-run) ---"
   echo "bin=$PI_BIN provider=$PI_PROVIDER model=$PI_MODEL thinking=$PI_THINKING"
   echo "api_key=$KEY_SOURCE sha256=${KEY_FP:-none}"
+  echo "campaign_budget tokens=$TALOS_CAMPAIGN_BUDGET_TOKENS usd=$TALOS_CAMPAIGN_BUDGET_USD warn_pct=$TALOS_CAMPAIGN_WARN_PCT"
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
   echo "dry-run: no se ejecutó Pi"
@@ -319,6 +338,27 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
         log "STATE pide parar ($status); fin."
         break
       fi
+      ;;
+  esac
+
+  budget_out=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" check "$campaign" 2>>"$LOG")
+  budget_rc=$?
+  case "$budget_rc" in
+    0) ;;
+    10) log "PRESUPUESTO: AVISO $budget_out" ;;
+    11)
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "BUDGET:CAMPAÑA ($budget_out)"
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" NEXT "BUDGET:CAMPAÑA: ¿ampliás el presupuesto o cambiás de modelo/estrategia?"
+      log "STOP: BUDGET:CAMPAÑA ($budget_out). Estado guardado."
+      break
+      ;;
+    *)
+      log "PRESUPUESTO: ERROR al revisar ($budget_out)"
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "BUDGET:ERROR (revisar $LOG)"
+      log "STOP: BUDGET:ERROR al revisar el presupuesto. Estado guardado."
+      break
       ;;
   esac
 
@@ -425,6 +465,10 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
 
   python3 "$REPO_ROOT/scripts/record_iteration.py" "$campaign" "$i" \
     "$before_stats" "$after_stats" "$(cat "$summary")" "$reject_this" >>"$LOG" || true
+  python3 "$REPO_ROOT/scripts/campaign_budget.py" append "$campaign" \
+    --iter "$i" --summary "$summary" --rejected "$reject_this" \
+    --provider "$PI_PROVIDER" --model "$PI_MODEL" --raw-file "$rawfile" >>"$LOG" 2>&1 || \
+    log "AVISO: no se pudo registrar el gasto de la iteración $i"
   rm -f "$summary" "$prompt_file"
 
   if [ "$rc" != "0" ] || printf '%s' "$raw_tail" | grep -qiE 'Unknown option|No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|insufficient|quota|credit limit|HTTP 401|HTTP 402|HTTP 429|\b401\b'; then

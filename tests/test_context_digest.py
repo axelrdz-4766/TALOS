@@ -11,6 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
 sys.path.insert(0, str(SCRIPTS))
+from campaign_budget import append_iteration, write_budget  # noqa: E402
 from campaign_lib import (  # noqa: E402
     DEADEND_COLUMNS,
     FACT_COLUMNS,
@@ -80,6 +81,39 @@ class DigestTests(unittest.TestCase):
             self.assertIn("scan-family", text)
             self.assertIn("mirar /status", text)
             self.assertIn("comando más reciente", text)
+
+    def test_budget_warning_is_included(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            write_budget(campaign, max_tokens=1000, max_usd=0, warn_pct=80)
+            append_iteration(
+                campaign,
+                iteration=1,
+                summary={
+                    "input_tokens": 850,
+                    "output_tokens": 0,
+                    "cache_read_tokens": 0,
+                    "cache_write_tokens": 0,
+                    "cost_usd": 0,
+                    "rc": 0,
+                    "timed_out": False,
+                    "tool_calls": 1,
+                    "seconds": 1,
+                },
+                rejected=False,
+                provider="test",
+                model="model",
+                raw_file="pi-test-iter1.jsonl",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("## PRESUPUESTO DE CAMPAÑA", proc.stdout)
+            self.assertIn("tokens 850/1000 (85.0%)", proc.stdout)
+            self.assertIn("ATENCIÓN: presupuesto cerca del límite", proc.stdout)
 
 
 if __name__ == "__main__":

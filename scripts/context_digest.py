@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from campaign_budget import status as budget_status  # noqa: E402
 from campaign_lib import read_state, read_table  # noqa: E402
 from validate import parse_sources  # noqa: E402
 
@@ -85,6 +86,18 @@ def build(campaign: Path) -> str:
     ]
     for key, value in state.items():
         lines.append(f"- {key}: {value or '—'}")
+
+    try:
+        budget = budget_status(campaign)
+    except Exception:
+        budget = {"available": False}
+    if budget.get("available"):
+        lines += ["", "## PRESUPUESTO DE CAMPAÑA", f"- {budget['line']}"]
+        if budget["assessment"]["verdict"] == "WARN":
+            lines.append(
+                "- ATENCIÓN: presupuesto cerca del límite. Cerrá lo abierto, evitá "
+                "barridos nuevos y priorizá la intención que más desbloquea."
+            )
 
     objective = campaign / "OBJECTIVE.md"
     if objective.exists():

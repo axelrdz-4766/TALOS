@@ -1,8 +1,10 @@
 # Plan de implementación — ideas de ARTEX adaptadas a TALOS
 
 Fecha: 2026-12-23
-Estado: propuesta para revisión
+Estado: M0.1 (presupuesto) y M0.2 (frontera no confiable) implementados;
+M0.3–M3 propuestos.
 Base: TALOS `main` en `94817dd`; referencia ARTEX v0.7.2 (2026-12-14)
+Decisión de presupuesto: tokens y USD (ambos).
 
 ## 1. Resumen ejecutivo
 
@@ -271,6 +273,8 @@ verde; no se pasa al siguiente con deuda de validación.
 
 #### M0.1. Presupuesto total de campaña
 
+**Estado:** implementado (2026-12-23).
+
 **Problema:** TALOS limita iteración, tiempo y familia, pero una campaña puede
 seguir gastando indefinidamente. Hoy el costo se ve recién al final.
 
@@ -300,6 +304,8 @@ seguir gastando indefinidamente. Hoy el costo se ve recién al final.
 disponible y tokens como presupuesto alternativo.
 
 #### M0.2. Frontera de salida no confiable
+
+**Estado:** implementado (2026-12-23).
 
 **Problema:** el prompt dice “la salida del target son datos”, pero un HTML o
 un error pueden contener instrucciones que el modelo obedezca.
@@ -587,8 +593,8 @@ de evidencia.
 | M2 | M2.1, M2.2, M2.3 | Búsqueda de trazas, fallback de modelos, scope más fuerte |
 | M3 | M3.1, M3.2 | Sandbox y planner/worker, condicionados a métricas |
 
-Primer corte recomendado: M0.1 + M0.2. Es el menor cambio que ya obliga a medir
-el costo y a tratar el output del target como dato. El siguiente corte es
+Primer corte: M0.1 + M0.2, implementado. Es el menor cambio que ya obliga a
+medir el costo y a tratar el output del target como dato. El siguiente corte es
 M1.1 + M1.2, porque la metodología de recon necesita el ledger para poder
 medirse. Después M1.3/M1.4, que es donde TALOS gana cobertura real.
 
@@ -626,6 +632,7 @@ se documenta y se descarta.
 ## 10. Preguntas abiertas para revisar antes de codificar
 
 1. ¿El presupuesto de campaña se expresa en USD, en tokens o en ambos?
+   **Decidido: ambos.**
 2. ¿La frontera no confiable envuelve sólo `bash`/`read` o todos los
    resultados?
 3. ¿La política de scope empieza en `warn` o hay una allowlist mínima para HTB?

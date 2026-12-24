@@ -101,6 +101,21 @@ no se publica). Ninguno de estos archivos es validado por `validate.py`;
 `scripts/close_check.py` controla al cerrar que FINDINGS tenga filas y `## Cadena`
 y que POSTMORTEM no conserve placeholders de esqueleto.
 
+## logs/budget.json y logs/spend.jsonl
+
+`logs/budget.json` lo escribe `run.sh` al iniciar cada corrida:
+`max_tokens`, `max_usd`, `warn_pct` y `updated_at`. `0` en un límite lo
+desactiva; `warn_pct` va de 0 a 100.
+
+`logs/spend.jsonl` es append-only: una línea JSON por iteración con `ts`,
+`iter`, `provider`, `model`, tokens de entrada/salida/cache, `total_tokens`,
+`cost_usd`, `rc`, `rejected`, `timed_out`, `seconds` y `raw_file`. Los logs
+históricos `logs/pi-*.jsonl` se importan una vez al configurar el presupuesto,
+si todavía no estaban en el ledger. `total_tokens` suma entrada + salida +
+cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
+(OK/OFF), 10 (WARN) o 11 (BLOCK). Ninguno de estos archivos lo valida
+`validate.py`; los usan `run.sh`, `context_digest.py` y `analyze.py`.
+
 ## Códigos de salida de validate.py
 
 - `0` — válido (puede haber avisos históricos).

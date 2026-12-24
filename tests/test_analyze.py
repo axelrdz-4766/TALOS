@@ -10,6 +10,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 from analyze import build_analysis  # noqa: E402
+from campaign_budget import append_iteration, write_budget  # noqa: E402
 from campaign_lib import (  # noqa: E402
     DEADEND_COLUMNS,
     FACT_COLUMNS,
@@ -86,6 +87,37 @@ class AnalyzeTests(unittest.TestCase):
         self.assertIn("Tiempo activo (ventanas de run)", text)
         self.assertIn("excluye rechazos", text)
         self.assertEqual(data["hints"], [])
+
+    def test_campaign_budget_section_is_rendered(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            write_budget(campaign, max_tokens=1000, max_usd=2.0, warn_pct=80)
+            append_iteration(
+                campaign,
+                iteration=1,
+                summary={
+                    "input_tokens": 700,
+                    "output_tokens": 100,
+                    "cache_read_tokens": 0,
+                    "cache_write_tokens": 0,
+                    "cost_usd": 0.5,
+                    "rc": 0,
+                    "timed_out": False,
+                    "tool_calls": 1,
+                    "seconds": 1,
+                },
+                rejected=False,
+                provider="test",
+                model="model",
+                raw_file="pi-test-iter1.jsonl",
+            )
+            text, data = build_analysis(campaign)
+        self.assertIn("## Presupuesto de campaña", text)
+        self.assertIn("tokens 800/1000 (80.0%)", text)
+        self.assertIn("Costo reportado por Pi por hecho VERIFIED", text)
+        self.assertEqual(data["budget"]["totals"]["total_tokens"], 800)
+        self.assertEqual(data["budget"]["assessment"]["verdict"], "WARN")
 
 
 class AnalyzeHintTests(unittest.TestCase):

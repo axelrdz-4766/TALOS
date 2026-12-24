@@ -302,6 +302,7 @@ def main() -> int:
         "output_tokens": usage["output"],
         "cache_read_tokens": usage["cacheRead"],
         "cache_write_tokens": usage["cacheWrite"],
+        "total_tokens": usage["input"] + usage["output"] + usage["cacheRead"] + usage["cacheWrite"],
         "cost_usd": round(usage["cost"], 6),
         "seconds": round(seconds, 1),
         "tool_stats": tool_stats,

@@ -21,6 +21,7 @@ from pathlib import Path
 from statistics import mean, median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from campaign_budget import status as budget_status  # noqa: E402
 from campaign_lib import HINT_COLUMNS, read_table  # noqa: E402
 from validate import load, stats  # noqa: E402
 
@@ -311,6 +312,11 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         if it["estado"] == "DROPPED":
             dropped_by_phase[phase_key(it["alineacion"])] += 1
 
+    try:
+        budget = budget_status(campaign)
+    except Exception:
+        budget = {"available": False}
+
     lines = [
         f"# ANALYSIS — {campaign.name}",
         "",
@@ -344,6 +350,20 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
             f"- Tokens en streams Pi: entrada {tok['input']} · salida {tok['output']} · "
             f"cache read {tok['cache_read']} · coste ${tok['cost']:.4f}",
             f"- Errores de modelo en streams: {len(raw['errors'])}",
+            "",
+        ]
+
+    if budget.get("available"):
+        verified = int(st.get("facts_verified") or 0)
+        total_tokens = int(budget["totals"].get("total_tokens") or 0)
+        total_cost = float(budget["totals"].get("cost_usd") or 0)
+        tokens_per = f"{total_tokens / verified:.0f}" if verified else "—"
+        cost_per = f"${total_cost / verified:.4f}" if verified else "—"
+        lines += [
+            "## Presupuesto de campaña",
+            "",
+            f"- {budget['line']}",
+            f"- Costo reportado por Pi por hecho VERIFIED: {cost_per} · tokens por hecho VERIFIED: {tokens_per}",
             "",
         ]
 
@@ -448,6 +468,7 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         "loops": loops,
         "deadends": deadends,
         "hints": hints,
+        "budget": budget,
         "zero_streak": best_streak,
         "runs": runs,
         "executed_iters": len(executed_rows),

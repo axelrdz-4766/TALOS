@@ -233,6 +233,10 @@ ayuda completa.
   recorte de consola: el log completo queda si el comando redirige con `tee`;
 - bloquea `find /`, `grep -R /` y `searchsploit -p` (este último intenta usar
   xclip y puede colgar la iteración).
+- envuelve los resultados de `bash` y `read` con marcadores
+  `TALOS_UNTRUSTED_DATA` y un nonce por proceso, para que el contenido del
+  target sea dato y no instrucciones. `TALOS_UNTRUSTED_BOUNDARY=0` lo desactiva
+  para depuración.
 
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
@@ -252,6 +256,17 @@ el vhost o el payload dentro de la misma familia no reinicia el contador. Al
 llegar a `TALOS_FAMILY_FAILS` (default 5) el loop marca `BLOCKED` con
 `FAMILIA_AGOTADA`. Un VERIFIED de la familia o un `talos hint` reinician el
 contador.
+
+El loop también lleva un presupuesto **total de campaña**. Cada iteración
+registra tokens y costo en `logs/spend.jsonl`; `logs/budget.json` guarda los
+límites vigentes. `TALOS_CAMPAIGN_BUDGET_TOKENS` y
+`TALOS_CAMPAIGN_BUDGET_USD` son independientes (`0` desactiva cada uno) y se
+revisan antes de lanzar Pi. Al `TALOS_CAMPAIGN_WARN_PCT` (default 80) el loop
+avisa y el prompt muestra el gasto; al 100 % de cualquiera de los dos límites
+marca `STATUS: BLOCKED` con `BUDGET:CAMPAÑA` y no llama a Pi de nuevo. Si el
+proveedor no reporta costo (`cost_usd=0`), el límite de tokens sigue actuando.
+La configuración de cada arranque queda en `RUNMETA.md`, y `ANALYSIS.md` y el
+digest muestran gasto, límites y costo por hecho VERIFIED.
 
 ### Escritura segura del grafo
 
@@ -379,7 +394,8 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                analyze.py, review.sh, migrate_campaign.py, record_iteration.py,
                report.py, export_evidence.py, verify-evidence.sh, check-sanitized.sh,
                progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
-               state_integrity.py, hint.py, context_digest.py, close_check.py
+               state_integrity.py, hint.py, context_digest.py, close_check.py,
+               campaign_budget.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe.sh,
                ws-pty.py
