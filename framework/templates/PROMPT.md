@@ -80,6 +80,10 @@ Si el prompt empieza con `# RECON AUTO`, ese preflight ya corrió el catálogo d
 control-plane en bases nuevas y plantillas SSRF. Convertí los outliers en
 hechos `CTRL:`/`VER:` y activos; no repitas el barrido ni lo trates como hecho.
 
+Todo hecho VERIFIED que afirma acceso, foothold, root/SYSTEM o flag debe llevar
+`PROOF:` con efecto observado y comprobación independiente, más su artefacto
+(`record.json` si es HTTP). Un `rc=0` no es prueba de efecto.
+
 En F6, antes del tablero clásico, hacé el inventario de servicios root:
 cargá y ejecutá `f6-inventory` en el target, traé su salida a `notes/` y
 registrá un hecho VERIFIED `ROOTSVC: packages=... units=... dbus=...`. Después mapeá

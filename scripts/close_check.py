@@ -103,6 +103,13 @@ def check(campaign: Path) -> list[str]:
         for heading in POSTMORTEM_SECTIONS:
             if heading not in text:
                 errors.append(f"POSTMORTEM.md: falta la sección '{heading}'")
+    if status.startswith("DONE"):
+        from proof_gate import evaluate as proof_evaluate
+
+        proof = proof_evaluate(campaign)
+        if proof.get("mode") == "enforce" and proof.get("applicable"):
+            for item in proof.get("blockers", []):
+                errors.append(f"PROOF: {item}")
     return errors
 
 

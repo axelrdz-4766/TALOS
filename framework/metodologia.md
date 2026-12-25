@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.10)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.11)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -220,6 +220,19 @@ progreso visible. Arrancando por la lista corta se evita el error de lanzar 65k
 puertos contra un backend de ~7 req/s. Un lote nuevo del mismo barrido (otro
 rango de puertos, otros vhosts del mismo diccionario) no es una primitiva nueva
 ni información nueva: cuenta contra el mismo presupuesto.
+
+### P19. Evidencia HTTP de un request
+Cuando un hecho depende de un request concreto, usá `tools/http-record` y citá
+`notes/evidence/E-####/record.json`. El expediente conserva trace, request,
+response, hashes y HAR; `evidence.py verify` detecta alteraciones. Un log de
+`curl` sin request/response exacto no es suficiente para una prueba HTTP.
+
+### P20. Prueba de efecto
+Un hecho VERIFIED que afirma acceso, foothold, root/SYSTEM o flag lleva
+`PROOF:` con efecto observado y comprobación independiente, más el artefacto.
+Un `rc=0` o un 200 sin efecto no son éxito. En F6/F7/DONE
+`scripts/proof_gate.py` exige esa prueba; el gate no reemplaza la revisión
+humana/agente, pero impide cerrar sin evidencia verificable.
 
 ## Validación de precondiciones (la hace el harness)
 `scripts/validate.py` rechaza la ejecución cuando:
@@ -473,6 +486,10 @@ las filas cerradas sin root → vuelta a enum con foco en información nueva.
 - Evidencia HTTP exacta: `tools/http-record` guarda request/response, hashes y
   HAR en `notes/evidence/E-####/`; el hecho cita `record.json`. `evidence.py
   verify .` comprueba integridad. `export-har --redact` es el camino para compartir.
+- Prueba de efecto: un hecho que afirma acceso, root/SYSTEM o flag lleva
+  `PROOF:` con efecto observado, comprobación independiente y artefacto. Sólo
+  rc=0 no es éxito. `scripts/proof_gate.py` exige al menos un PROOF de foothold
+  y otro de root/flag (si el objetivo lo pide) antes de cerrar F6/F7/DONE.
 - Baseline/diferencial (P6) en toda mutación; read-back obligatorio
 - Credenciales: `loot/creds.txt`, formato `user:pass|hash # fuente # fecha`
 - Releer el log antes de resumir. No transcribir de memoria.
@@ -680,3 +697,10 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
   `ROOTSVC:` con artefacto antes de cerrar F6/pasar a F7.
 - `TALOS_ROOT_SVC_GATE=auto` aplica enforce en campañas nuevas y warn en
   legacy. El gate no exige un CVE concreto, sólo haber visto los servicios.
+
+## Diff v3.10 → v3.11 (prueba de efecto PROOF)
+- `scripts/proof_gate.py` valida hechos `VERIFIED` con `PROOF:`: artefacto no
+  vacío, `record.json` verificable por `evidence.py`, y pruebas separadas de
+  foothold y root/flag según el objetivo.
+- `TALOS_PROOF_GATE=warn` por defecto; `enforce` (V1) reabre DONE y revierte F7
+  a F6 sin esa prueba. `close_check.py` consulta el gate en enforce.

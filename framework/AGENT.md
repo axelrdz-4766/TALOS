@@ -254,6 +254,9 @@ no cuenta la iteración.
 - Hecho VERIFIED exige comando, ruta de artefacto y timestamp.
 - Para el request HTTP que sostiene un hecho, usar `http-record` y citar
   `notes/evidence/E-####/record.json`; después `scripts/evidence.py verify .`.
+- Un hecho VERIFIED que afirma foothold, root/SYSTEM o flag lleva `PROOF:` con
+  efecto observado, comprobación independiente y artefacto; el exit code no
+  alcanza. `scripts/proof_gate.py` lo exige en F6/F7/DONE según el objetivo.
 - Transferencias con verificación de hash en el target.
 - Toda sesión, túnel o canal deja fila en `STATE` con PID y reconstrucción.
 - Credenciales en `loot/creds.txt`, formato `user:pass|hash # fuente # fecha`.

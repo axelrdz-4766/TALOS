@@ -440,6 +440,14 @@ por `tools/f6-inventory` (cargado y ejecutado en el target; la salida vuelve a
 `warn` en legacy; revierte F7 a F6 y reabre DONE sin inventario. No exige
 PackageKit ni un CVE concreto: exige el inventario.
 
+### Gate de prueba de efecto
+
+Un hecho VERIFIED que afirma foothold, root/SYSTEM o flag lleva `PROOF:` y un
+artefacto; si es HTTP, el expediente `E-####` debe pasar
+`scripts/evidence.py verify`. `TALOS_PROOF_GATE=warn` por defecto; `enforce`
+(V1) reabre DONE y revierte F7 a F6 si falta la prueba. `close_check.py` también
+lo consulta en enforce; no se acepta un exploit sólo por `rc=0`.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con
@@ -543,7 +551,7 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                state_integrity.py, hint.py, context_digest.py, close_check.py,
                campaign_budget.py, recon_state.py, recon_gate.py, llm_chain.py,
                evidence.py, edge_catalog.py, scope.py, recon_pass.py,
-               root_svc_gate.py
+               root_svc_gate.py, proof_gate.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe (y
                edge-probe.sh), http-record, f6-inventory, ws-pty.py,

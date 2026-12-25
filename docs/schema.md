@@ -83,6 +83,23 @@ En F6/F7 y en el cierre DONE, `scripts/root_svc_gate.py` exige un hecho
 `ASSETS.md` y `warn` en legacy. En `enforce`, F7 se revierte a F6 y un `DONE`
 sin inventario se reabre a `RUNNING`/F6. No exige un CVE ni un daemon concreto.
 
+## Gate de prueba de efecto (`PROOF:`)
+
+Un hecho `VERIFIED` que afirma acceso, foothold, root/SYSTEM o flag incluye
+`PROOF:` en `hecho`, por ejemplo:
+
+```text
+PROOF: efecto=uid=0; check=id vía shell; second=flag root por md5
+```
+
+`scripts/proof_gate.py` revisa F5–F9/DONE: el artefacto debe existir y no
+estar vacío; si es `notes/evidence/E-####/record.json`, debe pasar
+`scripts/evidence.py verify`. Exige un PROOF de foothold y otro de root/flag
+cuando el objetivo los pide. `TALOS_PROOF_GATE=warn` por defecto; `enforce`
+reabre DONE y revierte F7 a F6 sin prueba. `close_check.py` aplica el gate en
+enforce. El gate no prueba que el exploit haya ocurrido; verifica que la
+prueba declarada exista, sea verificable y esté revisada por un humano/agente.
+
 ## FACTS.md
 
 | columna | contenido |

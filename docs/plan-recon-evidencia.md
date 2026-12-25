@@ -1,7 +1,7 @@
 # Plan R/E — Recon sin pistas, evidencia HTTP y verificación de efectos
 
 Fecha: 2026-12-24
-Estado: R1, E1, R2, R3 y R4 implementados (2026-12-24); E2 y V1 pendientes. Decisiones confirmadas
+Estado: R1, E1, R2, R3, R4 y E2 implementados (2026-12-24); V1 pendiente. Decisiones confirmadas
 Base: `main` en `446e9e3` (plan); M2.4 promovido a E1.
 Objetivo: cerrar los faltantes 1 y 3 identificados tras `cohort`.
 
@@ -414,6 +414,8 @@ la campaña privada, no en Git; `export-har --redact` para compartir. La
 herramienta no se usa en públicos sin revisar.
 
 ### E2 — Gate de prueba de efecto (`PROOF:`)
+
+**Estado:** implementado (2026-12-24).
 
 **Problema.** El validador exige un artefacto para `VERIFIED`, pero no exige
 que el efecto declarado se haya comprobado. En `cohort`, una llamada D-Bus que
