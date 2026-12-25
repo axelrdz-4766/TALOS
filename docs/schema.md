@@ -56,6 +56,23 @@ bloquea `write`/`edit` directos de `VHOSTS`/`ALLOWED_HOSTS` y la aprobación
 manual desde el agente; el humano usa `scripts/scope.py approve` o
 `talos scope approve`.
 
+## logs/recon
+
+El preflight `scripts/recon_pass.py` deja:
+
+- `seen.json`: claves de base/plantilla ya probadas con el `catalog_hash`
+  vigente; evita repetir el mismo barrido en cada iteración;
+- `latest.json`: resumen de la última pasada (`bases_*`, `ssrf_*`, `outliers`,
+  `scope_auto_added`, records y errores);
+- `ssrf.jsonl`: plantillas `talos-ssrf-template` registradas por
+  `edge-probe --register-ssrf`;
+- `auto/<direct|via>-.../record.json`: artefactos de `edge-probe` de la pasada;
+- `logs/RECON_AUTO.md`: revisión que el runner antepone al prompt una vez.
+
+El pass sólo usa GET/HEAD sobre el catálogo, no crea hechos ni intenciones y no
+es un escaneo de puertos. Los hechos `CTRL:` de los outliers los registra el
+agente.
+
 ## FACTS.md
 
 | columna | contenido |

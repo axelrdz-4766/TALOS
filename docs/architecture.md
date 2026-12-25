@@ -25,6 +25,7 @@
 | `scripts/recon_state.py` | escritura segura de `ASSETS.md` y `HYPOTHESES.md` |
 | `scripts/recon_gate.py` | gate de cobertura F1/F2: scan, fingerprint/CVE, baseline, control-plane y motivos |
 | `scripts/scope.py` | propuestas de vhosts, auto-scope seguro en YOLO y `SCOPE.md` |
+| `scripts/recon_pass.py` | preflight automático de control-plane/SSRF y revisión `RECON_AUTO` |
 | `scripts/edge_catalog.py` | lee y hashea el catálogo `framework/recon/control-plane.tsv` |
 | `scripts/evidence.py` | verifica hashes, indexa y exporta expedientes HTTP |
 | `scripts/llm_chain.py` | parsea `TALOS_LLM_CHAIN`/`PI_FALLBACKS` en perfiles ordenados |
@@ -53,6 +54,8 @@
    - exit 0 → lee `PROMPT.md` y llama a Pi.
    - exit 1 → escribe el motivo en el prompt de corrección; tres fallos seguidos
      marcan `STATUS: BLOCKED`.
+   - si `TALOS_RECON_AUTO=safe`, ejecuta el preflight de recon antes del prompt y
+     deja `# RECON AUTO`; no crea hechos.
    - exit 2 → imprime la intención pendiente y termina sin llamar a Pi.
 3. `pi_runner.py` lanza Pi con el perfil activo:
    ```

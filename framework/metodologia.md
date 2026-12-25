@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.8)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.9)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -662,3 +662,10 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
   alcance, con evidencia. `--yolo` activa `TALOS_SCOPE_AUTOPROMOTE=safe`.
 - El guard bloquea editar `VHOSTS`/`ALLOWED_HOSTS` a mano y aprobar scope
   manualmente desde el agente; el humano usa `scope.py`/`talos scope`.
+
+## Diff v3.8 → v3.9 (preflight de recon automático)
+- `scripts/recon_pass.py` ejecuta el catálogo en bases HTTP nuevas y plantillas
+  SSRF registradas, con GET/HEAD, tasa y `seen.json`; propone vhosts y antepone
+  `# RECON AUTO`. No crea hechos ni intenciones.
+- Se controla con `TALOS_RECON_AUTO=off|safe`; `--yolo` activa `safe` si no
+  estaba definido. El agente convierte outliers en `CTRL:`/activos.

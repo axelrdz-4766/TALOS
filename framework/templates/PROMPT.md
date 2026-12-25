@@ -76,6 +76,10 @@ Los vhosts descubiertos en el mapa, certificado, headers o JS se proponen con
 política `safe` puede auto-aprobar un vhost anclado/resuelto al alcance; el
 resto queda `PENDIENTE` en `SCOPE.md` para el humano.
 
+Si el prompt empieza con `# RECON AUTO`, ese preflight ya corrió el catálogo de
+control-plane en bases nuevas y plantillas SSRF. Convertí los outliers en
+hechos `CTRL:`/`VER:` y activos; no repitas el barrido ni lo trates como hecho.
+
 En F6, antes del tablero clásico, hacé el inventario de servicios root:
 paquetes + versiones/CVEs, procesos root, systemd, D-Bus y polkit. Si hay
 PackageKit o un gestor de paquetes root, revisá `_playbooks/packagekit.md`.

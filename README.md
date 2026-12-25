@@ -197,6 +197,12 @@ El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej
   El agente propone con `scripts/scope.py propose`; no puede editar
   `VHOSTS`/`ALLOWED_HOSTS` a mano. Sin YOLO queda `PENDIENTE` y un humano
   aprueba con `talos scope approve <caja> <S-###>`;
+- activa `TALOS_RECON_AUTO=safe` si no estaba definido: al inicio de cada
+  iteración en F1–F4 corre el catálogo de control-plane en bases HTTP nuevas
+  (y en plantillas SSRF registradas), con GET/HEAD, tasa y timeout. Deja
+  `logs/RECON_AUTO.md` y `logs/recon/latest.json`; no crea hechos, el agente
+  convierte los outliers en `CTRL:`/activos. `TALOS_RECON_AUTO=off` lo
+  desactiva incluso en YOLO;
 - no desactiva el validador ni la evidencia: sigue exigiendo fuentes, efecto y
   scope; si el agente deja `BLOCKED` (pregunta, API caída, presupuesto) el loop
   para igual. YOLO aprueba gates, no inventa información;
@@ -527,7 +533,7 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
                state_integrity.py, hint.py, context_digest.py, close_check.py,
                campaign_budget.py, recon_state.py, recon_gate.py, llm_chain.py,
-               evidence.py, edge_catalog.py, scope.py
+               evidence.py, edge_catalog.py, scope.py, recon_pass.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe (y
                edge-probe.sh), http-record, ws-pty.py, trace-search, sandbox-exec

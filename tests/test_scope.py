@@ -236,6 +236,7 @@ class ScopeTests(unittest.TestCase):
     def test_run_sh_yolo_enables_scope_and_explicit_off_still_wins(self) -> None:
         env = {**os.environ, "CAMPAIGNS_DIR": str(self.campaign.parent), "NO_COLOR": "1"}
         env.pop("TALOS_SCOPE_AUTOPROMOTE", None)
+        env.pop("TALOS_RECON_AUTO", None)
         created = subprocess.run(
             ["bash", str(REPO / "scripts" / "new-target.sh"), "10.0.0.5", "drybox"],
             capture_output=True,
@@ -254,15 +255,21 @@ class ScopeTests(unittest.TestCase):
         )
         self.assertEqual(yolo.returncode, 0, yolo.stderr)
         self.assertIn("scope_autopromote=safe (yolo=1)", yolo.stdout)
+        self.assertIn("recon_auto=safe", yolo.stdout)
         explicit = subprocess.run(
             ["bash", str(REPO / "scripts" / "run.sh"), "--yolo", "--dry-run", str(drybox)],
             capture_output=True,
             text=True,
-            env={**env, "TALOS_SCOPE_AUTOPROMOTE": "off"},
+            env={
+                **env,
+                "TALOS_SCOPE_AUTOPROMOTE": "off",
+                "TALOS_RECON_AUTO": "off",
+            },
             timeout=60,
         )
         self.assertEqual(explicit.returncode, 0, explicit.stderr)
         self.assertIn("scope_autopromote=off (yolo=1)", explicit.stdout)
+        self.assertIn("recon_auto=off", explicit.stdout)
 
 
 if __name__ == "__main__":

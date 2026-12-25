@@ -43,7 +43,8 @@ Para un SSRF, repetir el mismo catálogo a través del endpoint de fetch:
 ```
 
 `--via` usa una plantilla con `{url}`; `--via-encoding json|url|raw` controla
-la sustitución. `--register-ssrf` deja la plantilla para la pasada automática.
+la sustitución. `--rate S` agrega una pausa entre requests. `--register-ssrf`
+deja la plantilla (y su `--resolve`) para la pasada automática.
 El activo correspondiente se registra en `ASSETS.md` con `tipo=ssrf`.
 Para SNI/Host directo: `--resolve vhost:puerto:IP` o `--vhost vhost`.
 
@@ -91,6 +92,15 @@ Para vhosts descubiertos:
 `scripts/scope.py approve S-###` o `talos scope approve <caja> S-###`.
 `extract --evidence RUTA` propone los `vhost_candidates` de un artefacto.
 No se auto-agregan IPs, redes, wildcards ni dominios externos.
+
+`scripts/recon_pass.py <campaña>` es el preflight automático del loop:
+descubre bases HTTP de `ASSETS.md`/`TARGET.md`, ejecuta el catálogo de
+`edge-probe` (también las plantillas de `logs/recon/ssrf.jsonl`), propone
+vhosts con `scope.py extract` y escribe `logs/recon/latest.json`,
+`logs/recon/seen.json` y `logs/RECON_AUTO.md`. No crea FACTS/INTENTS. Se
+controla con `TALOS_RECON_AUTO=off|safe`, `TALOS_RECON_AUTO_RPS`,
+`TALOS_RECON_AUTO_TIMEOUT` y `TALOS_RECON_AUTO_MAX_BASES`; `--yolo` activa
+`safe` si no estaba definido.
 
 `tools/recon-fast.sh <IP> [--top N] [--full --rate PPS]` deja la superficie TCP
 inicial y los artefactos `notes/nmap-top<N>.txt/.xml`. Por defecto sólo corre el

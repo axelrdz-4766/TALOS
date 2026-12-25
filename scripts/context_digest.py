@@ -9,6 +9,7 @@ Full files remain the source of truth and the digest points to them.
 from __future__ import annotations
 
 import sys
+import json
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -102,6 +103,26 @@ def build(campaign: Path) -> str:
                 "- ATENCIÓN: presupuesto cerca del límite. Cerrá lo abierto, evitá "
                 "barridos nuevos y priorizá la intención que más desbloquea."
             )
+
+    recon_latest = campaign / "logs" / "recon" / "latest.json"
+    if recon_latest.is_file():
+        try:
+            recon = json.loads(recon_latest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            recon = {}
+        if isinstance(recon, dict):
+            lines += [
+                "",
+                "## RECON AUTO (último pass)",
+                f"- {recon.get('generated_at', '—')} · bases "
+                f"{recon.get('bases_probed', 0)}/{recon.get('bases_total', 0)} · SSRF "
+                f"{recon.get('ssrf_probed', 0)}/{recon.get('ssrf_total', 0)} · outliers "
+                f"{recon.get('outliers', 0)} · vhosts auto-aprobados "
+                f"{recon.get('scope_auto_added', 0)} · errores "
+                f"{len(recon.get('errors') or [])}",
+                "- Convertí los outliers en hechos CTRL/VER y activos; el detalle "
+                "está en `logs/recon/latest.json` y en los records de `logs/recon/auto/`.",
+            ]
 
     objective = campaign / "OBJECTIVE.md"
     if objective.exists():

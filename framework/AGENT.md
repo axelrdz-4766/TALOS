@@ -105,6 +105,9 @@ padre:
   --evidence RUTA`. No edites `VHOSTS`/`ALLOWED_HOSTS` a mano: el guard lo
   bloquea. En `--yolo` se auto-aprueba si cumple la política; si no, queda
   `PENDIENTE` en `SCOPE.md` para el humano.
+- Si el prompt incluye `# RECON AUTO`, convertí sus outliers en hechos
+  `CTRL:`/`VER:` y activos; no repitas el barrido. El pass automático no crea
+  FACTS/INTENTS y no reemplaza la intención OPEN.
 
 ## Fases
 F0 INTAKE → F1 RECON → F2 ENUM → F3 HIPÓTESIS → F4 EXPLOIT → F5 FOOTHOLD

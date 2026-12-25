@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -78,6 +79,16 @@ def positive_int(value: str) -> int:
         raise argparse.ArgumentTypeError("debe ser un entero positivo") from exc
     if number <= 0:
         raise argparse.ArgumentTypeError("debe ser > 0")
+    return number
+
+
+def nonnegative_float(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("debe ser un número >= 0") from exc
+    if number < 0 or number != number:
+        raise argparse.ArgumentTypeError("debe ser un número >= 0")
     return number
 
 
@@ -214,6 +225,12 @@ def make_parser() -> argparse.ArgumentParser:
         default=None,
         help="timeout por request (default EDGE_PROBE_TIMEOUT=6)",
     )
+    parser.add_argument(
+        "--rate",
+        type=nonnegative_float,
+        default=0.0,
+        help="pausa en segundos entre requests (0 = sin límite)",
+    )
     parser.add_argument("--json", help="ruta del record.json (por defecto artifact-dir/record.json)")
     parser.add_argument(
         "--artifact-dir",
@@ -346,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
             timeout,
             args.resolve,
         )
+        if args.rate > 0:
+            time.sleep(args.rate)
         digest = sha256_file(body_path) if body_path.exists() else ""
         return {
             "method": method,
@@ -375,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:
             [],
             None,
         )
+        probe["path"] = entry["path"]
         if probe["status"] == 0:
             probe["verdict"] = "ERROR"
         elif result_signature(
@@ -408,6 +428,7 @@ def main(argv: list[str] | None = None) -> int:
         "vhost": args.vhost or "",
         "resolve": args.resolve,
         "tag": args.tag,
+        "rate": args.rate,
         "catalog_version": catalog["version"],
         "catalog_hash": catalog["hash"],
         "catalog": {
@@ -492,6 +513,7 @@ def main(argv: list[str] | None = None) -> int:
                 "via": record["via"],
                 "catalog": record["catalog"],
                 "evidence": display_path(record_path),
+                "resolve": args.resolve,
                 "vhost_candidates": vhost_candidates,
                 "tag": args.tag,
             }

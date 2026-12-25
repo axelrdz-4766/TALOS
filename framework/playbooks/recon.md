@@ -95,6 +95,9 @@ Para cada servicio HTTP/HTTPS:
    `/info`, `/debug`, `/env`, etc.). El comando deja un `record.json` con
    `catalog_hash` en `logs/recon/`; el hecho `CTRL:` debe citar ese artefacto.
    Un mapa de upstreams/backends/vhosts vale más que miles de requests.
+   Si está activo `TALOS_RECON_AUTO=safe`, el runner ya hizo una pasada sobre
+   las bases nuevas; leé `# RECON AUTO` en el prompt y convertí sus outliers
+   en hechos/activos antes de repetir un barrido.
 4. **Vhosts:** derivarlos de certificados/SAN, headers, mapa de status, errores
    o JS. Probar con `curl --resolve`/`Host`; no adivinar nombres aleatorios con
    un diccionario. Registrá el candidato con `scripts/scope.py propose` o

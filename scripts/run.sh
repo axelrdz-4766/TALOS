@@ -34,7 +34,7 @@ key_fp() {
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
 }
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -72,6 +72,8 @@ fi
 unset _env_was_set _env_old _env_api_key _env_had_key _harness_has_key v
 _scope_autopromote_was_set=0
 if [ -n "${TALOS_SCOPE_AUTOPROMOTE:-}" ]; then _scope_autopromote_was_set=1; fi
+_recon_auto_was_set=0
+if [ -n "${TALOS_RECON_AUTO:-}" ]; then _recon_auto_was_set=1; fi
 CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
 PI_BIN="${PI_BIN:-pi}"
 PI_PROVIDER="${PI_PROVIDER:-venice}"
@@ -96,6 +98,10 @@ TALOS_CAMPAIGN_BUDGET_USD="${TALOS_CAMPAIGN_BUDGET_USD:-0}"
 TALOS_CAMPAIGN_WARN_PCT="${TALOS_CAMPAIGN_WARN_PCT:-80}"
 TALOS_TOOL_POLICY="${TALOS_TOOL_POLICY:-enforce}"
 TALOS_RECON_GATE="${TALOS_RECON_GATE:-enforce}"
+TALOS_RECON_AUTO="${TALOS_RECON_AUTO:-off}"
+TALOS_RECON_AUTO_RPS="${TALOS_RECON_AUTO_RPS:-1}"
+TALOS_RECON_AUTO_TIMEOUT="${TALOS_RECON_AUTO_TIMEOUT:-180}"
+TALOS_RECON_AUTO_MAX_BASES="${TALOS_RECON_AUTO_MAX_BASES:-5}"
 TALOS_SCOPE_AUTOPROMOTE="${TALOS_SCOPE_AUTOPROMOTE:-off}"
 TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
 TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
@@ -108,6 +114,7 @@ export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
 export TALOS_TOOL_POLICY
 export TALOS_RECON_GATE
+export TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES
 export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS
@@ -220,6 +227,8 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
            TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY, TALOS_TOOL_POLICY,
            TALOS_RECON_GATE (enforce|warn|off), TALOS_LLM_CHAIN / PI_FALLBACKS,
+           TALOS_RECON_AUTO (off|safe), TALOS_RECON_AUTO_RPS,
+           TALOS_RECON_AUTO_TIMEOUT, TALOS_RECON_AUTO_MAX_BASES,
            TALOS_SCOPE_AUTOPROMOTE (off|safe),
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN.
@@ -251,9 +260,13 @@ done
 if [ "$YOLO" -eq 1 ] && [ "$_scope_autopromote_was_set" -eq 0 ]; then
   TALOS_SCOPE_AUTOPROMOTE=safe
 fi
+if [ "$YOLO" -eq 1 ] && [ "$_recon_auto_was_set" -eq 0 ]; then
+  TALOS_RECON_AUTO=safe
+fi
 export TALOS_SCOPE_AUTOPROMOTE
+export TALOS_RECON_AUTO
 export TALOS_YOLO="$YOLO"
-unset _scope_autopromote_was_set
+unset _scope_autopromote_was_set _recon_auto_was_set
 
 if [ "$TUI_MODE" -eq 0 ]; then
   talos_banner
@@ -365,7 +378,7 @@ build_pi_args() {
   )
 }
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE recon_auto=$TALOS_RECON_AUTO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
@@ -410,6 +423,8 @@ if [ "$DRY_RUN" -eq 0 ]; then
     "$TALOS_CAMPAIGN_BUDGET_TOKENS" "$TALOS_CAMPAIGN_BUDGET_USD" "$TALOS_CAMPAIGN_WARN_PCT" >> "$RUNMETA"
   printf '%s | tool_policy=%s\n' "$(date -Is)" "$TALOS_TOOL_POLICY" >> "$RUNMETA"
   printf '%s | recon_gate=%s\n' "$(date -Is)" "$TALOS_RECON_GATE" >> "$RUNMETA"
+  printf '%s | recon_auto=%s rps=%s timeout=%s max_bases=%s\n' "$(date -Is)" \
+    "$TALOS_RECON_AUTO" "$TALOS_RECON_AUTO_RPS" "$TALOS_RECON_AUTO_TIMEOUT" "$TALOS_RECON_AUTO_MAX_BASES" >> "$RUNMETA"
   printf '%s | llm_chain=%s\n' "$(date -Is)" "$LLM_CHAIN_DISPLAY" >> "$RUNMETA"
   printf '%s | sandbox=%s/%s\n' "$(date -Is)" "$TALOS_BASH_SANDBOX" "$TALOS_SANDBOX_NET" >> "$RUNMETA"
   printf '%s | planner_worker=%s worker_chain=%s planner_chain=%s planner_max_chars=%s\n' \
@@ -424,6 +439,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "campaign_budget tokens=$TALOS_CAMPAIGN_BUDGET_TOKENS usd=$TALOS_CAMPAIGN_BUDGET_USD warn_pct=$TALOS_CAMPAIGN_WARN_PCT"
   echo "tool_policy=$TALOS_TOOL_POLICY"
   echo "recon_gate=$TALOS_RECON_GATE"
+  echo "recon_auto=$TALOS_RECON_AUTO rps=$TALOS_RECON_AUTO_RPS timeout=$TALOS_RECON_AUTO_TIMEOUT max_bases=$TALOS_RECON_AUTO_MAX_BASES"
   echo "scope_autopromote=$TALOS_SCOPE_AUTOPROMOTE (yolo=$YOLO)"
   echo "llm_chain=$LLM_CHAIN_DISPLAY"
   echo "sandbox=$TALOS_BASH_SANDBOX net=$TALOS_SANDBOX_NET"
@@ -596,6 +612,26 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     log "CIERRE: prompt documental reemplaza al prompt normal de la iteración $i"
   fi
 
+  if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ] \
+    && [ "$TALOS_RECON_AUTO" = "safe" ] && [ -f "$campaign/ASSETS.md" ]; then
+    recon_phase=$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+    case "${recon_phase:-}" in
+      F1|F2|F3|F4)
+        recon_auto_summary=$(python3 "$REPO_ROOT/scripts/recon_pass.py" "$campaign" 2>>"$LOG")
+        recon_auto_rc=$?
+        if [ -n "$recon_auto_summary" ]; then
+          log "RECON_AUTO: $recon_auto_summary"
+          if [ -n "${RUNMETA:-}" ]; then
+            printf '%s | %s\n' "$(date -Is)" "$recon_auto_summary" >> "$RUNMETA"
+          fi
+        fi
+        if [ "$recon_auto_rc" -ne 0 ]; then
+          log "RECON_AUTO: el preflight falló (rc=$recon_auto_rc); se continúa"
+        fi
+        ;;
+    esac
+  fi
+
   if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ]; then
     digest="$(python3 "$REPO_ROOT/scripts/context_digest.py" "$campaign" 2>>"$LOG" || true)"
     if [ -n "$digest" ]; then
@@ -604,6 +640,13 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     else
       log "AVISO: no se pudo generar el digest de contexto; se leerán los archivos completos"
     fi
+  fi
+
+  if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ] && [ -s "$campaign/logs/RECON_AUTO.md" ]; then
+    { cat "$campaign/logs/RECON_AUTO.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.auto"
+    mv "$prompt_file.auto" "$prompt_file"
+    rm -f "$campaign/logs/RECON_AUTO.md"
+    log "RECON_AUTO: resumen agregado al prompt de la iteración $i"
   fi
 
   if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ] && [ -s "$campaign/logs/STUCK_REVIEW.md" ]; then

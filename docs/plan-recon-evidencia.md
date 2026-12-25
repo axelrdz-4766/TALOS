@@ -1,7 +1,7 @@
 # Plan R/E — Recon sin pistas, evidencia HTTP y verificación de efectos
 
 Fecha: 2026-12-24
-Estado: R1, E1 y R2 implementados (2026-12-24); R3–R4, E2 y V1 pendientes. Decisiones confirmadas
+Estado: R1, E1, R2 y R3 implementados (2026-12-24); R4, E2 y V1 pendientes. Decisiones confirmadas
 Base: `main` en `446e9e3` (plan); M2.4 promovido a E1.
 Objetivo: cerrar los faltantes 1 y 3 identificados tras `cohort`.
 
@@ -234,6 +234,8 @@ puede ampliar de más. Mitigación: anclaje, validación de todas las IPs, cupo,
 bitácora y revisión humana de `SCOPE.md`.
 
 ### R3 — Pasada de recon automática
+
+**Estado:** implementado (2026-12-24).
 
 **Problema.** Aun con el catálogo y el auto-scope, el loop depende de que el
 modelo se acuerde de ejecutar `edge-probe`, y de que relea el resultado. En
