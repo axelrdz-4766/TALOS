@@ -67,6 +67,7 @@ class NewTargetTests(unittest.TestCase):
             self.assertTrue((campaign / "HINTS.md").is_file())
             self.assertTrue((campaign / "ASSETS.md").is_file())
             self.assertTrue((campaign / "HYPOTHESES.md").is_file())
+            self.assertTrue((campaign / "SCOPE.md").is_file())
             self.assertIn(
                 "| ID | tipo | valor | padre | origen | evidencia | cobertura | hechos | motivo |",
                 (campaign / "ASSETS.md").read_text(encoding="utf-8"),

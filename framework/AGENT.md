@@ -100,6 +100,11 @@ padre:
   validación rechaza borrar/modificar hechos históricos o reescribir/reabrir
   intenciones cerradas. Ante ese error, restaurá la fila desde el manifiesto;
   no "arregles" la tabla inventando un hecho nuevo para tapar el borrado.
+- El alcance de vhosts se edita con
+  `python3 "$TALOS_ROOT/scripts/scope.py" propose --host HOST --source FUENTE
+  --evidence RUTA`. No edites `VHOSTS`/`ALLOWED_HOSTS` a mano: el guard lo
+  bloquea. En `--yolo` se auto-aprueba si cumple la política; si no, queda
+  `PENDIENTE` en `SCOPE.md` para el humano.
 
 ## Fases
 F0 INTAKE → F1 RECON → F2 ENUM → F3 HIPÓTESIS → F4 EXPLOIT → F5 FOOTHOLD
@@ -124,6 +129,8 @@ Cada comando responde una pregunta y deja artefacto:
   explota.
 - R3 web/API/auth: línea base, fuentes autoritativas y control-plane antes de
   fuzzing; nada de diccionarios para adivinar vhosts aleatorios.
+- Un vhost descubierto en el mapa, certificado, header o JS se propone con
+  `scope.py` (o `scope.py extract --evidence ...`); no se edita `TARGET.md`.
 - R4 topología; R5 hipótesis en `HYPOTHESES.md`; R6 cierre de cobertura.
 
 No cierres F2 con servicios sin identificar o activos alcanzables `SIN_PROBAR`

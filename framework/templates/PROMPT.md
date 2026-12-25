@@ -70,6 +70,12 @@ Para el request HTTP que sostiene un hecho, usá
 `"$TALOS_ROOT/tools/http-record" ...` y citá `notes/evidence/E-####/record.json`;
 podés verificar los hashes con `python3 "$TALOS_ROOT/scripts/evidence.py" verify .`.
 
+Los vhosts descubiertos en el mapa, certificado, headers o JS se proponen con
+`python3 "$TALOS_ROOT/scripts/scope.py" propose --host HOST --source FUENTE
+--evidence RUTA`; no edites `VHOSTS`/`ALLOWED_HOSTS` a mano. En `--yolo` la
+política `safe` puede auto-aprobar un vhost anclado/resuelto al alcance; el
+resto queda `PENDIENTE` en `SCOPE.md` para el humano.
+
 En F6, antes del tablero clásico, hacé el inventario de servicios root:
 paquetes + versiones/CVEs, procesos root, systemd, D-Bus y polkit. Si hay
 PackageKit o un gestor de paquetes root, revisá `_playbooks/packagekit.md`.

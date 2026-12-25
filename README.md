@@ -180,8 +180,8 @@ exista, no sea `PROVISIONAL`, no viole la aciclicidad y no salga de `TARGET.md`.
 ## Talos y modo autónomo (--YOLO)
 
 El CLI corto es `talos`. Acepta `--ip`, `--name`, `--dry-run`, `--tui`,
-`--model`, `--provider`, `--thinking`, `--max-iters`, `--timeout`, `--YOLO` y
-el subcomando `hint <caja> "<pista>"`.
+`--model`, `--provider`, `--thinking`, `--max-iters`, `--timeout`, `--YOLO`,
+el subcomando `hint <caja> "<pista>"` y `scope <list|approve|reject> <caja>`.
 El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej. `CAMPAIGNS_DIR=~/HTB`).
 
 `--YOLO` es el modo autónomo para experimentar con la cadena:
@@ -190,6 +190,13 @@ El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej
   escribe un hecho `F-GATE_###` con tag `GATE_APROBADO` (marcado como aprobación
   automática YOLO) y sigue; el gate queda auditado, no se elimina;
 - pone `AUTONOMY: high` en `STATE.md` si no lo estaba;
+- activa `TALOS_SCOPE_AUTOPROMOTE=safe` si no estaba definido: un vhost
+  descubierto que cumpla la política (ancla del objetivo o resolución sólo a
+  IPs del alcance, con evidencia) se agrega solo a `ALLOWED_HOSTS`. No agrega
+  IPs, redes, wildcards ni dominios externos; el cupo default es 20 por caja.
+  El agente propone con `scripts/scope.py propose`; no puede editar
+  `VHOSTS`/`ALLOWED_HOSTS` a mano. Sin YOLO queda `PENDIENTE` y un humano
+  aprueba con `talos scope approve <caja> <S-###>`;
 - no desactiva el validador ni la evidencia: sigue exigiendo fuentes, efecto y
   scope; si el agente deja `BLOCKED` (pregunta, API caída, presupuesto) el loop
   para igual. YOLO aprueba gates, no inventa información;
@@ -520,7 +527,7 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
                state_integrity.py, hint.py, context_digest.py, close_check.py,
                campaign_budget.py, recon_state.py, recon_gate.py, llm_chain.py,
-               evidence.py, edge_catalog.py
+               evidence.py, edge_catalog.py, scope.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe (y
                edge-probe.sh), http-record, ws-pty.py, trace-search, sandbox-exec

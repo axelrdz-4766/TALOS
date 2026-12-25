@@ -1,7 +1,7 @@
 # Plan R/E — Recon sin pistas, evidencia HTTP y verificación de efectos
 
 Fecha: 2026-12-24
-Estado: R1 y E1 implementados (2026-12-24); R2–R4, E2 y V1 pendientes. Decisiones confirmadas
+Estado: R1, E1 y R2 implementados (2026-12-24); R3–R4, E2 y V1 pendientes. Decisiones confirmadas
 Base: `main` en `446e9e3` (plan); M2.4 promovido a E1.
 Objetivo: cerrar los faltantes 1 y 3 identificados tras `cohort`.
 
@@ -160,6 +160,8 @@ alcance (eso es R2).
 etiquetado; el JSON guarda previews y hashes, no sólo booleanos.
 
 ### R2 — Auto-scope de vhosts en `--yolo`
+
+**Estado:** implementado (2026-12-24).
 
 **Problema.** El guard bloquea un host que no está en `TARGET.md`. En una caja
 con un vhost aleatorio, el agente descubre el mapa pero no puede probarlo hasta

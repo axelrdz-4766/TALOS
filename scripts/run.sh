@@ -34,7 +34,7 @@ key_fp() {
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
 }
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -70,6 +70,8 @@ if [ "$_env_had_key" = 1 ] && [ -n "${VENICE_API_KEY:-}" ] && [ "$_env_api_key" 
   echo "AVISO: VENICE_API_KEY del entorno (sha256:$(key_fp "$_env_api_key")) difiere de harness.env (sha256:${KEY_FP}); se usa la de harness.env." >&2
 fi
 unset _env_was_set _env_old _env_api_key _env_had_key _harness_has_key v
+_scope_autopromote_was_set=0
+if [ -n "${TALOS_SCOPE_AUTOPROMOTE:-}" ]; then _scope_autopromote_was_set=1; fi
 CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
 PI_BIN="${PI_BIN:-pi}"
 PI_PROVIDER="${PI_PROVIDER:-venice}"
@@ -94,6 +96,7 @@ TALOS_CAMPAIGN_BUDGET_USD="${TALOS_CAMPAIGN_BUDGET_USD:-0}"
 TALOS_CAMPAIGN_WARN_PCT="${TALOS_CAMPAIGN_WARN_PCT:-80}"
 TALOS_TOOL_POLICY="${TALOS_TOOL_POLICY:-enforce}"
 TALOS_RECON_GATE="${TALOS_RECON_GATE:-enforce}"
+TALOS_SCOPE_AUTOPROMOTE="${TALOS_SCOPE_AUTOPROMOTE:-off}"
 TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
 TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
 TALOS_PLANNER_WORKER="${TALOS_PLANNER_WORKER:-0}"
@@ -105,6 +108,7 @@ export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
 export TALOS_TOOL_POLICY
 export TALOS_RECON_GATE
+export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS
 export PI_FALLBACKS TALOS_LLM_CHAIN
@@ -216,6 +220,7 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_CAMPAIGN_BUDGET_TOKENS, TALOS_CAMPAIGN_BUDGET_USD,
            TALOS_CAMPAIGN_WARN_PCT, TALOS_UNTRUSTED_BOUNDARY, TALOS_TOOL_POLICY,
            TALOS_RECON_GATE (enforce|warn|off), TALOS_LLM_CHAIN / PI_FALLBACKS,
+           TALOS_SCOPE_AUTOPROMOTE (off|safe),
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN.
 EOF
@@ -242,6 +247,13 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
+
+if [ "$YOLO" -eq 1 ] && [ "$_scope_autopromote_was_set" -eq 0 ]; then
+  TALOS_SCOPE_AUTOPROMOTE=safe
+fi
+export TALOS_SCOPE_AUTOPROMOTE
+export TALOS_YOLO="$YOLO"
+unset _scope_autopromote_was_set
 
 if [ "$TUI_MODE" -eq 0 ]; then
   talos_banner
@@ -353,7 +365,7 @@ build_pi_args() {
   )
 }
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
@@ -389,9 +401,9 @@ if [ "$DRY_RUN" -eq 0 ]; then
   if command -v git >/dev/null 2>&1 && [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null || true)" ]; then
     harness_dirty=1
   fi
-  printf '%s | target=%s epoch=%s provider=%s model=%s thinking=%s pi=%s yolo=%s commit=%s dirty=%s max_action=%s result_chars=%s no_progress=%s/%s family_fails=%s\n' \
+  printf '%s | target=%s epoch=%s provider=%s model=%s thinking=%s pi=%s yolo=%s scope_auto=%s commit=%s dirty=%s max_action=%s result_chars=%s no_progress=%s/%s family_fails=%s\n' \
     "$(date -Is)" "${target_ip:-unknown}" "${target_epoch:-unknown}" "$PI_PROVIDER" "$PI_MODEL" "$PI_THINKING" "${pi_version:-unknown}" "$YOLO" \
-    "$harness_commit" "$harness_dirty" "$TALOS_MAX_TOOL_CALLS" "$TALOS_BASH_RESULT_CHARS" \
+    "$TALOS_SCOPE_AUTOPROMOTE" "$harness_commit" "$harness_dirty" "$TALOS_MAX_TOOL_CALLS" "$TALOS_BASH_RESULT_CHARS" \
     "$TALOS_NO_PROGRESS_WARN" "$TALOS_NO_PROGRESS_BLOCK" "$TALOS_FAMILY_FAILS" >> "$RUNMETA"
   printf '%s | api_key=%s:%s\n' "$(date -Is)" "$KEY_SOURCE" "${KEY_FP:-none}" >> "$RUNMETA"
   printf '%s | campaign_budget tokens=%s usd=%s warn_pct=%s\n' "$(date -Is)" \
@@ -412,6 +424,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "campaign_budget tokens=$TALOS_CAMPAIGN_BUDGET_TOKENS usd=$TALOS_CAMPAIGN_BUDGET_USD warn_pct=$TALOS_CAMPAIGN_WARN_PCT"
   echo "tool_policy=$TALOS_TOOL_POLICY"
   echo "recon_gate=$TALOS_RECON_GATE"
+  echo "scope_autopromote=$TALOS_SCOPE_AUTOPROMOTE (yolo=$YOLO)"
   echo "llm_chain=$LLM_CHAIN_DISPLAY"
   echo "sandbox=$TALOS_BASH_SANDBOX net=$TALOS_SANDBOX_NET"
   echo "planner_worker=$PLANNER_WORKER_ENABLED worker_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—}"

@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.7)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.8)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -655,3 +655,10 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
   request/response y hashes en `notes/evidence/E-####/`; no es proxy ni MITM.
 - `scripts/evidence.py verify|index|export-har` valida hashes, genera
   `EVIDENCE.md` y exporta una HAR redactada para compartir.
+
+## Diff v3.7 → v3.8 (scope de vhosts en YOLO)
+- `scripts/scope.py` propone vhosts en `SCOPE.md` y los agrega a
+  `ALLOWED_HOSTS` sólo si están anclados al objetivo o resuelven a IPs del
+  alcance, con evidencia. `--yolo` activa `TALOS_SCOPE_AUTOPROMOTE=safe`.
+- El guard bloquea editar `VHOSTS`/`ALLOWED_HOSTS` a mano y aprobar scope
+  manualmente desde el agente; el humano usa `scope.py`/`talos scope`.

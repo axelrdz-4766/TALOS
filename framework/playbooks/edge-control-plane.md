@@ -39,7 +39,10 @@ servicio o vhost, sumalo y probalo.
    `node`, `environment` o listas de servidores.
 4. **Derivar vhosts.** Si aparece un host interno (p. ej. un nombre aleatorio
    que no está en cert SAN ni en diccionarios), probarlo desde afuera con
-   SNI+`Host` (`curl --resolve nombre:443:IP`), también por HTTP:80.
+   SNI+`Host` (`curl --resolve nombre:443:IP`), también por HTTP:80. Primero
+   registrarlo con `scripts/scope.py propose --host ... --source ... --evidence ...`
+   (o `extract`); no editar `TARGET.md` a mano. En `--yolo` la política `safe`
+   puede agregarlo a `ALLOWED_HOSTS`; si no, queda `PENDIENTE` en `SCOPE.md`.
 5. **Vía SSRF.** Repetir el diferencial a través del fetch interno. El SSRF
    puede ser GET-only y no reenviar `Upgrade`, pero si el fetch llega al edge
    alcanza para leer el mapa; para el WebSocket hará falta un vhost/TLS directo.

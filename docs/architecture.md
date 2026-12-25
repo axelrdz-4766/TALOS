@@ -24,6 +24,7 @@
 | `scripts/campaign_state.py` | escritura segura del grafo y validación con rollback |
 | `scripts/recon_state.py` | escritura segura de `ASSETS.md` y `HYPOTHESES.md` |
 | `scripts/recon_gate.py` | gate de cobertura F1/F2: scan, fingerprint/CVE, baseline, control-plane y motivos |
+| `scripts/scope.py` | propuestas de vhosts, auto-scope seguro en YOLO y `SCOPE.md` |
 | `scripts/edge_catalog.py` | lee y hashea el catálogo `framework/recon/control-plane.tsv` |
 | `scripts/evidence.py` | verifica hashes, indexa y exporta expedientes HTTP |
 | `scripts/llm_chain.py` | parsea `TALOS_LLM_CHAIN`/`PI_FALLBACKS` en perfiles ordenados |

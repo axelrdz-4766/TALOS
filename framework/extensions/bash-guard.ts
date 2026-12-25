@@ -31,6 +31,9 @@
  *                           with tools/sandbox-exec
  *   TALOS_SANDBOX_WRAPPER   path to sandbox-exec (default
  *                           $TALOS_ROOT/tools/sandbox-exec)
+ *   TALOS_YOLO              1=permite aprobar scope desde el agente (modo YOLO);
+ *                           write/edit de VHOSTS/ALLOWED_HOSTS en TARGET.md
+ *                           siempre se bloquea y se usa scripts/scope.py
  */
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -71,6 +74,7 @@ const BASH_SANDBOX = (process.env.TALOS_BASH_SANDBOX ?? "off").trim().toLowerCas
 const SANDBOX_WRAPPER =
   process.env.TALOS_SANDBOX_WRAPPER ||
   resolve(process.env.TALOS_ROOT ?? process.cwd(), "tools", "sandbox-exec");
+const YOLO = (process.env.TALOS_YOLO ?? "0").trim() === "1";
 const POLICY_LOG = resolve(process.cwd(), "logs", "tool-policy.log");
 const STARTED_AT = Date.now();
 
@@ -168,8 +172,14 @@ const ROOT_FIND = /\bfind\s+["']?\/(?:\s|["']|$)/;
 const ROOT_GREP =
   /\bgrep\b[^|;&\n]*\s-[A-Za-z]*[rR][A-Za-z]*[^|;&\n]*\s+["']?\/(?:\s|["']|$)/;
 const SEARCHSPLOIT_PATH = /\bsearchsploit\b[^\n;|&]*\s(?:-p|--path)(?=\s|$|=)/;
+const SCOPE_KEY_LINE = /^\s*[-*]\s*(?:VHOSTS|ALLOWED_HOSTS)\s*:/im;
+const SCOPE_LINE = /^\s*[-*]\s*(?:VHOSTS|ALLOWED_HOSTS)\s*:.*$/gim;
+const SCOPE_APPROVAL = /\b(?:scope\.py|talos\s+scope)\b[^\n;|&]*\b(?:approve|reject)\b/i;
 
 const blockReason = (message: string) => ({ block: true, reason: message });
+
+const scopeLines = (text: string): string =>
+  (text.match(SCOPE_LINE) ?? []).map((line) => line.trim()).join("\n");
 
 const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
 
@@ -689,8 +699,64 @@ export default function (pi: ExtensionAPI) {
       );
     }
 
+    if (
+      isToolCallEventType("write", event) ||
+      isToolCallEventType("edit", event)
+    ) {
+      const rawPath = String(event.input.path ?? "");
+      const targetPath = resolve(process.cwd(), "TARGET.md");
+      if (rawPath && resolve(process.cwd(), rawPath) === targetPath) {
+        let touchesScope = false;
+        if (isToolCallEventType("write", event)) {
+          let current = "";
+          if (existsSync(targetPath)) {
+            try {
+              current = readFileSync(targetPath, "utf8");
+            } catch {
+              current = "";
+            }
+          }
+          touchesScope = scopeLines(current) !== scopeLines(String(event.input.content ?? ""));
+        } else {
+          touchesScope = (event.input.edits ?? []).some(
+            (edit) =>
+              SCOPE_KEY_LINE.test(String(edit.oldText ?? "")) ||
+              SCOPE_KEY_LINE.test(String(edit.newText ?? ""))
+          );
+        }
+        if (touchesScope) {
+          logPolicy(
+            "BLOCK",
+            "scope",
+            `${event.toolName} ${rawPath}`,
+            "edición directa de VHOSTS/ALLOWED_HOSTS en TARGET.md"
+          );
+          return blockReason(
+            "[TALOS POLICY] No edites VHOSTS/ALLOWED_HOSTS a mano en TARGET.md. " +
+              "Usá `python3 \"$TALOS_ROOT/scripts/scope.py\" propose --host HOST " +
+              "--source FUENTE --evidence RUTA`; en --yolo se auto-aprueba si cumple " +
+              "la política y, si no, queda PENDIENTE para aprobación humana."
+          );
+        }
+      }
+    }
+
     if (isToolCallEventType("bash", event)) {
       const command = String(event.input.command ?? "");
+
+      if (!YOLO && SCOPE_APPROVAL.test(command)) {
+        logPolicy(
+          "BLOCK",
+          "scope",
+          command,
+          "aprobación de scope desde el agente"
+        );
+        return blockReason(
+          "[TALOS POLICY] La aprobación manual de scope no se ejecuta desde el agente. " +
+            "Pedile al humano que use `scope.py --campaign <caja> approve <ID>` " +
+            "o corré de nuevo con --yolo si la política safe aplica."
+        );
+      }
 
       if (ROOT_FIND.test(command) || ROOT_GREP.test(command)) {
         return blockReason(

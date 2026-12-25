@@ -32,6 +32,30 @@ Bullets `- Clave: valor`. Se usan:
   sin declararlos y se registran con motivo.
 - `AUTONOMY` — `low` / `mid` / `high` (afecta criterio de gates en la metodología).
 
+## SCOPE.md
+
+Propuestas de vhosts descubiertos. Lo crea `new-target.sh` desde la plantilla
+y lo escribe `scripts/scope.py`.
+
+| columna | contenido |
+| --- | --- |
+| ID | `S-###` |
+| host | hostname normalizado |
+| estado | `PENDIENTE` / `AUTO_APROBADO` / `APROBADO` / `RECHAZADO` |
+| fuente | `edge-probe`, `cert-san`, `http-header`, `dns`, `manual`, … |
+| evidencia | ruta dentro de la campaña que contiene el host |
+| motivo | por qué se aprueba, queda pendiente o se rechaza |
+| fecha | timestamp ISO |
+
+`AUTO_APROBADO` sólo ocurre con `TALOS_YOLO=1` y
+`TALOS_SCOPE_AUTOPROMOTE=safe`. Un host se auto-aprueba si es un hostname
+válido, está anclado a un dominio de `TARGET.md` o resuelve **sólo** a IPs del
+alcance, y la evidencia lo contiene. Se agrega a `ALLOWED_HOSTS` con un motivo
+sin comas; no se agregan IPs, redes, wildcards ni dominios externos. El guard
+bloquea `write`/`edit` directos de `VHOSTS`/`ALLOWED_HOSTS` y la aprobación
+manual desde el agente; el humano usa `scripts/scope.py approve` o
+`talos scope approve`.
+
 ## FACTS.md
 
 | columna | contenido |

@@ -97,7 +97,8 @@ Para cada servicio HTTP/HTTPS:
    Un mapa de upstreams/backends/vhosts vale más que miles de requests.
 4. **Vhosts:** derivarlos de certificados/SAN, headers, mapa de status, errores
    o JS. Probar con `curl --resolve`/`Host`; no adivinar nombres aleatorios con
-   un diccionario.
+   un diccionario. Registrá el candidato con `scripts/scope.py propose` o
+   `scope.py extract --evidence <artefacto>`; no edites `TARGET.md` a mano.
 5. **Autenticación:** login, registro, recuperación, API tokens, cookies, roles
    y credenciales default. Registrar cada superficie `auth`.
 6. **Fuzzing:** directorios, vhosts o parámetros **después** de las fuentes y

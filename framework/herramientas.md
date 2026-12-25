@@ -77,6 +77,21 @@ python3 "$TALOS_ROOT/scripts/evidence.py" export-har . --out report.har --redact
 `verify` recalcula los hashes; `index` genera `EVIDENCE.md`; `export-har
 --redact` redacta headers/tokens sensibles sin tocar los artefactos crudos.
 
+Para vhosts descubiertos:
+
+```bash
+"$TALOS_ROOT/scripts/scope.py" --campaign . propose \
+  --host hidden.target.test --source edge-probe \
+  --evidence logs/recon/edge-.../record.json
+```
+
+`propose` agrega una fila a `SCOPE.md`; en `--yolo` con
+`TALOS_SCOPE_AUTOPROMOTE=safe` puede auto-aprobarla (y escribir
+`ALLOWED_HOSTS` con motivo). Si no, el humano aprueba con
+`scripts/scope.py approve S-###` o `talos scope approve <caja> S-###`.
+`extract --evidence RUTA` propone los `vhost_candidates` de un artefacto.
+No se auto-agregan IPs, redes, wildcards ni dominios externos.
+
 `tools/recon-fast.sh <IP> [--top N] [--full --rate PPS]` deja la superficie TCP
 inicial y los artefactos `notes/nmap-top<N>.txt/.xml`. Por defecto sólo corre el
 top-1000, sin `-sV`, sin HTTP y sin background. `--full` es explícito, exige

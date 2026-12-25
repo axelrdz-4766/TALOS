@@ -65,6 +65,8 @@ class ToolPolicySourceTests(unittest.TestCase):
             "findAllowedExternal",
             "ALLOWED_HOSTS",
             "BUILTIN_ALLOWED_HOSTS",
+            "SCOPE_KEY_LINE",
+            "scope.py",
             "tool-policy.log",
             "[TALOS POLICY]",
         ):
@@ -147,6 +149,106 @@ console.log(JSON.stringify(out));
             log_path = root / "logs" / "tool-policy.log"
             log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
             return json.loads(proc.stdout), log_text
+
+    def _run_scope_policy(self, yolo: str) -> list[dict]:
+        assert RUNTIME is not None
+        package_root, jiti = RUNTIME
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "node_modules" / "@earendil-works").mkdir(parents=True)
+            os.symlink(
+                package_root,
+                root / "node_modules" / "@earendil-works" / "pi-coding-agent",
+            )
+            shutil.copy2(EXTENSION, root / "bash-guard.ts")
+            (root / "TARGET.md").write_text(
+                "# TARGET\n\n"
+                "- IP: 10.0.0.5\n"
+                "- Hostname: target.test\n"
+                "- VHOSTS: target.test\n"
+                "- ALLOWED_HOSTS: docs.example (doc)\n",
+                encoding="utf-8",
+            )
+            script = root / "scope-check.mjs"
+            script.write_text(
+                f"""import {{ createJiti }} from {json.dumps(jiti.as_uri())};
+import {{ readFileSync }} from "node:fs";
+const jiti = createJiti(import.meta.url);
+const extension = (await jiti.import("./bash-guard.ts")).default;
+const handlers = {{}};
+extension({{ on: (name, fn) => {{ handlers[name] = fn; }} }});
+const current = readFileSync("TARGET.md", "utf8");
+const changedScope = current.replace(
+  "- ALLOWED_HOSTS: docs.example (doc)",
+  "- ALLOWED_HOSTS: docs.example (doc), hidden.target.test (scope auto)"
+);
+const changedHost = current.replace("- Hostname: target.test", "- Hostname: other.test");
+const calls = [
+  {{ id: "write_scope", toolName: "write", input: {{ path: "TARGET.md", content: changedScope }} }},
+  {{ id: "write_hostname", toolName: "write", input: {{ path: "TARGET.md", content: changedHost }} }},
+  {{
+    id: "edit_scope", toolName: "edit",
+    input: {{ path: "TARGET.md", edits: [
+      {{ oldText: "- ALLOWED_HOSTS: docs.example (doc)", newText: "- ALLOWED_HOSTS: evil.example (admin)" }},
+    ] }},
+  }},
+  {{
+    id: "edit_hostname", toolName: "edit",
+    input: {{ path: "TARGET.md", edits: [
+      {{ oldText: "- Hostname: target.test", newText: "- Hostname: other.test" }},
+    ] }},
+  }},
+  {{ id: "propose", toolName: "bash", input: {{ command: "python3 /repo/scripts/scope.py propose --host x.target.test --source edge-probe --evidence e" }} }},
+  {{ id: "approve", toolName: "bash", input: {{ command: "python3 /repo/scripts/scope.py approve S-001" }} }},
+];
+const out = [];
+for (const item of calls) {{
+  const result = await handlers.tool_call({{
+    toolName: item.toolName,
+    toolCallId: item.id,
+    input: item.input,
+  }});
+  out.push({{
+    id: item.id,
+    blocked: Boolean(result && result.block),
+    reason: result && result.reason ? result.reason : "",
+  }});
+}}
+console.log(JSON.stringify(out));
+""",
+                encoding="utf-8",
+            )
+            env = {
+                **os.environ,
+                "TALOS_TOOL_POLICY": "enforce",
+                "TALOS_TOOL_WARN_AT": "999",
+                "TALOS_MAX_TOOL_CALLS": "1000",
+                "TALOS_YOLO": yolo,
+            }
+            proc = subprocess.run(
+                ["node", str(script)],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return json.loads(proc.stdout)
+
+    def test_write_edit_scope_is_blocked_and_scope_approval_needs_yolo(self) -> None:
+        dry = {item["id"]: item for item in self._run_scope_policy("0")}
+        self.assertTrue(dry["write_scope"]["blocked"])
+        self.assertTrue(dry["edit_scope"]["blocked"])
+        self.assertFalse(dry["write_hostname"]["blocked"])
+        self.assertFalse(dry["edit_hostname"]["blocked"])
+        self.assertFalse(dry["propose"]["blocked"])
+        self.assertTrue(dry["approve"]["blocked"])
+        self.assertIn("scope.py", dry["write_scope"]["reason"])
+
+        yolo = {item["id"]: item for item in self._run_scope_policy("1")}
+        self.assertTrue(yolo["write_scope"]["blocked"])
+        self.assertFalse(yolo["approve"]["blocked"])
 
     def test_enforce_blocks_destructive_and_scope_with_allowlist(self) -> None:
         results, log_text = self._run_policy("enforce")
