@@ -73,6 +73,16 @@ El pass sólo usa GET/HEAD sobre el catálogo, no crea hechos ni intenciones y n
 es un escaneo de puertos. Los hechos `CTRL:` de los outliers los registra el
 agente.
 
+## Gate F6 (servicios root/D-Bus)
+
+En F6/F7 y en el cierre DONE, `scripts/root_svc_gate.py` exige un hecho
+`VERIFIED` con `ROOTSVC: packages=<n> units=<n> dbus=<n>` y un artefacto de
+`tools/f6-inventory` que contenga `== F6 INVENTORY ==`, `== PACKAGES ==`,
+`== SYSTEMD ==` y `== DBUS ==`. El modo se controla con
+`TALOS_ROOT_SVC_GATE=auto|warn|enforce|off`; `auto` usa `enforce` con
+`ASSETS.md` y `warn` en legacy. En `enforce`, F7 se revierte a F6 y un `DONE`
+sin inventario se reabre a `RUNNING`/F6. No exige un CVE ni un daemon concreto.
+
 ## FACTS.md
 
 | columna | contenido |

@@ -2,6 +2,7 @@
 
 | # | vector | comando | esperado | estado | evidencia |
 | --- | --- | --- | --- | --- | --- |
+| 0 | inventario root/D-Bus completo | subir y ejecutar `f6-inventory` en el target; traer salida a `notes/` | `ROOTSVC:` con paquetes, units y D-Bus | TODO | |
 | 1 | sudo sin pass | `sudo -l` | NOPASSWD o GTFOBins | TODO | |
 | 2 | SUID | `find /usr /bin /sbin /opt /var /home /tmp -perm -4000 -type f 2>/dev/null` | binario GTFOBins | TODO | |
 | 3 | SGID | `find /usr /bin /sbin /opt /var /home /tmp -perm -2000 -type f 2>/dev/null` | grupo abusable | TODO | |

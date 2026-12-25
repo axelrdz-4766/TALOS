@@ -34,7 +34,7 @@ key_fp() {
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
 }
-CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
+CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES TALOS_ROOT_SVC_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -102,6 +102,7 @@ TALOS_RECON_AUTO="${TALOS_RECON_AUTO:-off}"
 TALOS_RECON_AUTO_RPS="${TALOS_RECON_AUTO_RPS:-1}"
 TALOS_RECON_AUTO_TIMEOUT="${TALOS_RECON_AUTO_TIMEOUT:-180}"
 TALOS_RECON_AUTO_MAX_BASES="${TALOS_RECON_AUTO_MAX_BASES:-5}"
+TALOS_ROOT_SVC_GATE="${TALOS_ROOT_SVC_GATE:-auto}"
 TALOS_SCOPE_AUTOPROMOTE="${TALOS_SCOPE_AUTOPROMOTE:-off}"
 TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
 TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
@@ -115,6 +116,7 @@ export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WAR
 export TALOS_TOOL_POLICY
 export TALOS_RECON_GATE
 export TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES
+export TALOS_ROOT_SVC_GATE
 export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS
@@ -229,6 +231,7 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_RECON_GATE (enforce|warn|off), TALOS_LLM_CHAIN / PI_FALLBACKS,
            TALOS_RECON_AUTO (off|safe), TALOS_RECON_AUTO_RPS,
            TALOS_RECON_AUTO_TIMEOUT, TALOS_RECON_AUTO_MAX_BASES,
+           TALOS_ROOT_SVC_GATE (auto|warn|enforce|off),
            TALOS_SCOPE_AUTOPROMOTE (off|safe),
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN.
@@ -378,7 +381,7 @@ build_pi_args() {
   )
 }
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE recon_auto=$TALOS_RECON_AUTO tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE recon_auto=$TALOS_RECON_AUTO root_svc_gate=$TALOS_ROOT_SVC_GATE tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
@@ -425,6 +428,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   printf '%s | recon_gate=%s\n' "$(date -Is)" "$TALOS_RECON_GATE" >> "$RUNMETA"
   printf '%s | recon_auto=%s rps=%s timeout=%s max_bases=%s\n' "$(date -Is)" \
     "$TALOS_RECON_AUTO" "$TALOS_RECON_AUTO_RPS" "$TALOS_RECON_AUTO_TIMEOUT" "$TALOS_RECON_AUTO_MAX_BASES" >> "$RUNMETA"
+  printf '%s | root_svc_gate=%s\n' "$(date -Is)" "$TALOS_ROOT_SVC_GATE" >> "$RUNMETA"
   printf '%s | llm_chain=%s\n' "$(date -Is)" "$LLM_CHAIN_DISPLAY" >> "$RUNMETA"
   printf '%s | sandbox=%s/%s\n' "$(date -Is)" "$TALOS_BASH_SANDBOX" "$TALOS_SANDBOX_NET" >> "$RUNMETA"
   printf '%s | planner_worker=%s worker_chain=%s planner_chain=%s planner_max_chars=%s\n' \
@@ -440,6 +444,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "tool_policy=$TALOS_TOOL_POLICY"
   echo "recon_gate=$TALOS_RECON_GATE"
   echo "recon_auto=$TALOS_RECON_AUTO rps=$TALOS_RECON_AUTO_RPS timeout=$TALOS_RECON_AUTO_TIMEOUT max_bases=$TALOS_RECON_AUTO_MAX_BASES"
+  echo "root_svc_gate=$TALOS_ROOT_SVC_GATE"
   echo "scope_autopromote=$TALOS_SCOPE_AUTOPROMOTE (yolo=$YOLO)"
   echo "llm_chain=$LLM_CHAIN_DISPLAY"
   echo "sandbox=$TALOS_BASH_SANDBOX net=$TALOS_SANDBOX_NET"
@@ -492,6 +497,36 @@ run_recon_gate() {
   return "$rc"
 }
 
+run_root_svc_gate() {
+  [ "$TALOS_ROOT_SVC_GATE" = "off" ] && return 0
+  local pb sb pa sa out rc line
+  pb=$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  sb=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  out=$(python3 "$REPO_ROOT/scripts/root_svc_gate.py" "$campaign" \
+    --mode "$TALOS_ROOT_SVC_GATE" --write-review 2>>"$LOG")
+  rc=$?
+  pa=$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  sa=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs || true)
+  if [ "${pb:-}" != "${pa:-}" ]; then
+    log "F6: fase revertida ${pb:-—} -> ${pa:-—} por inventario root/D-Bus incompleto"
+  fi
+  if [ "${sb:-}" != "${sa:-}" ]; then
+    log "F6: estado reabierto ${sb:-—} -> ${sa:-—} para completar servicios root"
+  fi
+  case "$rc" in
+    0) ;;
+    10|11)
+      while IFS= read -r line; do
+        [ -n "$line" ] && log "F6: $line"
+      done <<<"$out"
+      ;;
+    *)
+      log "F6: ERROR al evaluar inventario root/D-Bus (rc=$rc; ver $LOG)"
+      ;;
+  esac
+  return "$rc"
+}
+
 rejects=0
 for ((i = 1; i <= MAX_ITERS; i++)); do
   [ -f "$campaign/STOP" ] && { log "STOP presente; fin."; break; }
@@ -499,6 +534,7 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
   case "$status" in
     DONE*|BLOCKED*)
       run_recon_gate || true
+      run_root_svc_gate || true
       status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
       ;;
   esac
@@ -661,6 +697,13 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     mv "$prompt_file.recon" "$prompt_file"
     rm -f "$campaign/logs/RECON_REVIEW.md"
     log "RECON: revisión de cobertura agregada al prompt de la iteración $i"
+  fi
+
+  if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ] && [ -s "$campaign/logs/ROOTSVC_REVIEW.md" ]; then
+    { cat "$campaign/logs/ROOTSVC_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.root"
+    mv "$prompt_file.root" "$prompt_file"
+    rm -f "$campaign/logs/ROOTSVC_REVIEW.md"
+    log "F6: revisión de inventario root/D-Bus agregada al prompt de la iteración $i"
   fi
 
   if [ "$PLANNER_WORKER_ENABLED" -eq 1 ] && [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ]; then
@@ -917,6 +960,7 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
   fi
 
   run_recon_gate || true
+  run_root_svc_gate || true
 done
 
 status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)

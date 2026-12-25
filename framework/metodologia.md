@@ -1,4 +1,4 @@
-# METODOLOGIA — protocolo de ataque con estado verificado (v3.9)
+# METODOLOGIA — protocolo de ataque con estado verificado (v3.10)
 
 Estado: operativo. Reescritura de la v3 (2026-12-01) para alinear el documento
 con lo que el harness valida realmente.
@@ -441,6 +441,10 @@ verdes. Se recorre por P7.
 El tablero clásico (SUID/cron/sudo/kernel) no cubre daemons root con API. Antes
 de leer código de apport o perseguir un kernel exploit, en 1–2 iteraciones:
 
+0. **Comando de inventario:** copiar `tools/f6-inventory` al target, ejecutarlo
+   y traer la salida a `notes/f6-inventory-<fecha>.txt` en la campaña. Registrar un hecho VERIFIED con
+   `ROOTSVC: packages=... units=... dbus=...` y ese artefacto; el gate
+   `root_svc_gate.py` no deja cerrar F6/pasar a F7 sin él.
 1. **Paquetes:** inventario completo (`dpkg-query -W -f='${Package} ${Version}\n'`
    o el equivalente distro) a `notes/`/`logs/`, no sólo la lista de sospechosos.
 2. **Procesos y systemd:** `ps -eo user,pid,args`, `systemctl list-units
@@ -669,3 +673,10 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
   `# RECON AUTO`. No crea hechos ni intenciones.
 - Se controla con `TALOS_RECON_AUTO=off|safe`; `--yolo` activa `safe` si no
   estaba definido. El agente convierte outliers en `CTRL:`/activos.
+
+## Diff v3.9 → v3.10 (inventario F6 root/D-Bus)
+- `tools/f6-inventory` genera un inventario read-only de paquetes, systemd,
+  procesos, sockets, D-Bus y polkit; `scripts/root_svc_gate.py` exige un hecho
+  `ROOTSVC:` con artefacto antes de cerrar F6/pasar a F7.
+- `TALOS_ROOT_SVC_GATE=auto` aplica enforce en campañas nuevas y warn en
+  legacy. El gate no exige un CVE concreto, sólo haber visto los servicios.

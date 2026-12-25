@@ -431,6 +431,15 @@ tiempo F1/F2, activos por tipo/estado, costo por activo, barridos sin hipótesis
 y familias de recon agotadas. `scripts/review.sh` incluye `ASSETS.md`,
 `HYPOTHESES.md` y el resumen del gate en `logs/review-context-*.md`.
 
+### Gate F6 de servicios root
+
+`scripts/root_svc_gate.py` exige, antes de cerrar F6 o pasar a F7, un hecho
+VERIFIED `ROOTSVC: packages=... units=... dbus=...` con un artefacto generado
+por `tools/f6-inventory` (cargado y ejecutado en el target; la salida vuelve a
+`notes/`). En `TALOS_ROOT_SVC_GATE=auto` aplica `enforce` en campañas nuevas y
+`warn` en legacy; revierte F7 a F6 y reabre DONE sin inventario. No exige
+PackageKit ni un CVE concreto: exige el inventario.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con
@@ -533,10 +542,12 @@ scripts/       run.sh, validate.py, pi_runner.py, new-target.sh, approve_gate.py
                progress_guard.py, family_guard.py, target_epoch.py, campaign_state.py,
                state_integrity.py, hint.py, context_digest.py, close_check.py,
                campaign_budget.py, recon_state.py, recon_gate.py, llm_chain.py,
-               evidence.py, edge_catalog.py, scope.py, recon_pass.py
+               evidence.py, edge_catalog.py, scope.py, recon_pass.py,
+               root_svc_gate.py
 tools/         recon-fast.sh, collect-kit.sh, rdp-type, probe-egress.ps1,
                binder.py, bcli.py, ssh-retry, exploit-fetch, edge-probe (y
-               edge-probe.sh), http-record, ws-pty.py, trace-search, sandbox-exec
+               edge-probe.sh), http-record, f6-inventory, ws-pty.py,
+               trace-search, sandbox-exec
 tests/         pruebas stdlib del harness
 docs/          arquitectura, esquema, resultados, lecciones, lectura defensiva, plan
 evidence/      exports sanitizados verificables

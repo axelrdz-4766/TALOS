@@ -193,10 +193,12 @@ como `GATE_APROBADO` automático.
 6. Antes de fuerza bruta web/SSRF, agotar la checklist de
    `_playbooks/edge-control-plane.md`: endpoints de estado/control-plane con
    diferencial real. No declarar una superficie agotada sin cubrirla.
-7. En F6, la primera ronda es el inventario de servicios root: paquetes,
-   procesos, systemd, D-Bus, polkit y CVEs. El tablero clásico no está agotado
-   hasta cubrir las filas de daemons root; kernel/apport van después. Si
-   `packagekit` está instalado, revisar `_playbooks/packagekit.md`.
+7. En F6, la primera ronda es el inventario de servicios root: cargá y ejecutá
+   `tools/f6-inventory` en el target, traé la salida a `notes/`, y registrá un
+   hecho VERIFIED `ROOTSVC: packages=... units=... dbus=...`; después mapeá CVEs.
+   El tablero clásico no está agotado hasta cubrir las filas de daemons root;
+   kernel/apport van después. Si `packagekit` está instalado, revisar
+   `_playbooks/packagekit.md` y `_playbooks/linux-services.md`.
 
 ## Presupuesto y registros
 - Una iteración completa (razonamiento + tools) tiene timeout total (default

@@ -1,7 +1,7 @@
 # Plan R/E — Recon sin pistas, evidencia HTTP y verificación de efectos
 
 Fecha: 2026-12-24
-Estado: R1, E1, R2 y R3 implementados (2026-12-24); R4, E2 y V1 pendientes. Decisiones confirmadas
+Estado: R1, E1, R2, R3 y R4 implementados (2026-12-24); E2 y V1 pendientes. Decisiones confirmadas
 Base: `main` en `446e9e3` (plan); M2.4 promovido a E1.
 Objetivo: cerrar los faltantes 1 y 3 identificados tras `cohort`.
 
@@ -295,6 +295,8 @@ bases ya probadas.
 Por defecto sólo se activa en YOLO o por configuración explícita.
 
 ### R4 — Inventario F6 de servicios root/D-Bus
+
+**Estado:** implementado (2026-12-24).
 
 **Problema.** El tablero de F6 no obliga a inventariar daemons root con API
 local. En `cohort` el vector correcto (PackageKit) necesitó una pista humana.

@@ -1,0 +1,97 @@
+#!/usr/bin/env sh
+# f6-inventory — inventario local read-only de servicios root/D-Bus para F6.
+# Uso: tools/f6-inventory [ruta-de-salida]
+# Por defecto escribe notes/f6-inventory-<fecha>.txt en el cwd (la campaña).
+set -u
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+OUT="${1:-notes/f6-inventory-${STAMP}.txt}"
+OUTDIR="$(dirname "$OUT")"
+mkdir -p "$OUTDIR" 2>/dev/null || {
+  echo "ERROR: no se pudo crear $OUTDIR" >&2
+  exit 1
+}
+
+{
+  echo "== F6 INVENTORY =="
+  printf 'generated=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf 'host=%s\n' "$(hostname 2>/dev/null || echo unknown)"
+  printf 'user=%s\n' "$(id 2>/dev/null || echo unknown)"
+  echo
+  echo "== OS =="
+  uname -a 2>&1 || true
+  if [ -r /etc/os-release ]; then
+    cat /etc/os-release 2>&1
+  else
+    echo "os-release no disponible"
+  fi
+  echo
+  echo "== PACKAGES =="
+  if command -v dpkg-query >/dev/null 2>&1; then
+    echo "manager=dpkg"
+    dpkg-query -W -f='${Package} ${Version}\n' 2>&1
+  elif command -v rpm >/dev/null 2>&1; then
+    echo "manager=rpm"
+    rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' 2>&1
+  elif command -v apk >/dev/null 2>&1; then
+    echo "manager=apk"
+    apk info -v 2>&1
+  else
+    echo "manager=no disponible"
+  fi
+  echo
+  echo "== SYSTEMD =="
+  if command -v systemctl >/dev/null 2>&1; then
+    echo "-- services --"
+    systemctl list-units --type=service --all --no-pager 2>&1
+    echo "-- sockets --"
+    systemctl list-sockets --no-pager 2>&1
+  else
+    echo "systemd no disponible"
+  fi
+  echo
+  echo "== PROCESSES =="
+  if command -v ps >/dev/null 2>&1; then
+    ps -eo user,pid,ppid,args 2>&1
+  else
+    echo "ps no disponible"
+  fi
+  echo
+  echo "== SOCKETS =="
+  if command -v ss >/dev/null 2>&1; then
+    ss -xlpn 2>&1
+  elif [ -r /proc/net/unix ]; then
+    cat /proc/net/unix 2>&1
+  else
+    echo "ss y /proc/net/unix no disponibles"
+  fi
+  echo
+  echo "== DBUS =="
+  if command -v busctl >/dev/null 2>&1; then
+    echo "-- busctl list --"
+    busctl list --no-pager 2>&1
+    echo "-- system service files --"
+    ls -1 /usr/share/dbus-1/system-services /etc/dbus-1/system-services 2>&1
+  else
+    echo "busctl no disponible"
+    ls -1 /usr/share/dbus-1/system-services /etc/dbus-1/system-services 2>&1
+  fi
+  echo
+  echo "== POLKIT =="
+  if command -v pkaction >/dev/null 2>&1; then
+    pkaction --verbose 2>&1 | head -n 500
+  else
+    echo "pkaction no disponible"
+  fi
+  echo
+  echo "== TOOLS =="
+  for tool in dpkg-query rpm apk systemctl busctl dbus-send ss ps pkaction; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      printf '%s=%s\n' "$tool" "$(command -v "$tool")"
+    else
+      printf '%s=no disponible\n' "$tool"
+    fi
+  done
+} > "$OUT" 2>&1
+
+echo "$OUT"

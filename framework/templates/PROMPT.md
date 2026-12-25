@@ -81,8 +81,11 @@ control-plane en bases nuevas y plantillas SSRF. Convertí los outliers en
 hechos `CTRL:`/`VER:` y activos; no repitas el barrido ni lo trates como hecho.
 
 En F6, antes del tablero clásico, hacé el inventario de servicios root:
-paquetes + versiones/CVEs, procesos root, systemd, D-Bus y polkit. Si hay
-PackageKit o un gestor de paquetes root, revisá `_playbooks/packagekit.md`.
+cargá y ejecutá `f6-inventory` en el target, traé su salida a `notes/` y
+registrá un hecho VERIFIED `ROOTSVC: packages=... units=... dbus=...`. Después mapeá
+versiones/CVEs. Si hay PackageKit o un gestor de paquetes root, revisá
+`_playbooks/packagekit.md`. Si el prompt empieza con
+`# INVENTARIO F6 INCOMPLETO`, completá ese paso antes de F7 o DONE.
 
 Si `TARGET_EPOCH` cambió, no uses hechos ni intenciones de la época anterior:
 re-baseline desde F1 usando F-001.

@@ -26,6 +26,7 @@
 | `scripts/recon_gate.py` | gate de cobertura F1/F2: scan, fingerprint/CVE, baseline, control-plane y motivos |
 | `scripts/scope.py` | propuestas de vhosts, auto-scope seguro en YOLO y `SCOPE.md` |
 | `scripts/recon_pass.py` | preflight automático de control-plane/SSRF y revisión `RECON_AUTO` |
+| `scripts/root_svc_gate.py` | gate F6 de inventario root/D-Bus y `ROOTSVC:` |
 | `scripts/edge_catalog.py` | lee y hashea el catálogo `framework/recon/control-plane.tsv` |
 | `scripts/evidence.py` | verifica hashes, indexa y exporta expedientes HTTP |
 | `scripts/llm_chain.py` | parsea `TALOS_LLM_CHAIN`/`PI_FALLBACKS` en perfiles ordenados |
@@ -38,6 +39,7 @@
 | `tools/exploit-fetch` | search/copy/download de Exploit-DB al directorio de la caja |
 | `tools/edge-probe` | diferencial de control-plane directo y `--via` SSRF; deja `record.json` |
 | `tools/http-record` | expediente HTTP exacto (HAR + trace + hashes) en `notes/evidence/` |
+| `tools/f6-inventory` | inventario read-only de packages/systemd/D-Bus para F6 |
 | `tools/trace-search` | busca errores/comandos/resultados en `logs/pi-*.jsonl` |
 | `tools/sandbox-exec` | wrapper opcional con bubblewrap para los comandos bash |
 | `scripts/migrate_campaign.py` | convierte cajas legacy (bullets, tablas viejas) a SCHEMA 3 |
