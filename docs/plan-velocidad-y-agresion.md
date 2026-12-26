@@ -146,7 +146,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 
 **Bloque B — Estado atómico, guardas inteligentes y presupuesto de acción:**
 - [x] **C-05** — `close_check.py` con `require_closed_status` y `--ignore-status`. Sin dependencias.
-- [ ] **C-06** — `campaign_state.py` pre-check `STATUS DONE` y validación de campos `deadend`. Depende de: **C-05**.
+- [x] **C-06** — `campaign_state.py` pre-check `STATUS DONE` y validación de campos `deadend`. Depende de: **C-05**.
 - [ ] **C-07** — `campaign_batch.py` batch atómico con auto-orden y rollback completo. Depende de: **C-06**.
 - [ ] **C-08** — `family_guard.py` modo `strict` y veredicto `PIVOT`. Sin dependencias.
 - [ ] **C-09** — `progress_guard.py` acción `pivot` (`TALOS_NOPROG_EXHAUST_ACTION`). Sin dependencias.

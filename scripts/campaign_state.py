@@ -43,11 +43,14 @@ from campaign_lib import (  # noqa: E402
     replace_first_table,
     write_text_atomic,
 )
+from close_check import check as close_check_check  # noqa: E402
 from state_integrity import load_manifest  # noqa: E402
 from state_set import set_field  # noqa: E402
 from validate import load as load_campaign  # noqa: E402
 
 NORMAL_FACT_TAGS = {"VERIFIED", "FAILED", "PROVISIONAL"}
+FASE_RE = re.compile(r"^F\d+$")
+FACT_ID_ONLY_RE = re.compile(r"^F-\d+$")
 
 
 class StateError(RuntimeError):
@@ -230,15 +233,34 @@ def close_intent(args, campaign: Path, new_state: str) -> str:
 def deadend_add(args, campaign: Path) -> str:
     header, rows = read_table(campaign / "DEADENDS.md")
     check_deadend_header(header)
+    fase = str(args.fase or "").strip().upper()
+    if not FASE_RE.match(fase):
+        raise StateError(
+            "deadend --fase debe ser F<n> (p. ej. F2, F6), no un ID de hecho"
+        )
+    primitiva = str(args.primitiva or "").strip()
+    if (
+        not primitiva
+        or primitiva in {"—", "-"}
+        or FACT_ID_ONLY_RE.match(primitiva)
+    ):
+        raise StateError(
+            "deadend --primitiva debe describir la primitiva, no estar vacía ni ser solo F-###"
+        )
+    cambio = str(args.cambio or "").strip()
+    if not cambio or FACT_ID_ONLY_RE.match(cambio):
+        raise StateError(
+            "deadend --cambio debe describir qué información cambia, no un F-###"
+        )
     new_id = next_id(rows, "D", [])
     row = [
         new_id,
-        args.primitiva,
+        primitiva,
         args.params_hash or "—",
         args.motivo,
-        args.fase,
+        fase,
         args.fecha or now_iso(),
-        args.cambio,
+        cambio,
         args.familia,
     ]
 
@@ -253,9 +275,16 @@ def state_set(args, campaign: Path) -> str:
     path = campaign / "STATE.md"
     if not path.exists():
         raise StateError(f"no existe {path}")
+    value = " ".join(args.value).strip()
+    if args.key.upper() == "STATUS" and value.upper().startswith("DONE"):
+        doc_errors = close_check_check(campaign, require_closed_status=False)
+        if doc_errors:
+            raise StateError(
+                "cierre documental incompleto antes de STATUS DONE:\n"
+                + "\n".join(f"  - {error}" for error in doc_errors)
+            )
     original = path.read_text(encoding="utf-8")
     backup(campaign, path)
-    value = " ".join(args.value)
     set_field(path, args.key, value)
     validate_or_raise(campaign, [(path, original)])
     return args.key
