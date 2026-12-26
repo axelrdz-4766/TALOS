@@ -153,6 +153,69 @@ class DigestTests(unittest.TestCase):
             self.assertIn("## HIPÓTESIS PENDIENTES", proc.stdout)
             self.assertIn("H-001 activos=A-001", proc.stdout)
 
+    def test_hypothesis_age_cmd_truncation_and_aggression_level(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            (campaign / "FACTS.md").write_text(
+                "# FACTS\n\n"
+                + render_table(
+                    FACT_COLUMNS,
+                    [
+                        ["F-001", "VERIFIED", "target definido", "—", "TARGET.md", "2026-01-01T09:00:00+00:00", "—"],
+                        ["F-002", "VERIFIED", "SSRF a loopback confirmado", "curl", "logs/ssrf.txt", "2026-01-01T10:00:00+00:00", "I-000"],
+                    ],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            long_cmd = "x" * 2000
+            (campaign / "INTENTS.md").write_text(
+                "# INTENTS\n\n"
+                + render_table(
+                    INTENT_COLUMNS,
+                    [[
+                        "I-001", "OPEN", "F-002", "probar /status", long_cmd,
+                        "artefacto contiene upstreams", "no", "objetivo",
+                        "2026-01-01T10:05:00+00:00", "edge-status",
+                    ]],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "HYPOTHESES.md").write_text(
+                "# HYPOTHESES\n\n"
+                + render_table(
+                    HYPOTHESIS_COLUMNS,
+                    [["H-001", "A-001", "F-002", "probar /status", "200 con JSON", "1", "NUEVA"]],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            text = proc.stdout
+            self.assertIn("edad_iters=1", text)
+            cmd_line = next(
+                line for line in text.splitlines() if line.startswith("- CMD: ")
+            )
+            self.assertLessEqual(len(cmd_line), len("- CMD: ") + 600)
+            self.assertTrue(cmd_line.endswith("…"))
+            self.assertNotIn("- Nivel agresión del harness", text)
+            (campaign / "logs").mkdir(exist_ok=True)
+            (campaign / "logs" / "aggressive.json").write_text(
+                '{"level": 8, "source": "cli"}', encoding="utf-8"
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("- Nivel agresión del harness: 8/10", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

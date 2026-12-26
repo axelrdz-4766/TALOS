@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign_budget import status as budget_status  # noqa: E402
 from campaign_lib import read_state, read_table  # noqa: E402
+from hypothesis_guard import hypothesis_age_iters  # noqa: E402
 from validate import parse_sources  # noqa: E402
 
 MAX_FACTS = 12
@@ -76,11 +77,12 @@ def section(text: str, title: str) -> list[str]:
 
 
 def build(campaign: Path) -> str:
+    now_dt = datetime.now().astimezone()
     state_path = campaign / "STATE.md"
     state_text = state_path.read_text(encoding="utf-8") if state_path.exists() else ""
     state = read_state(state_path)
     lines = [
-        f"# DIGEST DE ESTADO (auto, {datetime.now().astimezone().isoformat(timespec='seconds')})",
+        f"# DIGEST DE ESTADO (auto, {now_dt.isoformat(timespec='seconds')})",
         "",
         "Usá este digest como fuente primaria de la iteración. No re-leas completos "
         "`FACTS.md`, `INTENTS.md`, `STATE.md` ni `HINTS.md` salvo que falte un dato; abrí "
@@ -91,6 +93,17 @@ def build(campaign: Path) -> str:
     ]
     for key, value in state.items():
         lines.append(f"- {key}: {value or '—'}")
+    aggressive_path = campaign / "logs" / "aggressive.json"
+    try:
+        aggressive = json.loads(aggressive_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        aggressive = None
+    if (
+        isinstance(aggressive, dict)
+        and isinstance(aggressive.get("level"), int)
+        and 1 <= aggressive["level"] <= 10
+    ):
+        lines.append(f"- Nivel agresión del harness: {aggressive['level']}/10")
 
     try:
         budget = budget_status(campaign)
@@ -151,7 +164,7 @@ def build(campaign: Path) -> str:
             f"### {iid} · familia={cell(row, intent_index, 'familia')} · gate={cell(row, intent_index, 'gate')}",
             f"- SOURCES: {sources}",
             f"- ACCIÓN: {one_line(cell(row, intent_index, 'accion'), 500)}",
-            f"- CMD: {cell(row, intent_index, 'cmd')}",
+            f"- CMD: {one_line(cell(row, intent_index, 'cmd'), 600)}",
             f"- EFFECT: {cell(row, intent_index, 'effect')}",
         ]
 
@@ -196,10 +209,15 @@ def build(campaign: Path) -> str:
         if not pending_hypotheses:
             lines.append("- ninguna")
         for row in pending_hypotheses[:MAX_PENDING_HYPOTHESES]:
+            try:
+                age = hypothesis_age_iters(row, fact_rows, intent_rows, now_dt)
+            except Exception:
+                age = 0
             lines.append(
                 f"- {cell(row, hypothesis_index, 'ID')} "
                 f"activos={cell(row, hypothesis_index, 'activos')} · "
                 f"prioridad={cell(row, hypothesis_index, 'prioridad')} · "
+                f"edad_iters={age} · "
                 f"estado={cell(row, hypothesis_index, 'estado')} · "
                 f"{one_line(cell(row, hypothesis_index, 'hipotesis'), 300)} "
                 f"(prueba: {one_line(cell(row, hypothesis_index, 'prediccion'), 180)})"
