@@ -37,6 +37,7 @@ key_fp() {
 }
 CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES TALOS_ROOT_SVC_GATE TALOS_PROOF_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
 CONFIG_VARS+=(TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTION TALOS_NOPROG_EXHAUST_ACTION TALOS_HYPOTHESIS_MAX_AGE TALOS_LLM_IDLE_TIMEOUT TALOS_TRANSIENT_RETRIES TALOS_PIVOT_MAX)
+CONFIG_VARS+=(TALOS_PROFILE)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -123,6 +124,7 @@ TALOS_HYPOTHESIS_MAX_AGE="${TALOS_HYPOTHESIS_MAX_AGE:-0}"
 TALOS_LLM_IDLE_TIMEOUT="${TALOS_LLM_IDLE_TIMEOUT:-0}"
 TALOS_TRANSIENT_RETRIES="${TALOS_TRANSIENT_RETRIES:-0}"
 TALOS_PIVOT_MAX="${TALOS_PIVOT_MAX:-3}"
+TALOS_PROFILE="${TALOS_PROFILE:-standard}"
 export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS
 export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
@@ -136,6 +138,7 @@ export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS
 export PI_FALLBACKS TALOS_LLM_CHAIN
 export TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTION TALOS_NOPROG_EXHAUST_ACTION TALOS_HYPOTHESIS_MAX_AGE TALOS_LLM_IDLE_TIMEOUT TALOS_TRANSIENT_RETRIES TALOS_PIVOT_MAX
+export TALOS_PROFILE
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
 
@@ -236,6 +239,7 @@ uso:
   run.sh --yolo <IP|slug>     modo autónomo: auto-aprueba gates con registro GATE_APROBADO
   run.sh --hint <texto> <caja> registra una pista humana y reanuda (ver talos hint)
   run.sh --aggressive N <IP|slug>   perfil de agresión 1-10 (default 5 = estándar; 10 = muy agresivo HTB)
+  run.sh --v1 --yolo --aggressive 5 <IP> [nombre]  perfil formal V1 (gates enforce + presupuesto obligatorio)
 
 Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
 Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
@@ -257,6 +261,13 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
 --aggressive 1-10: 5 es el comportamiento actual por defecto; niveles altos suben
 cupo de acción, aceleran pivot y recon y acotan stalls en laboratorios controlados
 (mantienen scope y política de seguridad local; no cambian PI_THINKING).
+
+--v1: activa perfil V1 (equivale a TALOS_PROFILE=v1). Exige --yolo y
+TALOS_CAMPAIGN_BUDGET_TOKENS o TALOS_CAMPAIGN_BUDGET_USD > 0; fuerza
+TALOS_PROOF_GATE=enforce, TALOS_ROOT_SVC_GATE=enforce, TALOS_RECON_GATE=enforce,
+TALOS_RECON_AUTO=safe y TALOS_SCOPE_AUTOPROMOTE=safe, y verifica campaña fresca
+(o reanudación de la misma config V1), 0 pistas humanas y git limpio.
+Planner/worker queda en su default off.
 EOF
 }
 
@@ -282,6 +293,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --aggressive=*) CLI_AGGRESSIVE="${1#*=}"; shift ;;
+    --v1) TALOS_PROFILE=v1; shift ;;
     -h|--h|--help) usage; exit 0 ;;
     --) shift; break ;;
     -*) echo "opción desconocida: $1" >&2; usage; exit 2 ;;
@@ -294,6 +306,14 @@ if [ "$YOLO" -eq 1 ] && [ "$_scope_autopromote_was_set" -eq 0 ]; then
 fi
 if [ "$YOLO" -eq 1 ] && [ "$_recon_auto_was_set" -eq 0 ]; then
   TALOS_RECON_AUTO=safe
+fi
+if [ "$TALOS_PROFILE" = "v1" ]; then
+  TALOS_PROOF_GATE=enforce
+  TALOS_ROOT_SVC_GATE=enforce
+  TALOS_RECON_GATE=enforce
+  TALOS_RECON_AUTO=safe
+  TALOS_SCOPE_AUTOPROMOTE=safe
+  export TALOS_PROOF_GATE TALOS_ROOT_SVC_GATE TALOS_RECON_GATE
 fi
 export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_RECON_AUTO
@@ -440,6 +460,18 @@ build_pi_args() {
 
 log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE recon_auto=$TALOS_RECON_AUTO root_svc_gate=$TALOS_ROOT_SVC_GATE proof_gate=$TALOS_PROOF_GATE tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} aggressive=$TALOS_AGGRESSIVE ==="
 
+if [ "$TALOS_PROFILE" = "v1" ]; then
+  V1_ARGS=("$campaign")
+  if [ "$DRY_RUN" -eq 0 ]; then
+    V1_ARGS+=(--write)
+  fi
+  if ! python3 "$REPO_ROOT/scripts/v1_preflight.py" "${V1_ARGS[@]}"; then
+    echo "ERROR: preflight V1 falló (ver líneas ERROR anteriores)" >&2
+    exit 2
+  fi
+  unset V1_ARGS
+fi
+
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
     --max-tokens "$TALOS_CAMPAIGN_BUDGET_TOKENS" \
@@ -494,6 +526,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   printf '%s | aggressive=%s family_fail_mode=%s family_exhaust_action=%s noprog_exhaust_action=%s hypothesis_max_age=%s llm_idle_timeout=%s transient_retries=%s\n' \
     "$(date -Is)" "$TALOS_AGGRESSIVE" "$TALOS_FAMILY_FAIL_MODE" "$TALOS_FAMILY_EXHAUST_ACTION" "$TALOS_NOPROG_EXHAUST_ACTION" \
     "$TALOS_HYPOTHESIS_MAX_AGE" "$TALOS_LLM_IDLE_TIMEOUT" "$TALOS_TRANSIENT_RETRIES" >> "$RUNMETA"
+  printf '%s | profile=%s\n' "$(date -Is)" "$TALOS_PROFILE" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -514,6 +547,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
   echo "aggressive=$TALOS_AGGRESSIVE family_fail_mode=$TALOS_FAMILY_FAIL_MODE family_exhaust_action=$TALOS_FAMILY_EXHAUST_ACTION noprog_exhaust_action=$TALOS_NOPROG_EXHAUST_ACTION max_tool_calls=$TALOS_MAX_TOOL_CALLS llm_idle_timeout=$TALOS_LLM_IDLE_TIMEOUT transient_retries=$TALOS_TRANSIENT_RETRIES"
+  echo "profile=$TALOS_PROFILE"
   echo "dry-run: no se ejecutó Pi"
   exit 0
 fi

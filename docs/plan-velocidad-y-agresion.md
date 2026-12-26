@@ -163,7 +163,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 
 **Bloque D — Perfil V1 formal:**
 - [x] **C-18** — `v1_preflight.py` validación de config, frescura, git limpio y config inmutable. Sin dependencias.
-- [ ] **C-19** — Integración `--v1` en `run.sh`, `talos` y `--help` con tests. Depende de: **C-15, C-16, C-18**.
+- [x] **C-19** — Integración `--v1` en `run.sh`, `talos` y `--help` con tests. Depende de: **C-15, C-16, C-18**.
 
 **Bloque E — Metodología, playbooks, prompts y documentación:**
 - [ ] **C-20** — Playbook `x11-pivot.md` + índice `playbooks/README.md`. Sin dependencias.
