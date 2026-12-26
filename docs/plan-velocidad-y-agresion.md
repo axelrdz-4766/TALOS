@@ -153,7 +153,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 - [x] **C-10** — `pivot_review.py` revisión de pivot y freno anti-bucle. Sin dependencias.
 - [x] **C-11** — `hypothesis_guard.py` edad de hipótesis P1 y revisión obligatoria. Sin dependencias.
 - [x] **C-12** — `context_digest.py` edad en hipótesis, `CMD` acotado y nivel agresión. Depende de: **C-11**.
-- [ ] **C-13** — `bash-guard.ts` exención de scripts de estado y reset en `before_agent_start`. Recomendado tras **C-07** (usa el nombre `campaign_batch.py`; solo como string).
+- [x] **C-13** — `bash-guard.ts` exención de scripts de estado y reset en `before_agent_start`. Recomendado tras **C-07** (usa el nombre `campaign_batch.py`; solo como string).
 
 **Bloque C — Perfil `--aggressive` e integración en `run.sh` y `talos`:**
 - [ ] **C-14** — `aggressive_profile.py` única fuente de verdad 1–10. Sin dependencias.
