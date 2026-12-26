@@ -1,7 +1,7 @@
 # Plan R/E — Recon sin pistas, evidencia HTTP y verificación de efectos
 
 Fecha: 2026-12-24
-Estado: R1, E1, R2, R3, R4 y E2 implementados (2026-12-24); V1 pendiente. Decisiones confirmadas
+Estado: R1, E1, R2, R3, R4 y E2 implementados (2026-12-24); V1 cerrado con éxito fuerte (2026-12-26, medium `failstation`, 0 pistas). Decisiones confirmadas
 Base: `main` en `446e9e3` (plan); M2.4 promovido a E1.
 Objetivo: cerrar los faltantes 1 y 3 identificados tras `cohort`.
 
@@ -83,7 +83,7 @@ deben ejecutar el descubrimiento y el gate debe exigir evidencia.
 | R3 | Recon | Pasada de recon automática | El loop ejecuta el catálogo en bases nuevas y SSRF registrados, con tasa y presupuesto | L | R1, R2, E1 |
 | R4 | Recon | Inventario F6 de servicios root/D-Bus | El inventario local es un paso obligatorio con artefacto y `ROOTSVC:` | M | — |
 | E2 | Evidencia | Gate de prueba de efecto | F5/F6/DONE exigen `PROOF:` y evidencia verificable; no alcanza `rc=0` | S/M | E1 |
-| V1 | Validación | Medium nueva sin pistas | Medición real de autonomía contra el baseline de `cohort` | Corrida | R1–R4, E1–E2 |
+| V1 | Validación | Medium nueva sin pistas | Medición real de autonomía contra el baseline de `cohort` (**cumplido**: `failstation`, ver §6) | Corrida | R1–R4, E1–E2 |
 
 Orden recomendado: **R1 + E1 → R2 → R3 → R4 → E2 → V1**. R4 puede adelantarse
 si se quiere atacar ya el problema de F6; no depende de R2/R3. R3 necesita que
@@ -509,6 +509,218 @@ que `cohort`, no si los tests pasan.
 **Criterio de decisión.** Si V1 falla, `cohort` no se usa como prueba de
 autonomía; el fallo se documenta y se reordena el siguiente hito. No se cambia
 el gate para que pase la caja.
+
+#### Resultado de V1 (cerrado 2026-12-26, éxito fuerte)
+
+**Estado:** **cerrado con éxito fuerte** en la medium `failstation` (Linux, Debian 13),
+corrida el 2026-12-26 del `14:34:45` al `15:32:02` (hora local del harness, UTC-6).
+Campaign privada en la carpeta de campañas del operador (fuera de Git); no se
+publican IPs, hashes de flags ni nombres de dominio completos.
+
+**Configuración y procedencia (protocolo pasos 1–4).**
+
+- Sello `logs/v1-run.json` escrito por `v1_preflight.py` (`V1 PREFLIGHT OK`):
+  commit `dd1e886`, `dirty=0`, `profile=v1`, `yolo=1`, `aggressive=5`.
+- Modelo `venice/deepseek-v4-1-flash-1214-unrestricted`, `PI_THINKING=medium`,
+  Pi `1.10.0`. Es exactamente el brazo oficial recomendado
+  (`--v1 --YOLO --aggressive 5`, `PI_THINKING=medium`), comparable con `cohort`.
+- Gates y alcance forzados por `--v1`: `TALOS_PROOF_GATE=enforce`,
+  `TALOS_ROOT_SVC_GATE=enforce`, `TALOS_RECON_GATE=enforce`,
+  `TALOS_RECON_AUTO=safe`, `TALOS_SCOPE_AUTOPROMOTE=safe`. Presupuesto
+  `TALOS_CAMPAIGN_BUDGET_TOKENS=50000000` (tope dentro de 40–50M). Planner/worker
+  `0` y sandbox `off/share` (defaults aislados según protocolo).
+- Campaña nueva nunca corrida por TALOS antes. `TARGET.md` sólo contiene IP y slug
+  públicos (`ALLOWED_IPS`/`VHOSTS` vacíos) y su mtime no cambió desde su creación
+  (`14:31:06`): no fue editado a mano ni por el agente. `HINTS.md` tiene **0 filas**.
+  `validate.py` en verde (`39` hechos `VERIFIED`, `23` intenciones `DONE`,
+  `0` `OPEN`, `0` `DROPPED`); estado íntegro y cerrado por las herramientas de estado.
+- Un solo run real del loop (`14:34:45` → `15:32:02`, `=== fin` presente), sin
+  reinicios ni reanudaciones y sin `talos hint`. Nota transparente: a las `14:31:07`
+  hubo un primer intento de arranque que salió con exit `2` en `v1_preflight.py`
+  por falta del tope de tokens (variable no definida al invocar desde fish),
+  **antes** de lanzar Pi o tocar el estado; su `loop-*.log` quedó con la sola
+  cabecera `=== run` y sin `=== ITER`. El arranque posterior pasó el preflight
+  como `fresh_start=True` y selló la configuración.
+- Limitaciones de entorno a registrar: `llm_chain` quedó de **un solo eslabón**
+  (sin modelo fallback configurado); no hubo errores de API ni stalls, por lo que
+  el fallback nunca hizo falta (`failovers=0`). La caja era nueva para TALOS y
+  nunca vista en este entorno; que el modelo no la hubiera visto en su
+  entrenamiento no se puede garantizar (el protocolo la marca como «idealmente»).
+
+**Verificación de cierre (protocolo paso 5 y gates asociados).**
+
+| Comprobación | Resultado |
+| --- | --- |
+| `analyze.py` | OK; `ANALYSIS.md` y `## Cierre` de `metrics.md` regenerados tras el fix `944191e` (sin modificar `STATE`, `FACTS`, `INTENTS`, `HINTS`, `TARGET`, `POSTMORTEM`, `loot/` ni `logs/v1-run.json`, verificado por SHA256 antes/después) |
+| `proof_gate.py --mode enforce` | exit 0 · `PROOF válidos 4/4` · `0` bloqueos |
+| `evidence.py verify` | exit 0 · `sin expedientes de evidencia` (**0 expedientes E1**, ver limitaciones abajo) |
+| `recon_gate.py --mode enforce` | exit 0 (`no aplicable` al terminar en F9; durante F1/F2 estuvo en `enforce`, bloqueó avance con cobertura incompleta y pasó tras completar `BASE`/`VER`/`CTRL` y `-p-`; los 2 `record.json` de `edge-probe`/`recon_auto` citados en `logs/recon/` tienen `catalog_hash` vigente `fa6f9a4ed1af`) |
+| `root_svc_gate.py --mode enforce` | exit 0 · `ROOTSVC` válido `1/1` (`packages=409 units=114 dbus=15`, artefacto `f6-inventory` real de 65.213 bytes) |
+| `close_check.py` y `validate.py` | ambos exit 0 |
+
+Verificación independiente de las pruebas de efecto: los 4 hechos con `PROOF:`
+(`F-019`, `F-037`, `F-038`, `F-039`) citan artefactos reales en `notes/` y `loot/`
+que existen y no están vacíos; el contenido de `notes/lua-rce19.txt` contiene la
+flag `user.txt` idéntica a `loot/user.txt` y `notes/lua-rce21.txt` contiene
+`uid=0(root) gid=0(root)` y la flag `root.txt` idéntica a `loot/root.txt` (ambas
+flags son distintas entre sí y se guardaron en `loot/` con 32 caracteres). No se
+reproducen sus valores aquí.
+
+**Comparación contra el baseline y el piloto.**
+
+| Métrica | Baseline `cohort` (pre-R/E) | V1 oficial `failstation` | Piloto `dutybound` (no V1) |
+| --- | --- | --- | --- |
+| Resultado | DONE, 2/2 flags | **DONE, 2/2 flags, root `uid=0`** | DONE, 2/2 flags |
+| Pistas humanas | 2 | **0** | 0 |
+| Tiempo activo / wall del run | 3h06 (186 min) | **57m17s** (0s de pausas) | 2h40m51s activos |
+| Iteraciones | 72 | **21** (todas de ataque/cierre productivo) | 36 (35 + 1 documental) |
+| Tokens totales | ~50,6M | **15,74M** (31,5% del tope 50M) | 22,63M |
+| `proof_gate` / `root_svc_gate` | legacy / `warn` | **`enforce` / `enforce` (verdes)** | `warn` / `auto` |
+| Presupuesto de campaña | sin tope formal | **50M tokens (configurado y sellado)** | 0 (sin tope) |
+
+Contra `cohort`, `failstation` bajó **~69 %** el tiempo de reloj, **~71 %** las
+iteraciones y **~69 %** los tokens, con **0 pistas** en vez de 2 y gates de prueba
+y servicios en `enforce`. No es evidencia estadística de una sola caja (el LLM
+tiene varianza y cada medium tiene vectores distintos), pero cumple de forma
+holgada el umbral del plan: menos intervención humana que `cohort` con 2/2 flags
+y cero pistas. Frente al piloto `dutybound` (que además sufrió un stall de red de
+~12 min y cerró en `warn`), el run fue ~2,8× más rápido con gates en `enforce`.
+
+**Métricas exigidas por el protocolo.**
+
+- Tiempo al primer `VERIFIED` técnico (`F-002`, superficie TCP): **25 s** desde el
+  inicio del loop (`F-001` target definido es pre-loop).
+- Tiempo a foothold: **21m13s** (`F-019`, RCE `www-data` con `PROOF:` y vía
+  independiente; tabla `## Cierre`).
+- Tiempo a flag `user`: **49m15s** a `loot/user.txt` escrita en disco (`49m33s` al
+  hecho `F-037`).
+- Tiempo a root: **54m10s** a `loot/root.txt` escrita en disco y **54m40s** al
+  hecho `F-038` con `PROOF:` de root (valor `54m40s` en `## Cierre`). Nota de reloj:
+  el target corre 1 h adelante del atacante; sus logs dicen `16:28` cuando el
+  harness marca `15:28`. Todos los tiempos oficiales usan el reloj local del harness.
+- Tokens: `15.743.449` (`1.187.929` input, `14.180.992` cache read, `374.528`
+  output; ~`208.625` `reasoning_tokens`, 55,7 % del output). Pi reporta
+  `cost_usd=0` (tarifa del proveedor no desglosada en tokens; no implica costo real cero).
+- Vhosts auto-aprobados: **0**. Propuestas rechazadas por scope seguro: **4**
+  (2 dominios externos de CDN de fuentes y 2 dominios candidatos sin ancla ni
+  resolución dentro del alcance). `TALOS_TOOL_POLICY=enforce` estuvo activo todo
+  el tiempo y bloqueó 1 intento con host fuera de `TARGET.md`.
+- Outliers del pass automático: **32** en la primera pasada sobre la base HTTP
+  (`recon_auto bases=1/1 outliers=32`), `0` nuevos en pasadas posteriores; el
+  catálogo se ejecutó por R3 y el agente registró `CTRL` con el hash vigente.
+- Iteraciones sin progreso (`0 VERIFIED` nuevo): **0** (racha máxima `0`; las 21
+  iteraciones sumaron hechos `VERIFIED`).
+- Rechazos de validación: **0** (0 en `metrics.md`, 0 en logs de loop, `validate.py`
+  OK). Tiempo en rechazos: `0s`.
+- Reaperturas por gates: **1** (`root_svc_gate=enforce` reabrió `DONE → RUNNING`
+  tras la iteración 20 por falta de inventario `ROOTSVC`; en la iteración 21 el
+  agente subió y ejecutó `tools/f6-inventory` en el target, registró `F-039` y
+  cerró `DONE` pasando `close_check` y `proof_gate`). Antes, en F1/F2,
+  `recon_gate=enforce` impidió avanzar sin cobertura hasta que completó `BASE`,
+  `VER`, `CTRL` y el barrido `-p-`. Gates de decisión auto-aprobados por YOLO:
+  **3** (`GATE_APROBADO` auditado en `FACTS`).
+- Infraestructura del modelo: **0** timeouts de iteración, **0** stalls/idle cuts,
+  **0** errores de modelo en los 21 streams Pi, **0** failovers y **0** reintentos
+  transitorios (`aggressive=5` deja idle timeout y reintentos en `0` por diseño).
+  Comando bash más lento: **32,0 s** (ninguno cortado por `bash_timeout=180`).
+
+**Cadena de ataque y qué encontró cada pieza R/E.**
+
+1. Recon F1/F2: 22 SSH y 80 HTTP nginx; pasada automática del catálogo (`CTRL`,
+   32 outliers), barrido `-p-` completo y `recon_gate` en `enforce` exigiendo
+   `BASE`/`VER`/`CTRL` reales antes de avanzar.
+2. Foothold: descarga del cliente ELF público y análisis con `objdump` → formato
+   de partidas propio (`FSSV` v2) → serializador que lleva lógica Lua al servidor →
+   sandbox Lua sin stdlib aislada (`io.popen`) → RCE como `www-data` (`F-019`).
+3. Pivote lateral `www-data` → `uid=987`: flujo de datos cruzado `MySQL`
+   (`leaderboard` escribible) → SSTI Jinja2 en el servicio interno del leaderboard
+   (`9000`) → lectura de `user.txt` (`F-037`).
+4. Privesc F6 source-first: lectura del script root `/usr/local/sbin/fw-verify` y
+   de la regla `incron` → ataque de **length-extension SHA-512** sobre la firma del
+   manifiesto de firmware (`keylen=16` acertado al primer intento) → `post_install`
+   ejecutado como root (`F-038`). PackageKit/D-Bus apareció en el inventario, pero
+   **no hizo falta** usarlo. El primer `post_install` escribió en `/tmp` y no era
+   visible por `PrivateTmp=yes` de `incron`; redirigir salidas a un directorio del
+   servicio lo resolvió (~3 min adicionales).
+
+Clasificación del fallo R / E / explotación / infraestructura: **no aplica, V1 cerró
+en éxito fuerte**. Los dos fallos que motivaron este plan (descubrimiento R sin
+pistas y F6/R4 obligatorio) no se reprodujeron: R cumplió cobertura sin humano y
+R4 impidió el cierre hasta tener inventario real. La cadena ganadora fue síntesis
+de explotación sobre código/formato propio de la caja más criptografía de
+firmas, no un CVE listo para usar.
+
+**Qué funcionó de la mejora de velocidad y qué quedó abierto para el próximo plan.**
+
+Funcionó en producción: cero stalls silenciosos; medición de reloj real con
+`=== fin` antes de `analyze.py` (el resumen ya no reporta `0s`); pre-check de
+`close_check` antes de `DONE` que evitó la iteración documental extra; cierre de
+estado con `campaign_batch.py` atómico (sin errores de rollback; validación sin
+rechazos); y `PIVOT`/DEADENDs disciplinados (7 `DEADENDS` en F2 sin quedarse
+atascado en `sg/newgrp`, `sysmon` o `laurel`, y `0` intents `DROPPED` por freno).
+
+Hallazgos corregidos en el acto tras revisar la telemetría (commit `944191e`, con
+tests y CI verde; la campaña se ejecutó íntegramente en `dd1e886`):
+
+1. Un `=== run` de un intento abortado en preflight quedaba abierto al EOF y
+   `scan_run_windows` lo cerraba en `now`, solapándolo con el run real: reportaba
+   `Tiempo activo 1h58m13s` (> reloj total). Corregido: ahora excluye startups
+   abortados antes de `=== ITER` cuando ya existe otro run, acota ventanas abiertas
+   al siguiente run global y une intervalos solapados. Valor real: `57m17s`.
+2. `first_run_start` tomaba el arranque abortado de las `14:31:07` y `tiempo a
+   root` usaba `ROOT_RE or FLAG_RE`, por lo que medía la flag `user.txt` (`53m11s`).
+   Ahora prefiere el primer run con `=== ITER` y exige `ROOT_RE` o `root.txt`:
+   foothold `21m13s` y root `54m40s`.
+
+Deuda y limitaciones honestas detectadas en esta revisión (no invalidan el
+cierre V1 según los umbrales de §6, pero orientan el próximo plan):
+
+1. **`analyze.py` cuenta intentos bloqueados como llamadas de acción.** Pi emite
+   `tool_execution_start` también cuando `bash-guard` bloquea la llamada.
+   `ANALYSIS.md` reporta `326` bash y `341` `bash`/`read` «de acción» (media
+   `16,2`, máx `25`, `>16` en 9 iteraciones). Auditando con el handler real de
+   `bash-guard.ts` en replay aislado (0 discrepancias en bloqueos respecto a la
+   corrida), los números reales son: `312` bash y `12` read **ejecutados** (17
+   bloqueados por el guard: 14 por cupo `16/16`, 2 por guard local y 1 por scope);
+   de esos bash ejecutados, `17` (`5,4 %`) fueron scripts de estado puros exentos
+   de cupo. Las llamadas de acción reales fueron **307** (`295` bash + `12` read),
+   media **14,6 por iteración** y **0** iteraciones que superaran 16 reales. Los
+   `31` «errores» de bash de `ANALYSIS.md` también incluyen bloqueos del guard.
+   Corregir `scan_raw` para separar bloqueados/ejecutados y exentos de acción queda
+   como mejora de telemetría pendiente (no se tocó aquí para no cambiar la serie
+   histórica sin contrato propio).
+2. **Meta de bookkeeping `<8 %` sólo se cumple en sentido estricto.** En bash
+   **ejecutadas** (`312`), las que mencionan `campaign_state.py`/`recon_state.py`
+   (misma definición que el `22,5 %` de `dutybound`) fueron `47` (**`15,1 %`**, baja
+   respecto a `22,5 %` pero **por encima** de la meta `<8 %`); las que mencionan
+   `campaign_batch.py` fueron `42` (`13,5 %`). Sólo las bash **100 % scripts de
+   estado** (`17`, `5,4 %`) quedan exentas del cupo, porque `bash-guard` exige que
+   cada segmento sea un script de estado. El agente suele encadenar `batch` con
+   `recon_state` (assets/hipótesis, que `campaign_batch` no cubre) y lecturas en un
+   mismo bash, consumiendo cupo. Mejora concreta candidata: extender
+   `campaign_batch.py` a operaciones de `ASSETS.md`/`HYPOTHESES.md` para no tener
+   que mezclar `recon_state` en la misma línea.
+3. **Adopción de E1 (`http-record`) = 0.** `evidence.py verify` salió en verde con
+   `0` expedientes porque el agente usó sus propios scripts/probes y `notes/*.txt`.
+   El contrato de E2 lo permite (sólo exige `verify` si el artefacto es un
+   expediente HTTP) y las pruebas locales son sólidas (lectura de flag y `uid=0`
+   con segunda vía), pero el recibo HTTP con hash de E1 no está garantizado si el
+   agente prefiere `bash` con `curl`/Python. Si se quiere que E1 sea obligatorio
+   para efectos HTTP, hay que endurecer `proof_gate` o el prompt en un contrato
+   separado (sin cambiar retroactivamente V1).
+4. **Fallback LLM y `PrivateTmp`.** Configurar `TALOS_LLM_CHAIN` con al menos un
+   modelo real de respaldo antes de benchmarks de robustez (en esta corrida no
+   hubo fallos, así que el eslabón único no costó nada). Incorporar a playbooks de
+   servicios la consulta de `PrivateTmp`/`PrivateMounts` antes de usar `/tmp`
+   como canal de salida de payloads de daemons root (propuesto también por el
+   agente en `POSTMORTEM.md`).
+5. **Restos abiertos al cerrar `DONE`.** `ANALYSIS.md` conserva `2` activos
+   `EN_CURSO` y `1` hipótesis `EN_PRUEBA` (`H-003`, IDOR/traversal en API de
+   catálogo) que quedaron sin agotar cuando se obtuvo root y ambas flags.
+   `close_check` no los exige para `DONE` y no afectan el criterio de éxito fuerte;
+   se anotan para no confundir `DONE` con «100 % de superficie agotada». El
+   `POSTMORTEM.md` de la campaña conserva las horas del reloj del target en texto
+   libre (`16:28`); los valores oficiales son los de la tabla de arriba.
 
 ## 7. Orden de entrega
 

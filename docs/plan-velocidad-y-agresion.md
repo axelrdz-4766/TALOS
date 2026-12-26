@@ -3,6 +3,7 @@
 **Estado:** plan de ejecución (generado por rol Arquitecto; a implementar por agente ejecutor).
 **Base analizada:** commit `94d1a8c` de `TALOS`, corrida piloto `dutybound` (HTB medium, terminada `DONE` el 2026-12-26 a las 04:28:01-06:00).
 **Relación con otros planes:** este plan **no cierra por sí solo V1** de `docs/plan-recon-evidencia.md`. Prepara la robustez/medición, añade `--aggressive`, mejora metodología F2/F6 y deja herramienta `--v1` para correr V1 formal después.
+**Seguimiento (2026-12-26):** V1 formal ejecutado y cerrado en éxito fuerte con el brazo oficial (`--aggressive 5`, `PI_THINKING=medium`) en la medium `failstation` sobre `dd1e886`; detalle en `docs/plan-recon-evidencia.md` §6. Tras la revisión se corrigieron dos casos borde de telemetría (`scan_run_windows` y `metrics_close`) en commit posterior al de la corrida.
 
 ---
 

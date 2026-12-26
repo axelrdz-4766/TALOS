@@ -249,6 +249,13 @@ El brazo oficial recomendado para cerrar V1 en medium es `--aggressive 5` con
 niveles 6–10 se reportan como brazos de velocidad separados (`V1-aggr`), no
 reemplazan el criterio oficial.
 
+V1 quedó **cerrado con éxito fuerte** el 2026-12-26 en la medium `failstation`
+con el brazo oficial (`--v1 --YOLO --aggressive 5`, `PI_THINKING=medium`, tope
+50M tokens): 2/2 flags, root `uid=0`, 0 pistas humanas, `TARGET.md` intacto,
+21 iteraciones, 57m17s activos y 15,74M tokens (31,5 % del presupuesto).
+Protocolo, verificaciones y métricas completas en
+`docs/plan-recon-evidencia.md` (§6, Resultado de V1).
+
 ```bash
 TALOS_CAMPAIGN_BUDGET_TOKENS=45000000 talos --v1 --YOLO --aggressive 5 --ip <IP> --name caja
 ```
