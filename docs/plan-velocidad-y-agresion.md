@@ -166,7 +166,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 - [x] **C-19** — Integración `--v1` en `run.sh`, `talos` y `--help` con tests. Depende de: **C-15, C-16, C-18**.
 
 **Bloque E — Metodología, playbooks, prompts y documentación:**
-- [ ] **C-20** — Playbook `x11-pivot.md` + índice `playbooks/README.md`. Sin dependencias.
+- [x] **C-20** — Playbook `x11-pivot.md` + índice `playbooks/README.md`. Sin dependencias.
 - [ ] **C-21** — `packagekit.md` precondiciones logind y presupuesto de intentos. Recomendado tras **C-20** (tests comparten comprobación anti-overfitting, en archivos separados).
 - [ ] **C-22** — `metodologia.md` (P7b matrices, P9 precondición, R5 promoción P1, F6 source-first). Sin dependencias.
 - [ ] **C-23** — `AGENT.md` coherencia batch/estado/presupuesto/anti-retry/pre-DONE. Depende de: **C-07, C-22**.

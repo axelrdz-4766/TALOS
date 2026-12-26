@@ -14,3 +14,4 @@ nuevo.
 - [packagekit.md](packagekit.md) — PackageKit D-Bus / CVE-2026-41651 (TOCTOU de flags, misma conexión)
 - [marimo.md](marimo.md) — Marimo notebook: CVE-2026-39987, WebSocket pre-auth /terminal/ws
 - [linux-services.md](linux-services.md) — inventario F6 de daemons root, systemd, D-Bus y polkit
+- [x11-pivot.md](x11-pivot.md) — pivot por X11 local sin auth (XTEST/EWMH, Openbox, gotchas stdin/coordenadas/SUID)
