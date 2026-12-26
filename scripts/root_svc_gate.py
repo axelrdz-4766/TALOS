@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from campaign_lib import read_state  # noqa: E402
+from campaign_lib import artifact_paths, read_state  # noqa: E402
 from state_set import set_field  # noqa: E402
 from validate import load  # noqa: E402
 
@@ -32,22 +32,6 @@ FOOTHOLD_YES = {"yes", "true", "1", "si", "sí"}
 def phase_key(value: str) -> str:
     match = PHASE_RE.search(value or "")
     return match.group(0).upper() if match else (value or "").strip().upper()
-
-
-def artifact_paths(campaign: Path, raw: str) -> list[Path]:
-    text = str(raw or "").strip()
-    if not text or text in {"—", "-"}:
-        return []
-    paths: list[Path] = []
-    for chunk in text.split(","):
-        part = chunk.strip()
-        if not part:
-            continue
-        path = Path(part)
-        if not path.is_absolute():
-            path = campaign / path
-        paths.append(path)
-    return paths
 
 
 def artifact_is_inventory(path: Path) -> tuple[bool, str]:

@@ -108,7 +108,7 @@ prueba declarada exista, sea verificable y esté revisada por un humano/agente.
 | tag | `VERIFIED` / `FAILED` / `PROVISIONAL` / `GATE_APROBADO` / `GATE_PENDIENTE` |
 | hecho | observación corta |
 | comando | comando exacto o `—` |
-| artefacto | ruta a loot/logs/TARGET; obligatoria salvo tags de gate |
+| artefacto | ruta a loot/logs/TARGET; varias rutas separadas por coma o punto y coma; obligatoria salvo tags de gate |
 | ts | fecha ISO o fecha-hora |
 | padre | intención (o hecho) que lo produjo, o `—` |
 

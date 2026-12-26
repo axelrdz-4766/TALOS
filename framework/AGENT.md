@@ -251,7 +251,8 @@ no cuenta la iteración.
 
 ## Evidencia
 - Todo comando con `2>&1 | tee -a logs/$(date +%F).log`.
-- Hecho VERIFIED exige comando, ruta de artefacto y timestamp.
+- Hecho VERIFIED exige comando, ruta de artefacto y timestamp. Si el campo
+  `artefacto` lista varios, separalos con coma o punto y coma.
 - Para el request HTTP que sostiene un hecho, usar `http-record` y citar
   `notes/evidence/E-####/record.json`; después `scripts/evidence.py verify .`.
 - Un hecho VERIFIED que afirma foothold, root/SYSTEM o flag lleva `PROOF:` con

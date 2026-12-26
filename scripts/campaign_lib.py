@@ -74,6 +74,28 @@ class TableError(ValueError):
     pass
 
 
+def artifact_paths(campaign: Path, raw: str) -> list[Path]:
+    """Resolve an artifact cell into paths.
+
+    FACTS/other tables may list several artifacts separated by commas or
+    semicolons. Both are separators, so a literal ``a; b`` filename cannot be
+    used to satisfy a multi-artifact citation.
+    """
+    text = str(raw or "").strip()
+    if not text or text in {"—", "-"}:
+        return []
+    paths: list[Path] = []
+    for chunk in text.replace(";", ",").split(","):
+        part = chunk.strip()
+        if not part:
+            continue
+        path = Path(part)
+        if not path.is_absolute():
+            path = campaign / path
+        paths.append(path)
+    return paths
+
+
 def escape_cell(value: str) -> str:
     """Escape a cell for a markdown table row."""
     return str(value).replace("|", "\\|").replace("\n", " ").strip()

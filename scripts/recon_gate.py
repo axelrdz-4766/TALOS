@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from campaign_lib import read_state  # noqa: E402
+from campaign_lib import artifact_paths, read_state  # noqa: E402
 from edge_catalog import parse_catalog  # noqa: E402
 from state_set import set_field  # noqa: E402
 from validate import load  # noqa: E402
@@ -71,22 +71,6 @@ def fact_text(fact: dict, fields: tuple[str, ...] = ("hecho", "comando", "artefa
 def cited_text(result: dict, facts: list[str]) -> str:
     facts_map = result.get("facts", {})
     return " ".join(fact_text(facts_map[fid]) for fid in facts if fid in facts_map)
-
-
-def artifact_paths(campaign: Path, raw: str) -> list[Path]:
-    text = str(raw or "").strip()
-    if not text or text in {"—", "-"}:
-        return []
-    paths: list[Path] = []
-    for chunk in text.split(","):
-        part = chunk.strip()
-        if not part:
-            continue
-        path = Path(part)
-        if not path.is_absolute():
-            path = campaign / path
-        paths.append(path)
-    return paths
 
 
 def read_edge_record(path: Path) -> dict | None:

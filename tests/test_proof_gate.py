@@ -15,7 +15,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parent.parent
 GATE = REPO / "scripts" / "proof_gate.py"
 sys.path.insert(0, str(REPO / "scripts"))
-from campaign_lib import read_table, render_table  # noqa: E402
+from campaign_lib import artifact_paths, read_table, render_table  # noqa: E402
 from proof_gate import evaluate  # noqa: E402
 import close_check  # noqa: E402
 
@@ -97,6 +97,41 @@ class ProofGateTests(unittest.TestCase):
         data = evaluate(self.campaign, "enforce")
         self.assertEqual(data["blockers"], [])
         self.assertEqual(data["metrics"]["valid_proofs"], 2)
+
+    def test_artifact_paths_accept_comma_and_semicolon_lists(self) -> None:
+        raw = "notes/foothold.txt; notes/root.txt,notes/extra.txt"
+        self.assertEqual(
+            artifact_paths(self.campaign, raw),
+            [
+                self.campaign / "notes" / "foothold.txt",
+                self.campaign / "notes" / "root.txt",
+                self.campaign / "notes" / "extra.txt",
+            ],
+        )
+
+    def test_gate_accepts_semicolon_separated_artifact_list(self) -> None:
+        self.add_fact(
+            "foothold PROOF: efecto=uid=1000; check=id; acceso=shell",
+            "notes/foothold.txt; notes/root.txt",
+        )
+        self.add_fact(
+            "root PROOF: efecto=uid=0 euid=0; check=id; second=root flag",
+            "notes/root.txt",
+        )
+        data = evaluate(self.campaign, "enforce")
+        self.assertEqual(data["blockers"], [])
+        self.assertEqual(data["metrics"]["valid_proofs"], 2)
+
+    def test_literal_semicolon_path_does_not_satisfy_a_proof(self) -> None:
+        literal = self.campaign / "notes" / "missing.txt; notes" / "also-missing.txt"
+        literal.parent.mkdir(parents=True)
+        literal.write_text("uid=1000\n", encoding="utf-8")
+        self.add_fact(
+            "foothold PROOF: efecto=uid=1000; check=id",
+            "notes/missing.txt; notes/also-missing.txt",
+        )
+        data = evaluate(self.campaign, "enforce")
+        self.assertTrue(any("sin artefacto" in item for item in data["blockers"]), data)
 
     def test_missing_root_proof_is_blocked(self) -> None:
         self.add_fact(
