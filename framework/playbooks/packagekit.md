@@ -20,6 +20,54 @@
 - policy: `/usr/share/polkit-1/actions/org.freedesktop.packagekit.policy`
 - backend típico: `aptcc` / `apt`; el daemon suele estar en `/usr/libexec/packagekitd`
 
+## Precondiciones y presupuesto de intentos
+
+CVE-2026-41651 (P2TR) es real y el flujo `SIMULATE` + `NONE` en la misma
+conexión D-Bus está validado, pero su éxito depende de precondiciones de
+entorno (polkit, backend de paquetes y contexto de sesión del usuario que
+invoca). No asumir que estar en la versión vulnerable basta para que
+`postinst` corra como root.
+
+### Chequeo previo en 1 llamada (antes de armar el payload)
+
+- `id` para usuario y grupos actuales, y `echo "${XDG_SESSION_ID:-sin-xdg}"`
+  + `loginctl list-sessions --no-legend` (y
+  `loginctl show-session <id> -p Type -p Active -p Class` para la sesión del
+  usuario actual si existe). Un proceso de servicio como `postgres`/`www-data`
+  lanzado por systemd suele no tener sesión logind interactiva/local
+  (`Class=user`, `Type=x11`/`tty`).
+- Versión exacta (`dpkg-query -W -f='${Version}\n' packagekit` o
+  `rpm -q packagekit`) y backend activo (`ls /usr/lib*/packagekit-backend*` o
+  introspección del daemon/paquetes `packagekit` instalados: `aptcc`/`apt`/`dnf`).
+- Policy polkit aplicable: inspeccionar
+  `/usr/share/polkit-1/actions/org.freedesktop.packagekit.policy` para la
+  acción `package-install` (`allow_any`, `allow_inactive`, `allow_active`) y
+  reglas de `pkaction --verbose` / `pkcheck` si están disponibles.
+
+### Regla de presupuesto de intentos
+
+1. **Sin sesión logind local activa del usuario actual** (y `allow_any`/`allow_inactive`
+   no permiten ejecutar sin auth para ese contexto) y sin evidencia previa de
+   backend explotable: como máximo **1 intento diagnóstico** (PoC de referencia
+   en un solo proceso manteniendo la conexión D-Bus abierta, con captura de
+   salida de señales/errores polkit/backend). Si no aparece SUID ni artefacto
+   del `postinst` → registrar hecho `FAILED`,
+   `deadend add --familia packagekit-p2tr` (con `--fase F6` y
+   `--primitiva`/`--cambio` descriptivos) e **intentar pivot inmediatamente** a
+   lectura de código/units root, permisos de grupo o sesión gráfica/X11
+   (`x11-pivot.md`). No lanzar un 2º y 3º intento variando flags o race a ciegas.
+2. **Con sesión logind local activa** (o cuando el intento 1 aporta evidencia de
+   progreso de precondición, p. ej. polkit autorizó la transacción y el backend
+   comenzó a procesar el paquete pero falló por timing/empaquetado del `.deb`):
+   permitir hasta **2–3 intentos totales** en los que cada retry cambia un factor
+   justificado por la salida anterior (nunca repetir el mismo script con otro
+   nombre). Al llegar al último fallo sin efecto → `DEADEND` en la **misma
+   iteración** del último fallo y cambio de vector.
+3. **Regla común:** un intento fallido se registra como `FAILED` (o `VERIFIED`
+   solo para hechos de inventario, nunca maquillar un exploit fallido como
+   éxito); el `DEADEND` debe cerrarse antes de cerrar el intent principal del
+   vector.
+
 ## Vectores probados (validado en caja HTB, 2026-12)
 
 | vector | resultado | evidencia |
