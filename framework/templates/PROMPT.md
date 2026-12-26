@@ -16,27 +16,39 @@ desde hechos VERIFIED o FAILED existentes, alineada al objetivo, con `cmd`,
 `effect`, `gate` y una `familia` estable de primitiva, y ejecutala. Un rango,
 vhost o payload nuevo de la misma primitiva no es una familia nueva.
 
-Una sola intención por iteración. Presupuesto de acción: apuntá a ≤12 llamadas
-bash/read; el guard avisa a las 12 y corta a las 16. Las actualizaciones de
-estado con write/edit no cuentan: usalas para cerrar. Todo con tee al log. No
-ejecutes si `gate` es `PENDIENTE`; en ese caso solo cerrá la iteración esperando
-aprobación.
+Una sola intención OPEN a la vez. Presupuesto de acción: apuntá a lotes compactos
+de trabajo; el aviso y el tope exactos de llamadas `bash`/`read` los indica el
+guard de esta corrida (dependen del perfil de campaña). Las llamadas `bash`
+compuestas **únicamente** por scripts de estado del harness no gastan ese cupo;
+si mezclás comandos de ataque en la misma línea, la llamada entera cuenta. Todo
+con tee al log cuando aplique. No ejecutes si `gate` es `PENDIENTE`; en ese caso
+solo cerrá la iteración esperando aprobación.
 
-Al terminar: registrá hechos, intenciones y deadends con
-`$TALOS_ROOT/scripts/campaign_state.py` (`fact add`, `intent add`, `intent
-done`/`close`, `intent drop`, `deadend add`) y actualizá los campos fijos de
-STATE con `state set`. El tablero y las secciones de STATE que no son campos
-fijos se editan a mano. No reescribas las tablas completas: el runner mantiene
-un manifiesto de integridad y rechaza borrar hechos o reescribir intenciones
-cerradas. Emití el bloque de salida completo. Si esta iteración deja la caja en
-DONE o BLOCKED, completá también FINDINGS.md y POSTMORTEM.md antes de cerrar; el
-runner verifica ambos y, si faltan, reabre una iteración documental.
+Al terminar, cerrá el estado de una vez: escribí `notes/ops.json` con `write`
+(`{"version":1,"ops":[...]}` con `fact_add`, `deadend_add`,
+`intent_done`/`intent_drop`, `intent_add`, `state_set`) y ejecutá en 1 `bash`
+`python3 "$TALOS_ROOT/scripts/campaign_batch.py" --campaign . apply --file notes/ops.json`
+(batch atómico y sin gastar cupo de acción). Para 1 sola operación aislada podés
+usar `campaign_state.py` directo. Activos e hipótesis con `recon_state.py`
+(`asset add/set`, `hyp add/set`); tablero y secciones libres de `STATE` con
+`edit` (las tablas `FACTS`/`INTENTS`/`DEADENDS` nunca a mano).
+
+Probá lotes de payloads de una misma hipótesis como matriz en un solo script con
+salida resumida (`P7b` de metodología), no en N llamadas `curl`.
+
+Si esta iteración deja la caja en DONE o BLOCKED, completá FINDINGS.md y editá
+POSTMORTEM.md sobre su plantilla conservando los encabezados literales numerados
+(`## 1. Resultado` ... `## 5. Cambios propuestos`); verificá antes con
+`python3 "$TALOS_ROOT/scripts/close_check.py" . --ignore-status` (exit 0) y
+recién ahí emití el `state_set` de `STATUS DONE` (el script también lo exige).
 
 Mantené el ledger de reconocimiento con
 `$TALOS_ROOT/scripts/recon_state.py`: `asset add/set` para `ASSETS.md` y
 `hyp add/set` para `HYPOTHESES.md`. Cada activo debe citar hechos existentes y
 cada hipótesis debe citar activos y hechos existentes. Una hipótesis no se
-ejecuta: se promueve a una intención OPEN cuando toca.
+ejecuta: se promueve a una intención OPEN cuando toca. Si el prompt trae
+`# HIPÓTESIS PRIORITARIA SIN PROBAR` o `# PIVOT OBLIGATORIO`, esa directiva manda
+sobre la intención de seguir por la misma familia.
 
 No repitas lo que está en LAST CMDS. No saltees fases: podés cerrar la fase
 actual y abrir la siguiente cuando se cumplan los criterios de salida de

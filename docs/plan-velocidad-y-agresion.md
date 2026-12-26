@@ -170,7 +170,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 - [x] **C-21** — `packagekit.md` precondiciones logind y presupuesto de intentos. Recomendado tras **C-20** (tests comparten comprobación anti-overfitting, en archivos separados).
 - [x] **C-22** — `metodologia.md` (P7b matrices, P9 precondición, R5 promoción P1, F6 source-first). Sin dependencias.
 - [x] **C-23** — `AGENT.md` coherencia batch/estado/presupuesto/anti-retry/pre-DONE. Depende de: **C-07, C-22**.
-- [ ] **C-24** — `templates/PROMPT.md` coherente con batch y nivel variable. Depende de: **C-07, C-23**.
+- [x] **C-24** — `templates/PROMPT.md` coherente con batch y nivel variable. Depende de: **C-07, C-23**.
 - [ ] **C-25** — Documentación env/README/schema + test sincronización `harness.env.example`. Depende de: **todos los que añaden variables** (**C-08, C-09, C-11, C-14, C-15, C-19**).
 
 > **Orden lineal válido sin pensar:** ejecutar estrictamente `C-01 → C-02 → C-03 → C-04 → … → C-25` en orden numérico cumple todas las dependencias anteriores. (C-21 solo recomienda ir tras C-20, que ya cumple el orden numérico.)
