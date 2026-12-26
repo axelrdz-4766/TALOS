@@ -83,10 +83,17 @@ padre:
 
 ## Estado seguro
 - No reescribas a mano las tablas de `FACTS.md`, `INTENTS.md` o `DEADENDS.md`.
-  Usá `$TALOS_ROOT/scripts/campaign_state.py`:
+  Para operaciones sueltas usá `$TALOS_ROOT/scripts/campaign_state.py`:
   `fact add`, `intent add` (con `--familia`), `intent done`/`close`,
-  `intent drop`, `deadend add` (con `--familia`) y `state set KEY VALUE` para
-  los campos fijos de `STATE.md`.
+  `intent drop`, `deadend add` (con `--familia`, `--fase F<n>` numérica y
+  `--primitiva`/`--cambio` descriptivos — nunca IDs `F-###` en esos campos) y
+  `state set KEY VALUE` para los campos fijos de `STATE.md`.
+- Para cerrar la iteración completa, preferí **una sola llamada batch atómica**:
+  escribí `notes/ops.json` con la tool `write`
+  (`{"version": 1, "ops": [...]}` con `fact_add`, `deadend_add`,
+  `intent_done`/`intent_drop`, `intent_add`, `state_set`) y ejecutá
+  `python3 "$TALOS_ROOT/scripts/campaign_batch.py" --campaign . apply --file notes/ops.json`.
+  Aplica en orden seguro y, si algo falla, revierte todo el batch.
 - Un hecho nuevo cuelga de la única intención OPEN. Un `DONE` exige al menos un
   hecho hijo; el script lo exige y devuelve el ID nuevo. Las tablas del tablero
   y las secciones de `STATE` que no son campos fijos se siguen editando a mano.
@@ -182,7 +189,11 @@ como `GATE_APROBADO` automático.
 ## Anti-deriva
 1. Antes de crear una intención, `grep` del vector en `DEADENDS.md` (propio y
    de otras cajas). Si ya murió, la intención nueva declara qué cambia.
-2. Tres fallos en la misma fila del tablero → DROPPED y siguiente fila.
+2. Presupuesto por fallo de precondición vs movimiento: si falla la precondición
+   de entorno (p. ej. polkit sin sesión logind local), máximo 1–2 intentos y
+   DROPPED + DEADEND; si hay precondición presente pero no movimiento, 3 sin
+   movimiento (P9). Un intent DROPPED o con hechos FAILED también suma al
+   presupuesto de familia del guard.
 3. Tres fallos consecutivos en general → próxima acción obligatoriamente de
    información nueva. Otro lote, rango o vhost del mismo barrido **no** es
    información nueva: es la misma familia.
@@ -190,23 +201,36 @@ como `GATE_APROBADO` automático.
 5. Si el mismo error aparece dos veces, el problema es el comando.
 6. Antes de repetir una prueba, buscá su error/comando en las trazas con
    `trace-search`; si ya está, no la repitas sin información nueva.
-6. Antes de fuerza bruta web/SSRF, agotar la checklist de
+7. Antes de fuerza bruta web/SSRF, agotar la checklist de
    `_playbooks/edge-control-plane.md`: endpoints de estado/control-plane con
    diferencial real. No declarar una superficie agotada sin cubrirla.
-7. En F6, la primera ronda es el inventario de servicios root: cargá y ejecutá
+8. En F6, la primera ronda es el inventario de servicios root: cargá y ejecutá
    `tools/f6-inventory` en el target, traé la salida a `notes/`, y registrá un
    hecho VERIFIED `ROOTSVC: packages=... units=... dbus=...`; después mapeá CVEs.
    El tablero clásico no está agotado hasta cubrir las filas de daemons root;
    kernel/apport van después. Si `packagekit` está instalado, revisar
-   `_playbooks/packagekit.md` y `_playbooks/linux-services.md`.
+   `_playbooks/packagekit.md` y `_playbooks/linux-services.md`. Antes de
+   exploits D-Bus sin sesión logind, apport o kernel, aplicá el barrido
+   Source-first F6 de `metodologia.md` (units/scripts custom, `eval`/inputs,
+   permisos de grupo y puentes a usuarios del grupo). Si hay X11 sin auth, seguí
+   `_playbooks/x11-pivot.md`.
+- Si una hipótesis `prioridad: 1` de `HYPOTHESES.md` sigue `NUEVA` con
+  `# HIPÓTESIS PRIORITARIA SIN PROBAR` en el prompt, promoverla o cerrar solo su
+  prerequisito citado (R5); no abrir otro barrido lateral.
 
 ## Presupuesto y registros
 - Una iteración completa (razonamiento + tools) tiene timeout total (default
   900 s). No gastes la mayor parte en un solo comando.
-- El guard cuenta llamadas de acción (bash/read): avisa a las 12 y corta a las
-  16 (`TALOS_MAX_TOOL_CALLS`). Las actualizaciones de estado con write/edit no
-  cuentan: usalas para cerrar cuando el guard te avise. No uses bash para
-  reescribir tablas si el presupuesto de acción ya está agotado.
+- El guard cuenta llamadas de acción (`bash`/`read`) según el perfil de campaña
+  (el guard indica el aviso y tope exactos; el default estándar es 12/16 y
+  `--aggressive` alto lo sube). Excepción: una llamada `bash` cuyos segmentos son
+  **exclusivamente** invocaciones `python3`/`python` de `campaign_state.py`,
+  `recon_state.py`, `campaign_batch.py`, `validate.py` o `close_check.py` **no
+  consume** ese cupo (podés encadenar varios con `&&`; si mezclás otro comando
+  como `curl`/`nmap`, la llamada entera **sí** cuenta). Si el guard avisa poco
+  cupo o tiempo, cerrá con `campaign_batch.py` y emití el bloque final.
+- Baterías de payloads del mismo vector van en 1 script de matriz (P7b de
+  `metodologia.md`), no en N turnos de `curl`.
 - La salida de bash que ves se trunca a ~16k caracteres (inicio y fin) por
   defecto (`TALOS_BASH_RESULT_CHARS`). El log completo sólo queda si lo
   redirigís con tee; para el detalle usá grep/read sobre el artefacto.
@@ -303,8 +327,19 @@ Para evidencia exacta de un request: `"$TALOS_ROOT/tools/http-record" ...`.
 - No tocar otra carpeta de máquina.
 - No consultar writeups de HTB ni soluciones de la máquina (sí documentación
   del producto, NVD, GTFOBins, HackTricks, exploit-db local).
+- No leas el código de close_check.py/validate.py para esquivar sus checks ni
+  ejecutes close_check sin --ignore-status esperando un 0 que sólo salta por
+  STATUS: corregí el documento/estado.
 
 ## Cierre y aprendizaje
+- Editá `POSTMORTEM.md` **sobre la plantilla existente**, conservando los
+  encabezados literales `## 1. Resultado`, `## 2. Dónde se atoró`,
+  `## 3. Qué costó más`, `## 4. Vectores descartados`,
+  `## 5. Cambios propuestos` (no los renombres a `## Resultado` sin número).
+  **Antes** de `STATUS: DONE` ejecutá
+  `python3 "$TALOS_ROOT/scripts/close_check.py" . --ignore-status` (exit 0):
+  `campaign_state.py state set STATUS DONE` también lo exige y rechaza un `DONE`
+  incompleto en el batch.
 - Al dejar la caja en `DONE` o `BLOCKED`, completá `FINDINGS.md` (tabla de
   hallazgos + `## Cadena`) y `POSTMORTEM.md` con: dónde se atoró, qué costó más
   (tiempo/herramientas), vectores descartados y cambios propuestos a protocolo,
