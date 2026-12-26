@@ -166,33 +166,52 @@ def scan_loop_logs(campaign: Path) -> dict:
     return {"rejections": rejections, "gates": gate_lines, "stops": stop_lines, "timeouts": timeouts}
 
 
-def scan_run_windows(campaign: Path) -> dict:
-    """Active time from loop-log run windows; pauses are the gaps between runs."""
+def _append_run(runs: list[tuple[datetime, datetime]], start: datetime, end: datetime) -> None:
+    if start.tzinfo is None and end.tzinfo is not None:
+        start = start.astimezone()
+    elif start.tzinfo is not None and end.tzinfo is None:
+        end = end.astimezone()
+    try:
+        if (end - start).total_seconds() >= 0:
+            runs.append((start, end))
+    except TypeError:
+        return
+
+
+def scan_run_windows(campaign: Path, now: datetime | None = None) -> dict:
+    """Active time from loop-log run windows; open windows close at ``now``."""
     runs: list[tuple[datetime, datetime]] = []
+    effective_now = now if now is not None else datetime.now().astimezone()
+    if effective_now.tzinfo is None:
+        effective_now = effective_now.astimezone()
     for path in sorted((campaign / "logs").glob("loop-*.log")):
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
+        except (OSError, UnicodeError):
             continue
         start: datetime | None = None
-        end: datetime | None = None
         for line in lines:
-            if line.startswith("=== run "):
-                match = re.match(r"=== run (\S+)", line)
-                if match:
-                    try:
-                        start = datetime.fromisoformat(match.group(1))
-                    except ValueError:
-                        start = None
-            elif line.startswith("=== fin "):
-                match = re.match(r"=== fin (\S+)", line)
-                if match:
-                    try:
-                        end = datetime.fromisoformat(match.group(1))
-                    except ValueError:
-                        end = None
-        if start and end and end >= start:
-            runs.append((start, end))
+            match = re.match(r"^=== run (\S+)", line)
+            if match:
+                try:
+                    new_start = datetime.fromisoformat(match.group(1))
+                except ValueError:
+                    continue
+                if start is not None:
+                    _append_run(runs, start, new_start)
+                start = new_start
+                continue
+            match = re.match(r"^=== fin (\S+)", line)
+            if match:
+                try:
+                    end = datetime.fromisoformat(match.group(1))
+                except ValueError:
+                    continue
+                if start is not None:
+                    _append_run(runs, start, end)
+                    start = None
+        if start is not None:
+            _append_run(runs, start, effective_now)
     if not runs:
         return {"runs": 0, "active_seconds": 0.0, "wall_seconds": 0.0, "paused_seconds": 0.0}
     active = sum((end - start).total_seconds() for start, end in runs)

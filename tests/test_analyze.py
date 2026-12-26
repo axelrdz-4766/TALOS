@@ -5,11 +5,12 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
-from analyze import build_analysis  # noqa: E402
+from analyze import build_analysis, scan_run_windows  # noqa: E402
 from campaign_budget import append_iteration, write_budget  # noqa: E402
 from campaign_lib import (  # noqa: E402
     ASSET_COLUMNS,
@@ -277,6 +278,70 @@ class AnalyzeHintTests(unittest.TestCase):
         self.assertEqual(len(data["hints"]), 1)
         self.assertEqual(data["hints"][0]["pista"], "probar /status")
         self.assertIn("Pistas humanas registradas: 1", text)
+
+
+class ScanRunWindowsTests(unittest.TestCase):
+    def test_open_window_closes_at_injected_now(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            logs = campaign / "logs"
+            logs.mkdir(parents=True)
+            (logs / "loop-test.log").write_text(
+                "=== run 2026-12-26T01:00:00-06:00 host ===\n",
+                encoding="utf-8",
+            )
+            runs = scan_run_windows(
+                campaign, now=datetime.fromisoformat("2026-12-26T01:10:00-06:00")
+            )
+        self.assertEqual(runs["runs"], 1)
+        self.assertEqual(runs["active_seconds"], 600.0)
+        self.assertEqual(runs["wall_seconds"], 600.0)
+        self.assertEqual(runs["paused_seconds"], 0.0)
+
+    def test_closed_window_matches_previous_behavior(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            logs = campaign / "logs"
+            logs.mkdir(parents=True)
+            (logs / "loop-test.log").write_text(
+                "=== run 2026-12-26T01:00:00-06:00 host ===\n"
+                "=== fin 2026-12-26T01:10:00-06:00 ===\n",
+                encoding="utf-8",
+            )
+            runs = scan_run_windows(campaign, now=datetime.fromisoformat("2026-12-26T02:00:00-06:00"))
+        self.assertEqual(runs["runs"], 1)
+        self.assertEqual(runs["active_seconds"], 600.0)
+
+    def test_new_start_closes_previous_and_stray_fin_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            logs = campaign / "logs"
+            logs.mkdir(parents=True)
+            (logs / "loop-test.log").write_text(
+                "=== fin 2026-12-26T00:00:00-06:00 ===\n"
+                "=== run 2026-12-26T01:00:00-06:00 host ===\n"
+                "=== run 2026-12-26T01:10:00-06:00 host ===\n",
+                encoding="utf-8",
+            )
+            runs = scan_run_windows(campaign, now=datetime.fromisoformat("2026-12-26T01:20:00-06:00"))
+        self.assertEqual(runs["runs"], 2)
+        self.assertEqual(runs["active_seconds"], 1200.0)
+
+    def test_invalid_dates_and_missing_logs_do_not_raise(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            self.assertEqual(
+                scan_run_windows(campaign, now=datetime.fromisoformat("2026-12-26T01:10:00-06:00")),
+                {"runs": 0, "active_seconds": 0.0, "wall_seconds": 0.0, "paused_seconds": 0.0},
+            )
+            logs = campaign / "logs"
+            logs.mkdir(parents=True)
+            (logs / "loop-test.log").write_text(
+                "=== run not-a-date ===\n=== fin also-bad ===\n",
+                encoding="utf-8",
+            )
+            runs = scan_run_windows(campaign, now=datetime.fromisoformat("2026-12-26T01:10:00-06:00"))
+        self.assertEqual(runs["runs"], 0)
 
 
 if __name__ == "__main__":
