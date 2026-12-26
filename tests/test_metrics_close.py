@@ -124,6 +124,36 @@ class MetricsCloseTests(unittest.TestCase):
         fallback = first_run_start(self.campaign)
         self.assertEqual(fallback, datetime.fromisoformat("2026-01-01T10:01:00+00:00"))
 
+    def test_first_run_start_skips_preflight_aborted_log(self) -> None:
+        (self.campaign / "logs" / "loop-0-aborted.log").write_text(
+            "=== run 2026-01-01T09:55:00+00:00 host ===\n",
+            encoding="utf-8",
+        )
+        real_log = self.campaign / "logs" / "loop-a.log"
+        real_log.write_text(
+            real_log.read_text(encoding="utf-8")
+            + "=== ITER 1 2026-01-01T10:00:01+00:00 ===\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            first_run_start(self.campaign),
+            datetime.fromisoformat("2026-01-01T10:00:00+00:00"),
+        )
+
+    def test_root_time_ignores_user_flag_only_proof(self) -> None:
+        fact_rows = [
+            FACT_ROWS[0],
+            ["F-002", "VERIFIED", "rce; PROOF: efecto=uid=33; check=id", "id", "notes/x", "2026-01-01T10:05:00+00:00", "I-001"],
+            ["F-006", "VERIFIED", "leido user.txt PROOF: efecto=flag user.txt; check=md5", "cat", "loot/user.txt", "2026-01-01T10:07:00+00:00", "I-001"],
+            ["F-007", "VERIFIED", "root shell; PROOF: efecto=uid=0; check=id", "id", "notes/r", "2026-01-01T10:11:00+00:00", "I-001"],
+        ]
+        (self.campaign / "FACTS.md").write_text(
+            "# FACTS\n\n" + render_table(FACT_COLUMNS, fact_rows) + "\n", encoding="utf-8"
+        )
+        rows = dict(compute_close_rows(self.campaign))
+        self.assertEqual(rows["tiempo a foothold"], "5m0s")
+        self.assertEqual(rows["tiempo a root"], "11m0s")
+
     def test_analyze_hook_writes_close_table(self) -> None:
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "analyze.py"), str(self.campaign)],

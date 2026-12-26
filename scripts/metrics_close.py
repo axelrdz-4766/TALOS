@@ -19,6 +19,7 @@ from proof_gate import FLAG_RE, PROOF_RE, ROOT_RE  # noqa: E402
 
 FAILCLASS_RE = re.compile(r"\bFAILCLASS:([A-Za-z0-9_-]+)")
 RUN_RE = re.compile(r"^=== run (\S+)")
+ROOT_FLAG_RE = re.compile(r"\broot\.txt\b", re.I)
 CLOSE_HEADER = ["métrica", "valor"]
 
 
@@ -53,20 +54,33 @@ def _read_rows(path: Path) -> tuple[list[str], list[list[str]]]:
 
 
 def first_run_start(campaign: Path) -> datetime | None:
-    """Start of the first recorded run; falls back to the first FACTS row."""
+    """Start of the first real run; skips preflight-aborted startups if possible.
+
+    Prefers loop logs that reached ``=== ITER`` over headers that aborted in
+    preflight before any iteration; falls back to the first ``=== run`` and then
+    to the first FACTS row.
+    """
+    candidates: list[tuple[datetime, bool]] = []
     for path in sorted((campaign / "logs").glob("loop-*.log")):
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except (OSError, UnicodeError):
             continue
+        has_iter = any(line.startswith("=== ITER") for line in lines)
         for line in lines:
             match = RUN_RE.match(line)
             if not match:
                 continue
             try:
-                return datetime.fromisoformat(match.group(1))
+                candidates.append((datetime.fromisoformat(match.group(1)), has_iter))
             except ValueError:
                 continue
+            break
+    preferred = [dt for dt, has_iter in candidates if has_iter]
+    if preferred:
+        return preferred[0]
+    if candidates:
+        return candidates[0][0]
     fact_header, fact_rows = _read_rows(campaign / "FACTS.md")
     ts_idx = _col(fact_header, "ts", 5)
     best: datetime | None = None
@@ -150,7 +164,7 @@ def compute_close_rows(campaign: Path) -> list[list[str]]:
             fact_rows,
             fact_header,
             start,
-            lambda hecho: bool(ROOT_RE.search(hecho) or FLAG_RE.search(hecho)),
+            lambda hecho: bool(ROOT_RE.search(hecho) or ROOT_FLAG_RE.search(hecho)),
         )
 
     dropped_by_phase: dict[str, int] = defaultdict(int)

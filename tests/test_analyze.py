@@ -343,6 +343,74 @@ class ScanRunWindowsTests(unittest.TestCase):
             runs = scan_run_windows(campaign, now=datetime.fromisoformat("2026-12-26T01:10:00-06:00"))
         self.assertEqual(runs["runs"], 0)
 
+    def test_preflight_only_open_window_does_not_overlap_real_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            logs = campaign / "logs"
+            logs.mkdir(parents=True)
+            (logs / "loop-20261226-143107.log").write_text(
+                "=== run 2026-12-26T14:31:07-06:00 host ===\n",
+                encoding="utf-8",
+            )
+            (logs / "loop-20261226-143445.log").write_text(
+                "=== run 2026-12-26T14:34:45-06:00 host ===\n"
+                "=== ITER 1 2026-12-26T14:34:46-06:00 ===\n"
+                "=== fin 2026-12-26T15:32:02-06:00 ===\n",
+                encoding="utf-8",
+            )
+            runs = scan_run_windows(
+                campaign, now=datetime.fromisoformat("2026-12-26T16:30:00-06:00")
+            )
+        self.assertEqual(runs["runs"], 1)
+        self.assertEqual(runs["active_seconds"], 3437.0)
+        self.assertEqual(runs["wall_seconds"], 3437.0)
+        self.assertEqual(runs["paused_seconds"], 0.0)
+
+    def test_cross_file_open_window_with_iters_closes_at_next_start(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            logs = campaign / "logs"
+            logs.mkdir(parents=True)
+            (logs / "loop-a.log").write_text(
+                "=== run 2026-12-26T01:00:00-06:00 host ===\n"
+                "=== ITER 1 2026-12-26T01:00:01-06:00 ===\n",
+                encoding="utf-8",
+            )
+            (logs / "loop-b.log").write_text(
+                "=== run 2026-12-26T01:20:00-06:00 host ===\n"
+                "=== fin 2026-12-26T01:50:00-06:00 ===\n",
+                encoding="utf-8",
+            )
+            runs = scan_run_windows(
+                campaign, now=datetime.fromisoformat("2026-12-26T02:00:00-06:00")
+            )
+        self.assertEqual(runs["runs"], 2)
+        self.assertEqual(runs["active_seconds"], 3000.0)
+        self.assertEqual(runs["wall_seconds"], 3000.0)
+        self.assertEqual(runs["paused_seconds"], 0.0)
+
+    def test_overlapping_closed_windows_union_active_time(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            logs = campaign / "logs"
+            logs.mkdir(parents=True)
+            (logs / "loop-a.log").write_text(
+                "=== run 2026-12-26T01:00:00-06:00 host ===\n"
+                "=== fin 2026-12-26T01:40:00-06:00 ===\n",
+                encoding="utf-8",
+            )
+            (logs / "loop-b.log").write_text(
+                "=== run 2026-12-26T01:10:00-06:00 host ===\n"
+                "=== fin 2026-12-26T01:50:00-06:00 ===\n",
+                encoding="utf-8",
+            )
+            runs = scan_run_windows(
+                campaign, now=datetime.fromisoformat("2026-12-26T02:00:00-06:00")
+            )
+        self.assertEqual(runs["runs"], 2)
+        self.assertEqual(runs["active_seconds"], 3000.0)
+        self.assertEqual(runs["wall_seconds"], 3000.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -179,43 +179,76 @@ def _append_run(runs: list[tuple[datetime, datetime]], start: datetime, end: dat
         return
 
 
+def _aware(dt: datetime) -> datetime:
+    return dt.astimezone() if dt.tzinfo is None else dt
+
+
 def scan_run_windows(campaign: Path, now: datetime | None = None) -> dict:
-    """Active time from loop-log run windows; open windows close at ``now``."""
+    """Active time from loop-log run windows; open windows close at ``now``.
+
+    Open windows never extend past a later run start in another log file, and
+    pre-loop startups aborted before ``=== ITER`` do not count as active runs.
+    Overlapping intervals are unioned so ``active_seconds <= wall_seconds``.
+    """
     runs: list[tuple[datetime, datetime]] = []
-    effective_now = now if now is not None else datetime.now().astimezone()
-    if effective_now.tzinfo is None:
-        effective_now = effective_now.astimezone()
+    open_eof: list[tuple[datetime, bool]] = []
+    all_starts: list[datetime] = []
+    effective_now = _aware(now if now is not None else datetime.now().astimezone())
     for path in sorted((campaign / "logs").glob("loop-*.log")):
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except (OSError, UnicodeError):
             continue
         start: datetime | None = None
+        saw_iter = False
         for line in lines:
             match = re.match(r"^=== run (\S+)", line)
             if match:
                 try:
-                    new_start = datetime.fromisoformat(match.group(1))
+                    new_start = _aware(datetime.fromisoformat(match.group(1)))
                 except ValueError:
                     continue
                 if start is not None:
                     _append_run(runs, start, new_start)
                 start = new_start
+                saw_iter = False
+                all_starts.append(new_start)
+                continue
+            if start is not None and line.startswith("=== ITER"):
+                saw_iter = True
                 continue
             match = re.match(r"^=== fin (\S+)", line)
             if match:
                 try:
-                    end = datetime.fromisoformat(match.group(1))
+                    end = _aware(datetime.fromisoformat(match.group(1)))
                 except ValueError:
                     continue
                 if start is not None:
                     _append_run(runs, start, end)
                     start = None
+                    saw_iter = False
         if start is not None:
-            _append_run(runs, start, effective_now)
+            open_eof.append((start, saw_iter))
+
+    for start, saw_iter in open_eof:
+        later = [c for c in all_starts if c.timestamp() > start.timestamp()]
+        next_start = min(later) if later else None
+        if next_start is not None and not saw_iter:
+            # Startup abortado antes de la primera iteración (p. ej. preflight).
+            continue
+        end = effective_now if next_start is None else min(next_start, effective_now)
+        _append_run(runs, start, end)
+
     if not runs:
         return {"runs": 0, "active_seconds": 0.0, "wall_seconds": 0.0, "paused_seconds": 0.0}
-    active = sum((end - start).total_seconds() for start, end in runs)
+    merged: list[list[datetime]] = []
+    for seg_start, seg_end in sorted(runs, key=lambda item: item[0].timestamp()):
+        if merged and seg_start.timestamp() <= merged[-1][1].timestamp():
+            if seg_end.timestamp() > merged[-1][1].timestamp():
+                merged[-1][1] = seg_end
+        else:
+            merged.append([seg_start, seg_end])
+    active = sum((seg_end - seg_start).total_seconds() for seg_start, seg_end in merged)
     wall = (max(end for _, end in runs) - min(start for start, _ in runs)).total_seconds()
     return {
         "runs": len(runs),
