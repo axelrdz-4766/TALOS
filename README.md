@@ -102,6 +102,8 @@ El harness no hardcodea modelo ni API key. La configuración vive en
   `provider:model,provider:model`) o `PI_FALLBACKS=` (fallbacks después del
   perfil primario)
 - `TALOS_PLANNER_WORKER=0` (opcional; `1` activa planner/worker secuencial)
+- `TALOS_AGGRESSIVE=5` (opcional; perfil de agresión 1–10, equivale a `--aggressive N`)
+- `TALOS_PROFILE=standard` (opcional; `v1` equivale a `--v1`)
 - `VENICE_API_KEY=...` (si está definida en `harness.env`, manda sobre una
   `VENICE_API_KEY` exportada en la shell; si no, Pi usa la del entorno o una
   credencial guardada con `pi /login` / `pi auth login <provider> --api-key`)
@@ -181,7 +183,8 @@ exista, no sea `PROVISIONAL`, no viole la aciclicidad y no salga de `TARGET.md`.
 
 El CLI corto es `talos`. Acepta `--ip`, `--name`, `--dry-run`, `--tui`,
 `--model`, `--provider`, `--thinking`, `--max-iters`, `--timeout`, `--YOLO`,
-el subcomando `hint <caja> "<pista>"` y `scope <list|approve|reject> <caja>`.
+`--aggressive N`, `--v1`, el subcomando `hint <caja> "<pista>"` y
+`scope <list|approve|reject> <caja>`.
 El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej. `CAMPAIGNS_DIR=~/HTB`).
 
 `--YOLO` es el modo autónomo para experimentar con la cadena:
@@ -208,6 +211,47 @@ El alias local puede apuntar al repo y a una carpeta de campañas privada (p. ej
   para igual. YOLO aprueba gates, no inventa información;
 - para laboratorio autorizado. El modo normal (sin `--YOLO`) sigue frenando en
   cada gate para revisión humana.
+
+### Perfil de agresión (`--aggressive`)
+
+`run.sh` y `talos` aceptan `--aggressive N` (y `--aggressive=N`), con niveles
+1 (más conservador) a 10 (máximo agresivo para un HTB aislado) y default 5
+(idéntico al comportamiento clásico). En niveles altos suben los cupos de
+acción (`TALOS_MAX_TOOL_CALLS`/`TALOS_TOOL_WARN_AT`), el RPS del preflight
+`recon_auto`, la velocidad de pivot (familia y no-progreso pasan de `block` a
+`pivot`), el idle timeout del modelo y los reintentos transitorios.
+
+Nunca cambian con el nivel: el scope de `TARGET.md`,
+`TALOS_TOOL_POLICY=enforce`, el untrusted boundary, la exigencia de `PROOF:` y
+la prohibición de writeups. `PI_THINKING` es ortogonal y no se modifica. El
+mapeo vive en `scripts/aggressive_profile.py`; `TALOS_AGGRESSIVE` permite
+fijarlo por entorno o `harness.env`, y `--aggressive` en CLI tiene precedencia.
+
+```bash
+talos --ip <IP> --name caja --YOLO --aggressive 8
+TALOS_AGGRESSIVE=8 talos --name caja --YOLO
+```
+
+### Perfil V1 (`--v1`)
+
+`--v1` (o `TALOS_PROFILE=v1`) activa el perfil formal de cierre de V1: exige
+`--yolo`, un presupuesto `TALOS_CAMPAIGN_BUDGET_TOKENS` o
+`TALOS_CAMPAIGN_BUDGET_USD` > 0, campaña fresca sin pistas ni flags previos y
+repo git limpio en la primera corrida. Fuerza `TALOS_PROOF_GATE=enforce`,
+`TALOS_ROOT_SVC_GATE=enforce`, `TALOS_RECON_GATE=enforce`,
+`TALOS_RECON_AUTO=safe` y `TALOS_SCOPE_AUTOPROMOTE=safe`, y mantiene
+planner/worker off. El preflight (`scripts/v1_preflight.py`) sella la
+configuración en `logs/v1-run.json`; una reanudación debe conservar la misma
+configuración.
+
+El brazo oficial recomendado para cerrar V1 en medium es `--aggressive 5` con
+`PI_THINKING=medium` (comparable con el baseline `cohort`). Las corridas con
+niveles 6–10 se reportan como brazos de velocidad separados (`V1-aggr`), no
+reemplazan el criterio oficial.
+
+```bash
+TALOS_CAMPAIGN_BUDGET_TOKENS=45000000 talos --v1 --YOLO --aggressive 5 --ip <IP> --name caja
+```
 
 ### Pistas humanas
 

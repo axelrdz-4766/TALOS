@@ -308,3 +308,14 @@ se publican sin pasar por la exportación redactada. Un hecho que los use cita
   aprobación humana.
 
 `--strict` convierte los avisos en errores. `--stats` imprime conteos JSON.
+
+## Notas de escritura y cierre del harness (sin cambio de `SCHEMA: 3`)
+
+- `metrics.md` conserva su primera tabla de métricas por iteración y una segunda
+  sección `## Cierre` que rellena automáticamente `scripts/metrics_close.py`
+  (vía `analyze.py`); no editar esa tabla a mano.
+- `scripts/campaign_batch.py` aplica mutaciones en lote de forma atómica sobre el
+  schema vigente (`FACTS`/`INTENTS`/`DEADENDS`/`STATE`), con orden seguro y
+  rollback completo si una operación falla.
+- `campaign_state.py state set STATUS DONE` valida `close_check` antes de
+  persistir el cierre; un `DONE` con documentación incompleta se rechaza.
