@@ -620,6 +620,33 @@ run_proof_gate() {
   return "$rc"
 }
 
+block_no_progress() {
+  local suffix="${1:-}"
+  local blockers="SIN_PROGRESO: ${p_streak:-?} iteraciones sin hecho VERIFIED (fase ${p_phase:-—})"
+  if [ -n "$suffix" ]; then
+    blockers="$blockers ($suffix)"
+  fi
+  python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+  python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$blockers"
+  python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" NEXT "SIN_PROGRESO en ${p_phase:-—}: ¿reviso cobertura/cambio de primitiva o aportás una pista concreta?"
+  log "STOP: SIN_PROGRESO (${p_streak:-?} iteraciones sin VERIFIED). Estado guardado."
+}
+
+block_family_exhausted() {
+  local suffix="${1:-}"
+  local blockers="FAMILIA_AGOTADA: ${f_family} (${f_fails} intentos DONE sin hecho VERIFIED)"
+  if [ -n "$suffix" ]; then
+    blockers="$blockers ($suffix)"
+  fi
+  python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+  python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$blockers"
+  python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" NEXT "FAMILIA_AGOTADA en ${f_family}: ¿cambio de primitiva/hipótesis o aportás una pista concreta?"
+  log "STOP: FAMILIA_AGOTADA ${f_family} (${f_fails} intentos sin VERIFIED). Estado guardado."
+}
+
+case "${TALOS_TRANSIENT_RETRIES:-}" in
+  ''|*[!0-9]*) TALOS_TRANSIENT_RETRIES=0 ;;
+esac
 rejects=0
 for ((i = 1; i <= MAX_ITERS; i++)); do
   [ -f "$campaign/STOP" ] && { log "STOP presente; fin."; break; }
@@ -786,6 +813,26 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     log "NO-PROGRESO: revisión de cobertura agregada al prompt de la iteración $i"
   fi
 
+  if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ]; then
+    python3 "$REPO_ROOT/scripts/hypothesis_guard.py" "$campaign" --write-review >>"$LOG" 2>&1
+    hyp_rc=$?
+    if [ "$hyp_rc" -eq 10 ] && [ -s "$campaign/logs/HYPOTHESIS_REVIEW.md" ]; then
+      hyp_prompt=$(mktemp)
+      { cat "$campaign/logs/HYPOTHESIS_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$hyp_prompt" && \
+        mv "$hyp_prompt" "$prompt_file"
+      log "HIPÓTESIS: revisión de hipótesis prioritarias añadida al prompt ($hyp_rc)"
+    elif [ "$hyp_rc" -ne 0 ] && [ "$hyp_rc" -ne 10 ]; then
+      log "HIPÓTESIS: aviso, hypothesis_guard devolvió rc=$hyp_rc; se continúa"
+    fi
+    if [ -s "$campaign/logs/PIVOT_REVIEW.md" ]; then
+      pivot_prompt=$(mktemp)
+      { cat "$campaign/logs/PIVOT_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$pivot_prompt" && \
+        mv "$pivot_prompt" "$prompt_file"
+      rm -f "$campaign/logs/PIVOT_REVIEW.md"
+      log "PIVOT: PIVOT_REVIEW añadido al prompt de la iteración $i"
+    fi
+  fi
+
   if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ] && [ -s "$campaign/logs/RECON_REVIEW.md" ]; then
     { cat "$campaign/logs/RECON_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.recon"
     mv "$prompt_file.recon" "$prompt_file"
@@ -847,13 +894,9 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       cat "$p_outlog" >>"$LOG"
 
       prc=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("rc", 1))' "$p_summary")
-      ptail=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("raw_tail", ""))' "$p_summary")
-      preason=""
-      if [ "$prc" != "0" ] || printf '%s' "$ptail" | grep -qiE 'Unknown option|No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|insufficient|quota|credit limit|HTTP 401|HTTP 402|HTTP 429|\b401\b'; then
-        preason="PI_ERROR rc=$prc"
-        printf '%s' "$ptail" | grep -qiE 'No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|HTTP 401|\b401\b' && preason="API_AUTH"
-        printf '%s' "$ptail" | grep -qiE 'insufficient|quota|credit limit|HTTP 402' && preason="API_BUDGET"
-        [ "$prc" = "124" ] && preason="TIMEOUT"
+      preason=$(python3 "$REPO_ROOT/scripts/classify_pi_result.py" --summary "$p_summary" 2>>"$LOG") || preason=""
+      if [ -z "$preason" ] && [ "$prc" != "0" ]; then
+        preason="PI_ERROR"
       fi
       python3 "$REPO_ROOT/scripts/campaign_budget.py" append "$campaign" \
         --iter "$i" --summary "$p_summary" --rejected 0 --role planner \
@@ -918,95 +961,131 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
   worker_role=""
   [ "$PLANNER_WORKER_ENABLED" -eq 1 ] && worker_role="worker"
   attempt_total=${#LLM_CHAIN[@]}
+  transient_used=0
+  stop_during_retry=0
   attempt=0
   summary_final=""
   final_provider=""
   final_model=""
   final_rc=0
-  final_raw_tail=""
   final_reason=""
   last_failure_reason=""
   pi_failed=0
 
-  for pair in "${LLM_CHAIN[@]}"; do
-    attempt=$((attempt + 1))
-    attempt_provider="${pair%%$'\t'*}"
-    attempt_model="${pair#*$'\t'}"
-    build_pi_args "$attempt_provider" "$attempt_model"
-    if [ "$attempt_total" -gt 1 ]; then
-      outlog="$campaign/logs/iter-$stamp-$i-attempt$attempt.log"
-      rawfile="$campaign/logs/pi-$stamp-iter$i-attempt$attempt.jsonl"
-    else
-      outlog="$campaign/logs/iter-$stamp-$i.log"
-      rawfile="$campaign/logs/pi-$stamp-iter$i.jsonl"
-    fi
-    summary=$(mktemp)
-    python3 "$REPO_ROOT/scripts/pi_runner.py" \
-      --cwd "$campaign" --prompt-file "$prompt_file" --log-file "$outlog" \
-      --summary-file "$summary" --raw-file "$rawfile" \
-      --timeout "$ITER_TIMEOUT" -- "${PI_ARGS[@]}"
-    cat "$outlog" >>"$LOG"
+  while :; do
+    attempt=0
+    summary_final=""
+    final_provider=""
+    final_model=""
+    final_rc=0
+    final_reason=""
+    last_failure_reason=""
+    pi_failed=0
 
-    rc=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("rc", 1))' "$summary")
-    raw_tail=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("raw_tail", ""))' "$summary")
-    reason=""
-    if [ "$rc" != "0" ] || printf '%s' "$raw_tail" | grep -qiE 'Unknown option|No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|insufficient|quota|credit limit|HTTP 401|HTTP 402|HTTP 429|\b401\b'; then
-      reason="PI_ERROR rc=$rc"
-      printf '%s' "$raw_tail" | grep -qiE 'No models available|No API key found|Authentication Fails|Authentication failed|Unauthorized|unauthorized|HTTP 401|\b401\b' && reason="API_AUTH"
-      printf '%s' "$raw_tail" | grep -qiE 'insufficient|quota|credit limit|HTTP 402' && reason="API_BUDGET"
-      [ "$rc" = "124" ] && reason="TIMEOUT"
-    fi
-    python3 "$REPO_ROOT/scripts/campaign_budget.py" append "$campaign" \
-      --iter "$i" --summary "$summary" --rejected "$reject_this" \
-      --provider "$attempt_provider" --model "$attempt_model" --raw-file "$rawfile" \
-      --attempt "$attempt" --attempt-total "$attempt_total" \
-      --failover-reason "$reason" --role "$worker_role" >>"$LOG" 2>&1 || \
-      log "AVISO: no se pudo registrar el gasto de la iteración $i (intento $attempt)"
+    for pair in "${LLM_CHAIN[@]}"; do
+      attempt=$((attempt + 1))
+      attempt_provider="${pair%%$'\t'*}"
+      attempt_model="${pair#*$'\t'}"
+      build_pi_args "$attempt_provider" "$attempt_model"
+      if [ "$attempt_total" -gt 1 ]; then
+        outlog="$campaign/logs/iter-$stamp-$i-attempt$attempt.log"
+        rawfile="$campaign/logs/pi-$stamp-iter$i-attempt$attempt.jsonl"
+      else
+        outlog="$campaign/logs/iter-$stamp-$i.log"
+        rawfile="$campaign/logs/pi-$stamp-iter$i.jsonl"
+      fi
+      summary=$(mktemp)
+      python3 "$REPO_ROOT/scripts/pi_runner.py" \
+        --cwd "$campaign" --prompt-file "$prompt_file" --log-file "$outlog" \
+        --summary-file "$summary" --raw-file "$rawfile" \
+        --timeout "$ITER_TIMEOUT" -- "${PI_ARGS[@]}"
+      cat "$outlog" >>"$LOG"
 
-    if [ -n "$reason" ] && [ "$attempt" -lt "$attempt_total" ]; then
-      next_pair="${LLM_CHAIN[$attempt]}"
-      next_provider="${next_pair%%$'\t'*}"
-      next_model="${next_pair#*$'\t'}"
-      log "MODELO: iter $i intento $attempt/$attempt_total $attempt_provider/$attempt_model falló ($reason); failover -> $next_provider/$next_model"
-      last_failure_reason="$reason"
-      rm -f "$summary"
+      rc=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("rc", 1))' "$summary")
+      reason=$(python3 "$REPO_ROOT/scripts/classify_pi_result.py" --summary "$summary" 2>>"$LOG") || reason=""
+      if [ -z "$reason" ] && [ "$rc" != "0" ]; then
+        reason="PI_ERROR"
+      fi
+      python3 "$REPO_ROOT/scripts/campaign_budget.py" append "$campaign" \
+        --iter "$i" --summary "$summary" --rejected "$reject_this" \
+        --provider "$attempt_provider" --model "$attempt_model" --raw-file "$rawfile" \
+        --attempt "$attempt" --attempt-total "$attempt_total" \
+        --failover-reason "$reason" --role "$worker_role" >>"$LOG" 2>&1 || \
+        log "AVISO: no se pudo registrar el gasto de la iteración $i (intento $attempt)"
+
+      if [ -n "$reason" ] && [ "$attempt" -lt "$attempt_total" ]; then
+        next_pair="${LLM_CHAIN[$attempt]}"
+        next_provider="${next_pair%%$'\t'*}"
+        next_model="${next_pair#*$'\t'}"
+        log "MODELO: iter $i intento $attempt/$attempt_total $attempt_provider/$attempt_model falló ($reason); failover -> $next_provider/$next_model"
+        last_failure_reason="$reason"
+        rm -f "$summary"
+        continue
+      fi
+
+      summary_final="$summary"
+      final_provider="$attempt_provider"
+      final_model="$attempt_model"
+      final_rc="$rc"
+      final_reason="$reason"
+      [ -n "$reason" ] && pi_failed=1
+      break
+    done
+
+    if [ -z "$summary_final" ]; then
+      summary_final=$(mktemp)
+      printf '%s\n' '{"rc":1,"raw_tail":"pi_runner no produjo resumen","tool_calls":0,"seconds":0}' > "$summary_final"
+      final_reason="PI_ERROR"
+      pi_failed=1
+      final_provider="$PI_PROVIDER"
+      final_model="$PI_MODEL"
+      final_rc=1
+    fi
+
+    if [ "$pi_failed" -eq 0 ]; then
+      break
+    fi
+    if [ "$transient_used" -lt "$TALOS_TRANSIENT_RETRIES" ] && \
+      python3 "$REPO_ROOT/scripts/classify_pi_result.py" --is-transient "${final_reason:-}"; then
+      rm -f "$summary_final"
+      transient_used=$((transient_used + 1))
+      log "MODELO: iter $i reintento transitorio $transient_used/$TALOS_TRANSIENT_RETRIES tras $final_reason (mismo prompt)"
+      delay=$((5 * (1 << (transient_used - 1))))
+      if [ "$delay" -gt 30 ]; then delay=30; fi
+      for ((rs = 0; rs < delay; rs++)); do
+        if [ -f "$campaign/STOP" ]; then
+          stop_during_retry=1
+          break
+        fi
+        sleep 1
+      done
+      if [ "$stop_during_retry" -eq 1 ]; then
+        break
+      fi
       continue
     fi
-
-    summary_final="$summary"
-    final_provider="$attempt_provider"
-    final_model="$attempt_model"
-    final_rc="$rc"
-    final_raw_tail="$raw_tail"
-    final_reason="$reason"
-    [ -n "$reason" ] && pi_failed=1
     break
   done
 
-  if [ -z "$summary_final" ]; then
-    summary_final=$(mktemp)
-    printf '%s\n' '{"rc":1,"raw_tail":"pi_runner no produjo resumen","tool_calls":0,"seconds":0}' > "$summary_final"
-    final_reason="PI_ERROR rc=1"
-    pi_failed=1
-    final_provider="$PI_PROVIDER"
-    final_model="$PI_MODEL"
-    final_rc=1
+  if [ "$stop_during_retry" -eq 1 ]; then
+    rm -f "$prompt_file"
+    log "STOP: solicitado durante el backoff de reintento transitorio; se termina sin marcar BLOCKED."
+    break
   fi
   summary="$summary_final"
   rc="$final_rc"
-  raw_tail="$final_raw_tail"
   after_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
 
   python3 "$REPO_ROOT/scripts/record_iteration.py" "$campaign" "$i" \
     "$before_stats" "$after_stats" "$(cat "$summary")" "$reject_this" >>"$LOG" || true
   rm -f "$summary" "$prompt_file"
-  printf '%s | iter=%s model_used=%s/%s attempts=%s/%s failovers=%s failover_reason=%s\n' \
+  printf '%s | iter=%s model_used=%s/%s attempts=%s/%s failovers=%s failover_reason=%s transient_retries=%s\n' \
     "$(date -Is)" "$i" "$final_provider" "$final_model" "$attempt" "$attempt_total" \
-    "$((attempt - 1))" "${final_reason:-${last_failure_reason:-no}}" >> "$RUNMETA"
+    "$((attempt - 1))" "${final_reason:-${last_failure_reason:-no}}" "$transient_used" >> "$RUNMETA"
 
   if [ "$pi_failed" -eq 1 ]; then
     python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
-    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$final_reason (cadena de $attempt_total modelo(s) agotada; ver $LOG)"
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "$final_reason (cadena de $attempt_total modelo(s) agotada tras $transient_used reintentos transitorios; ver $LOG)"
     log "STOP: $final_reason. Cadena de modelos agotada ($attempt/$attempt_total). STATUS=BLOCKED. Estado guardado."
     break
   fi
@@ -1033,11 +1112,21 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     case "${p_verdict:-}" in
       BLOCK)
         p_phase="${p_phase:-$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)}"
-        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
-        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "SIN_PROGRESO: ${p_streak:-?} iteraciones sin hecho VERIFIED (fase ${p_phase:-—})"
-        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" NEXT "SIN_PROGRESO en ${p_phase:-—}: ¿reviso cobertura/cambio de primitiva o aportás una pista concreta?"
-        log "STOP: SIN_PROGRESO (${p_streak:-?} iteraciones sin VERIFIED). Estado guardado."
+        block_no_progress
         break
+        ;;
+      PIVOT)
+        p_phase="${p_phase:-$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)}"
+        pv_msg=$(python3 "$REPO_ROOT/scripts/pivot_review.py" "$campaign" \
+          --kind noprogress --subject "${p_phase:-—}" \
+          --detail "${p_streak:-?} iteraciones sin VERIFIED" 2>>"$LOG")
+        pv_rc=$?
+        if [ "$pv_rc" -eq 0 ]; then
+          log "NO-PROGRESO: pivot automático en vez de BLOCKED (${p_streak:-?} sin VERIFIED; $pv_msg)"
+        else
+          block_no_progress "pivot no disponible: ${pv_msg:-rc=$pv_rc}"
+          break
+        fi
         ;;
       WARN)
         log "NO-PROGRESO: ${p_streak:-?} iteraciones sin VERIFIED; la próxima iteración llevará revisión de cobertura obligatoria."
@@ -1050,13 +1139,29 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     if [ -n "$family_out" ]; then
       f_verdict=""; f_family=""; f_fails=""
       read -r f_verdict f_family f_fails <<< "$family_out" || true
-      if [ "${f_verdict:-}" = "BLOCK" ]; then
-        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
-        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "FAMILIA_AGOTADA: ${f_family} (${f_fails} intentos DONE sin hecho VERIFIED)"
-        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" NEXT "FAMILIA_AGOTADA en ${f_family}: ¿cambio de primitiva/hipótesis o aportás una pista concreta?"
-        log "STOP: FAMILIA_AGOTADA ${f_family} (${f_fails} intentos sin VERIFIED). Estado guardado."
-        break
-      fi
+      case "${f_verdict:-}" in
+        PIVOT)
+          open_iid=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from campaign_lib import read_table; _, rows = read_table(Path(sys.argv[2]) / "INTENTS.md"); print(next((r[0] for r in rows if len(r) > 9 and r[1] == "OPEN" and r[9] == sys.argv[3]), ""))' "$REPO_ROOT/scripts" "$campaign" "$f_family" 2>>"$LOG" || true)
+          if [ -n "$open_iid" ]; then
+            python3 "$REPO_ROOT/scripts/campaign_state.py" --campaign "$campaign" intent drop "$open_iid" >>"$LOG" 2>&1 || \
+              log "AVISO: pivot no pudo dropear $open_iid"
+          fi
+          pv_msg=$(python3 "$REPO_ROOT/scripts/pivot_review.py" "$campaign" \
+            --kind family --subject "$f_family" \
+            --detail "${f_fails:-?} fallos en familia" 2>>"$LOG")
+          pv_rc=$?
+          if [ "$pv_rc" -eq 0 ]; then
+            log "FAMILIA: pivot automático en familia $f_family en vez de BLOCKED ($pv_msg)"
+          else
+            block_family_exhausted "pivot no disponible: ${pv_msg:-rc=$pv_rc}"
+            break
+          fi
+          ;;
+        BLOCK)
+          block_family_exhausted
+          break
+          ;;
+      esac
     fi
   fi
 
@@ -1082,6 +1187,6 @@ if [ "${status:-}" = "BLOCKED" ]; then
   log "SIGUIENTE/PREGUNTA: ${next_step:-—}"
   log "Para responder: editá STATE.md (NEXT/BLOCKERS) y relanzá, o abrí Pi manual: talos --name $(basename "$campaign") --tui"
 fi
+log "=== fin $(date -Is) ==="
 python3 "$REPO_ROOT/scripts/analyze.py" "$campaign" >/dev/null 2>&1 || true
 log "análisis actualizado: $campaign/ANALYSIS.md (postmortem: $campaign/POSTMORTEM.md)"
-log "=== fin $(date -Is) ==="
