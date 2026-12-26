@@ -27,6 +27,7 @@ class ProgressGuardTests(unittest.TestCase):
             "TALOS_NO_PROGRESS_WARN": "2",
             "TALOS_NO_PROGRESS_BLOCK": "4",
         }
+        self.env.pop("TALOS_NOPROG_EXHAUST_ACTION", None)
         self.warning = self.campaign / "logs" / "STUCK_REVIEW.md"
         self.progress = self.campaign / "logs" / "progress.json"
 
@@ -103,6 +104,24 @@ class ProgressGuardTests(unittest.TestCase):
         self.assertEqual(self.update(stats(10), stats(10)), "OK 3 F4")
         state = json.loads(self.progress.read_text(encoding="utf-8"))
         self.assertTrue(state["warned"])
+
+    def test_pivot_action_resets_streak_without_touching_state(self) -> None:
+        state_path = self.campaign / "STATE.md"
+        state_path.write_text(
+            "TARGET: 10.0.0.5\nSCHEMA: 3\nPHASE: F4\nAUTONOMY: low\nSTATUS: RUNNING\n",
+            encoding="utf-8",
+        )
+        before = state_path.read_bytes()
+        self.env["TALOS_NOPROG_EXHAUST_ACTION"] = "pivot"
+        self.env["TALOS_NO_PROGRESS_BLOCK"] = "2"
+        self.env["TALOS_NO_PROGRESS_WARN"] = "10"
+        self.assertEqual(self.update(stats(10), stats(10)), "OK 1 F4")
+        self.assertEqual(self.update(stats(10), stats(10)), "PIVOT 2 F4")
+        state = json.loads(self.progress.read_text(encoding="utf-8"))
+        self.assertEqual(state["streak"], 0)
+        self.assertFalse(state["blocked"])
+        self.assertFalse(state["warned"])
+        self.assertEqual(state_path.read_bytes(), before)
 
 
 if __name__ == "__main__":

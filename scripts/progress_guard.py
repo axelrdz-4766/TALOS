@@ -120,6 +120,9 @@ def update(campaign: Path, before_raw: str, after_raw: str, rejected: bool) -> s
 
     warn_at = env_limit("TALOS_NO_PROGRESS_WARN", 4)
     block_at = env_limit("TALOS_NO_PROGRESS_BLOCK", 8)
+    exhaust_action = os.environ.get(
+        "TALOS_NOPROG_EXHAUST_ACTION", "block"
+    ).strip().lower()
     path = campaign / PROGRESS_FILE
     state = load_state(path)
 
@@ -145,12 +148,21 @@ def update(campaign: Path, before_raw: str, after_raw: str, rejected: bool) -> s
     warned = bool(state.get("warned")) and not (streak == 0)
     blocked = False
     verdict = "OK"
+    streak_for_state = streak
+    verdict_streak = streak
 
     if streak == 0:
         remove_warning(campaign)
     elif block_at > 0 and streak >= block_at:
-        verdict = "BLOCK"
-        blocked = True
+        if exhaust_action == "pivot":
+            verdict = "PIVOT"
+            blocked = False
+            streak_for_state = 0
+            warned = False
+            verdict_streak = streak
+        else:
+            verdict = "BLOCK"
+            blocked = True
         remove_warning(campaign)
     elif warn_at > 0 and streak >= warn_at and not warned:
         (campaign / STUCK_FILE).parent.mkdir(parents=True, exist_ok=True)
@@ -162,7 +174,7 @@ def update(campaign: Path, before_raw: str, after_raw: str, rejected: bool) -> s
 
     state.update(
         {
-            "streak": streak,
+            "streak": streak_for_state,
             "phase": phase,
             "warned": warned,
             "blocked": blocked,
@@ -170,7 +182,7 @@ def update(campaign: Path, before_raw: str, after_raw: str, rejected: bool) -> s
         }
     )
     save_state(path, state)
-    return f"{verdict} {streak} {phase}".rstrip()
+    return f"{verdict} {verdict_streak} {phase}".rstrip()
 
 
 def main() -> int:
