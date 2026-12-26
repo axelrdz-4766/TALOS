@@ -61,7 +61,7 @@ def valid_env() -> dict[str, str]:
     env = {**os.environ}
     env.update(
         {
-            "PI_PROVIDER": "venice",
+            "PI_PROVIDER": "customprov",
             "PI_MODEL": "model-x",
             "PI_THINKING": "medium",
             "TALOS_AGGRESSIVE": "5",

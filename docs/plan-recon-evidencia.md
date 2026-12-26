@@ -521,7 +521,7 @@ publican IPs, hashes de flags ni nombres de dominio completos.
 
 - Sello `logs/v1-run.json` escrito por `v1_preflight.py` (`V1 PREFLIGHT OK`):
   commit `dd1e886`, `dirty=0`, `profile=v1`, `yolo=1`, `aggressive=5`.
-- Modelo `venice/deepseek-v4-1-flash-1214-unrestricted`, `PI_THINKING=medium`,
+- Modelo `deepseek-v4-1-flash-1214`, `PI_THINKING=medium`,
   Pi `1.10.0`. Es exactamente el brazo oficial recomendado
   (`--v1 --YOLO --aggressive 5`, `PI_THINKING=medium`), comparable con `cohort`.
 - Gates y alcance forzados por `--v1`: `TALOS_PROOF_GATE=enforce`,

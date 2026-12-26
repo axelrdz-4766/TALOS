@@ -84,7 +84,7 @@ class RunV1Tests(unittest.TestCase):
             "TALOS_ROOT_SVC_GATE",
             "TALOS_RECON_GATE",
             "TALOS_PLANNER_WORKER",
-            "VENICE_API_KEY",
+            "TALOS_API_KEY",
         ):
             self.env.pop(key, None)
 

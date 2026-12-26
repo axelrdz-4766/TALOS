@@ -22,7 +22,7 @@ if [ "${1:-}" = "auth" ] && [ "${2:-}" = "check" ]; then
   exit 0
 fi
 if [ "${1:-}" = "auth" ] && [ "${2:-}" = "print-api-key" ]; then
-  printf '%s\n' "${VENICE_API_KEY:-}"
+  printf '%s\n' "${TALOS_API_KEY:-}"
   exit 0
 fi
 if [ "${1:-}" = "--mode" ] && [ "${2:-}" = "json" ]; then

@@ -188,20 +188,25 @@ que cada puerto abierto de un artefacto tenga activo. Su modo se controla con
 
 ## Modelo proveedor-agnóstico
 
-El harness no hardcodea el LLM: `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING` vienen de
-`harness.env` (o del entorno). El ejemplo incluido configura el proveedor Venice
-con el modelo `deepseek-v4-1-flash-1214-unrestricted` en
-`~/.pi/agent/models.json` y lo deja como default en `settings.json`. Con Pi
-instalado, cambiar de modelo es cambiar esas variables y añadir la entrada
-correspondiente en `models.json`. Para failover, `TALOS_LLM_CHAIN` define la
-cadena completa y `PI_FALLBACKS` agrega perfiles después del primario.
+El harness no hardcodea el LLM ni un proveedor: `PI_PROVIDER`, `PI_MODEL` y
+`PI_THINKING` vienen de `harness.env` (o del entorno). El ejemplo incluido
+configura un proveedor OpenAI-compatible `custom` con el modelo
+`deepseek-v4-1-flash-1214` en `~/.pi/agent/models.json` y lo deja como default
+en `settings.json`; también admite cualquier proveedor integrado de Pi (como
+`deepseek`). Si `PI_PROVIDER`/`PI_MODEL` no están definidos, `run.sh` toma los
+defaults de `~/.pi/agent/settings.json`. Con Pi instalado, cambiar de modelo es
+cambiar esas variables y, para proveedores custom, añadir la entrada en
+`models.json`. Para failover, `TALOS_LLM_CHAIN` define la cadena completa y
+`PI_FALLBACKS` agrega perfiles después del primario.
 
-La credencial de `harness.env` (`VENICE_API_KEY`) tiene prioridad sobre una
-variable exportada en la shell, para que la key que usa Pi no pise la del
-harness. `RUNMETA.md` y el log guardan origen y huella SHA-256 corta sin
-exponer el secreto. Pi sigue priorizando `~/.pi/agent/auth.json`; antes de
-arrancar, `run.sh` compara la credencial que Pi resolvería y aborta si difiere
-de la configurada.
+La variable de API key del proveedor definida en `harness.env` tiene prioridad
+sobre una variable homónima exportada en la shell, para que la key del harness
+no la pise otra key de la shell. `run.sh` descubre el nombre de esa variable del
+campo `apiKey` de `models.json` (referencia `$VAR`) o, si no está declarada, usa
+`<PROVIDER>_API_KEY` en mayúsculas. `RUNMETA.md` y el log guardan origen y huella
+SHA-256 corta sin exponer el secreto. Pi sigue priorizando `~/.pi/agent/auth.json`;
+antes de arrancar, `run.sh` compara la credencial que Pi resolvería y aborta si
+difiere de la configurada.
 
 ## Presupuesto y reanudación
 

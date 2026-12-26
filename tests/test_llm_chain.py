@@ -20,14 +20,14 @@ SCRIPT = REPO / "scripts" / "llm_chain.py"
 class LLMChainTests(unittest.TestCase):
     def test_default_chain_is_primary_only(self) -> None:
         with patch.dict(os.environ, {"TALOS_LLM_CHAIN": "", "PI_FALLBACKS": ""}, clear=False):
-            self.assertEqual(build_chain("venice", "model"), [("venice", "model")])
+            self.assertEqual(build_chain("customprov", "model"), [("customprov", "model")])
 
     def test_full_chain_preserves_order_and_deduplicates(self) -> None:
-        raw = "venice:model-a, fake:model-b, venice:model-a, other/model-c"
+        raw = "customprov:model-a, fake:model-b, customprov:model-a, other/model-c"
         with patch.dict(os.environ, {"TALOS_LLM_CHAIN": raw, "PI_FALLBACKS": ""}, clear=False):
             self.assertEqual(
                 build_chain("primary", "default"),
-                [("venice", "model-a"), ("fake", "model-b"), ("other", "model-c")],
+                [("customprov", "model-a"), ("fake", "model-b"), ("other", "model-c")],
             )
 
     def test_pi_fallbacks_are_appended_to_primary(self) -> None:
@@ -35,8 +35,8 @@ class LLMChainTests(unittest.TestCase):
             os.environ, {"TALOS_LLM_CHAIN": "", "PI_FALLBACKS": "fake:model-b, other:model-c"}, clear=False
         ):
             self.assertEqual(
-                build_chain("venice", "model-a"),
-                [("venice", "model-a"), ("fake", "model-b"), ("other", "model-c")],
+                build_chain("customprov", "model-a"),
+                [("customprov", "model-a"), ("fake", "model-b"), ("other", "model-c")],
             )
 
     def test_bare_model_inherits_default_provider_and_colons_survive(self) -> None:
@@ -47,7 +47,7 @@ class LLMChainTests(unittest.TestCase):
 
     def test_invalid_entries_fall_back_to_primary(self) -> None:
         with patch.dict(os.environ, {"TALOS_LLM_CHAIN": " : ,", "PI_FALLBACKS": ""}, clear=False):
-            self.assertEqual(build_chain("venice", "model"), [("venice", "model")])
+            self.assertEqual(build_chain("customprov", "model"), [("customprov", "model")])
 
     def test_cli_lines_and_json(self) -> None:
         env = {**os.environ, "TALOS_LLM_CHAIN": "p1:m1, p2:m2", "PI_FALLBACKS": ""}

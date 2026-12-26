@@ -114,7 +114,7 @@ class RunPivotTests(unittest.TestCase):
         }
         for key in (
             "TALOS_AGGRESSIVE",
-            "VENICE_API_KEY",
+            "TALOS_API_KEY",
             "TALOS_FAMILY_FAIL_MODE",
             "TALOS_FAMILY_EXHAUST_ACTION",
             "TALOS_NOPROG_EXHAUST_ACTION",

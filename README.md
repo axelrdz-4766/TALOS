@@ -47,7 +47,7 @@ El harness **no** trae el agente LLM: está construido sobre **Pi
 ```bash
 # 1) Pi y credenciales (una vez)
 pi --version
-#   export VENICE_API_KEY=...  o  pi /login / pi auth login <provider> --api-key
+#   export TALOS_API_KEY=...  o  pi /login / pi auth login <provider> --api-key
 
 # 2) Configurar Pi con el modelo por defecto del harness
 #    Si ya tienes ~/.pi/agent/models.json, FUSIONA la entrada; no lo sobrescribas.
@@ -84,10 +84,14 @@ talos --ip <TARGET_IP> --name soccer
 talos --name soccer --YOLO        # auto-aprueba gates (los registra)
 ```
 
-Modelo por defecto en `config/harness.env.example`:
-`venice/deepseek-v4-1-flash-1214-unrestricted`, pensamiento `medium`. Cambia
-`PI_PROVIDER`/`PI_MODEL` o pásalos por entorno; el modelo es una entrada de
-`~/.pi/agent/models.json` y requiere credencial del proveedor.
+Modelo de ejemplo en `config/harness.env.example`:
+`deepseek-v4-1-flash-1214` sobre el proveedor OpenAI-compatible `custom` de
+`config/pi-models.example.json`, con pensamiento `medium`. Cambia
+`PI_PROVIDER`/`PI_MODEL` en `harness.env` (o pásalos por entorno) para usar
+cualquier proveedor de Pi, incluidos los integrados como `deepseek`
+(`deepseek-flash`, `deepseek-v4-pro`). Si `PI_PROVIDER`/`PI_MODEL` no están
+definidos, `run.sh` toma los defaults de `~/.pi/agent/settings.json` y, en su
+defecto, `deepseek`/`deepseek-flash`.
 
 ## Modelo, proveedor y credenciales
 
@@ -95,8 +99,8 @@ El harness no hardcodea modelo ni API key. La configuración vive en
 `harness.env` (local, gitignored), que se inicializa desde
 `config/harness.env.example`:
 
-- `PI_PROVIDER=venice`
-- `PI_MODEL=deepseek-v4-1-flash-1214-unrestricted`
+- `PI_PROVIDER=custom` (clave del proveedor en `models.json` o proveedor integrado de Pi)
+- `PI_MODEL=deepseek-v4-1-flash-1214`
 - `PI_THINKING=medium`
 - `TALOS_LLM_CHAIN=` (opcional; cadena ordenada
   `provider:model,provider:model`) o `PI_FALLBACKS=` (fallbacks después del
@@ -104,13 +108,18 @@ El harness no hardcodea modelo ni API key. La configuración vive en
 - `TALOS_PLANNER_WORKER=0` (opcional; `1` activa planner/worker secuencial)
 - `TALOS_AGGRESSIVE=5` (opcional; perfil de agresión 1–10, equivale a `--aggressive N`)
 - `TALOS_PROFILE=standard` (opcional; `v1` equivale a `--v1`)
-- `VENICE_API_KEY=...` (si está definida en `harness.env`, manda sobre una
-  `VENICE_API_KEY` exportada en la shell; si no, Pi usa la del entorno o una
+- `TALOS_API_KEY=...` (variable de key para el proveedor `custom` del ejemplo,
+  cuyo `models.json` declara `apiKey: "$TALOS_API_KEY"`. Si tu proveedor declara
+  otra variable `$MI_VARIABLE` en `models.json` —o es integrado y usa
+  `<PROVIDER>_API_KEY`— define esa misma variable en `harness.env`: `run.sh` la
+  descubre automáticamente. La key definida en `harness.env` manda sobre una
+  homónima exportada en la shell; si no se define, Pi usa la del entorno o la
   credencial guardada con `pi /login` / `pi auth login <provider> --api-key`)
 
-El modelo debe existir en `~/.pi/agent/models.json` (ejemplo en
-`config/pi-models.example.json`); `~/.pi/agent/settings.json` lo fija como
-default (ejemplo en `config/pi-settings.example.json`). El perfil primario se
+Para proveedores custom el modelo debe existir en `~/.pi/agent/models.json`
+(ejemplo en `config/pi-models.example.json`); los proveedores integrados de Pi
+ya traen su catálogo. `~/.pi/agent/settings.json` lo fija como default
+(ejemplo en `config/pi-settings.example.json`). El perfil primario se
 usa en las iteraciones salvo que falle y la cadena de failover tenga otro
 perfil. La credencial usada queda auditada sin exponerla: `talos --dry-run` y
 `RUNMETA.md` muestran su origen
@@ -353,7 +362,7 @@ digest muestran gasto, límites y costo por hecho VERIFIED.
 ### Failover de modelos
 
 `run.sh` acepta una cadena ordenada de perfiles proveedor/modelo:
-`TALOS_LLM_CHAIN=venice:modelo-primario,venice:modelo-fallback` (o
+`TALOS_LLM_CHAIN=custom:modelo-primario,custom:modelo-fallback` (o
 `provider/model`; el modelo puede contener `/`). `PI_FALLBACKS` agrega perfiles
 después de `PI_PROVIDER`/`PI_MODEL`. Cada iteración intenta cada perfil una sola
 vez; sólo pasa al siguiente ante un fallo de ejecución/API/presupuesto y no

@@ -10,10 +10,9 @@ como guía para no repetirlos.
    `--no-sessions`; Pi 1.10.0 responde `Unknown option` y el flag correcto es
    `--no-session`. Corregido en `run.sh` (verificado contra el binario).
 2. **Modelo no pasado al proceso.** `loop.sh` definía `MODEL` pero nunca lo
-   pasaba a Pi, y el default `venice-uncensored` no era un ID real. Ahora
+   pasaba a Pi, y el identificador heredado por defecto no era un ID válido. Ahora
    `PI_PROVIDER`/`PI_MODEL`/`PI_THINKING` se pasan explícitamente y salen de
-   `harness.env`; el default nuevo es
-   `venice/deepseek-v4-1-flash-1214-unrestricted`.
+   `harness.env` o de los defaults configurados en Pi, sin proveedor fijo en código.
 3. **El validador no validaba lo que prometía.** `validate.sh` (awk) solo leía
    filas `| F-` y por eso veía cero hechos en las cajas escritas con bullets; no
    comprobaba efecto, gate, scope, una sola OPEN ni aciclicidad de forma real.
@@ -34,7 +33,7 @@ como guía para no repetirlos.
    iteración y la metodología exigía una. Se fijó una intención por iteración y el
    validador rechaza más de una OPEN.
 8. **La key de la shell pisaba la de `harness.env`.** `run.sh` restauraba
-   cualquier variable ya definida, incluida `VENICE_API_KEY`; si la shell tenía
+   cualquier variable ya definida, incluida la API key del proveedor; si la shell tenía
    exportada la key de Pi (o de otra cuenta), Pi consumía esa y no la del
    harness sin aviso. Ahora la key de `harness.env` manda, `run.sh` avisa si
    había otra, registra origen y huella sin exponerla, y compara la credencial
@@ -73,8 +72,8 @@ como guía para no repetirlos.
 - **Nada de citas no verificadas.** El documento de metodología original citaba
   papers con identificadores que no se pudieron comprobar; se quitaron del
   documento público.
-- **Proveedor-agnóstico:** no se hardcodea "uncensored" ni un proveedor en la
-  documentación; el modelo es configuración local.
+- **Proveedor-agnóstico:** no se hardcodea un proveedor ni una variante concreta
+  de modelo en la documentación; el modelo es configuración local.
 
 ## Trabajo futuro
 

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Credentials precedence in run.sh.
+"""Credentials precedence in run.sh (provider-neutral).
 
-The real harness must use VENICE_API_KEY from harness.env even when the
-launching shell already exports another key. Pi's stored auth.json still has
-priority, so run.sh refuses to start when the resolved Pi credential differs.
+The real harness must use the provider key from harness.env even when the
+launching shell already exports another key. The key variable name is
+discovered from Pi's models.json (or <PROVIDER>_API_KEY when not declared).
+Pi's stored auth.json still has priority, so run.sh refuses to start when the
+resolved Pi credential differs.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -27,11 +30,11 @@ if [ "${1:-}" = "auth" ] && [ "${2:-}" = "check" ]; then
   exit 0
 fi
 if [ "${1:-}" = "auth" ] && [ "${2:-}" = "print-api-key" ]; then
-  printf '%s\n' "${FAKE_PI_KEY:-${VENICE_API_KEY:-}}"
+  printf '%s\n' "${FAKE_PI_KEY:-${TALOS_API_KEY:-}}"
   exit 0
 fi
 if [ "${1:-}" = "--mode" ] && [ "${2:-}" = "json" ]; then
-  printf '%s' "${VENICE_API_KEY:-}" > "${FAKE_KEY_OUT:?}"
+  printf '%s' "${TALOS_API_KEY:-}" > "${FAKE_KEY_OUT:?}"
 fi
 exit 0
 """
@@ -60,12 +63,32 @@ class RunCredentialTests(unittest.TestCase):
         harness_key: str | None,
         env_key: str,
         pi_key: str | None = None,
+        declare_in_models: bool = True,
     ) -> dict[str, object]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo = _copy_repo(root / "repo")
             campaign_dir = root / "campaigns"
             campaign_dir.mkdir()
+            fake_home = root / "home"
+            agent_dir = fake_home / ".pi" / "agent"
+            agent_dir.mkdir(parents=True)
+            if declare_in_models:
+                (agent_dir / "models.json").write_text(
+                    json.dumps(
+                        {
+                            "providers": {
+                                "testprov": {
+                                    "baseUrl": "http://127.0.0.1:9/v1",
+                                    "apiKey": "$TALOS_API_KEY",
+                                    "api": "openai-completions",
+                                    "models": [{"id": "model-x", "name": "model-x"}],
+                                }
+                            }
+                        }
+                    ),
+                    encoding="utf-8",
+                )
             fake_pi = root / "fake-pi"
             fake_pi.write_text(FAKE_PI, encoding="utf-8")
             fake_pi.chmod(fake_pi.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -73,9 +96,12 @@ class RunCredentialTests(unittest.TestCase):
 
             env = {
                 **os.environ,
+                "HOME": str(fake_home),
                 "CAMPAIGNS_DIR": str(campaign_dir),
                 "PI_BIN": str(fake_pi),
-                "VENICE_API_KEY": env_key,
+                "PI_PROVIDER": "testprov",
+                "PI_MODEL": "model-x",
+                "TALOS_API_KEY": env_key,
                 "FAKE_KEY_OUT": str(key_out),
                 "NO_COLOR": "1",
                 "MAX_ITERS": "1",
@@ -90,7 +116,7 @@ class RunCredentialTests(unittest.TestCase):
 
             harness_lines = []
             if harness_key is not None:
-                harness_lines.append(f"VENICE_API_KEY={harness_key}")
+                harness_lines.append(f"TALOS_API_KEY={harness_key}")
             (repo / "harness.env").write_text("\n".join(harness_lines) + "\n", encoding="utf-8")
 
             created = subprocess.run(

@@ -26,14 +26,72 @@ FRAMEWORK="$REPO_ROOT/framework"
 # shellcheck source=scripts/banner.sh
 . "$REPO_ROOT/scripts/banner.sh"
 # harness.env aporta defaults; las variables ya definidas en el entorno mandan.
-# Excepción: VENICE_API_KEY. Si harness.env define la credencial, esa manda;
-# así una key exportada en la shell (por ejemplo, la que usa Pi) no la pisa.
+# Excepción: la variable de API key del proveedor. Si harness.env la define,
+# esa manda para que una key de otra cuenta exportada en la shell no la pise.
 key_fp() {
   if command -v sha256sum >/dev/null 2>&1; then
     printf '%s' "$1" | sha256sum | cut -c1-8
   else
     printf '%s' "$1" | cksum | cut -d' ' -f1
   fi
+}
+
+# Default de proveedor/modelo desde ~/.pi/agent/settings.json si existe.
+pi_setting_default() {
+  local field="$1" prov="${2:-}"
+  [ -f "$HOME/.pi/agent/settings.json" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$field" "$prov" <<'PYEOF' 2>/dev/null
+import json, os, sys
+
+field, prov = sys.argv[1], sys.argv[2]
+try:
+    path = os.path.join(os.environ.get("HOME", ""), ".pi", "agent", "settings.json")
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    val = str(data.get(field) or "").strip()
+    if field == "defaultModel" and prov and val.startswith(prov + "/"):
+        val = val[len(prov) + 1 :]
+    if val:
+        print(val)
+except Exception:
+    pass
+PYEOF
+}
+
+# Variable de entorno que aporta la API key del proveedor: campo apiKey "$VAR"
+# de models.json si está declarado; si no, <PROVIDER>_API_KEY en mayúsculas.
+provider_key_var() {
+  local provider="$1" out=""
+  if [ -n "$provider" ] && command -v python3 >/dev/null 2>&1; then
+    out=$(python3 - "$provider" <<'PYEOF' 2>/dev/null
+import json, os, re, sys
+
+prov = sys.argv[1]
+var = ""
+try:
+    path = os.path.join(os.environ.get("HOME", ""), ".pi", "agent", "models.json")
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    entry = (data.get("providers") or {}).get(prov) or {}
+    raw = str(entry.get("apiKey") or "").strip()
+    m = re.fullmatch(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))", raw)
+    if m:
+        var = m.group(1) or m.group(2)
+except Exception:
+    pass
+if not var:
+    var = re.sub(r"[^A-Z0-9_]", "_", prov.upper()) + "_API_KEY"
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", var):
+    var = "TALOS_API_KEY"
+print(var)
+PYEOF
+)
+  fi
+  if [ -z "$out" ]; then
+    out=$(printf '%s' "${provider}_API_KEY" | tr '[:lower:]' '[:upper:]' | sed 's/[^A-Z0-9_]/_/g')
+  fi
+  printf '%s' "$out"
 }
 CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES TALOS_ROOT_SVC_GATE TALOS_PROOF_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
 CONFIG_VARS+=(TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTION TALOS_NOPROG_EXHAUST_ACTION TALOS_HYPOTHESIS_MAX_AGE TALOS_LLM_IDLE_TIMEOUT TALOS_TRANSIENT_RETRIES TALOS_PIVOT_MAX)
@@ -42,12 +100,26 @@ declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
 done
-_env_api_key="${VENICE_API_KEY:-}"
+_prov_pre="${PI_PROVIDER:-}"
+if [ -z "$_prov_pre" ] && [ -f "$REPO_ROOT/harness.env" ]; then
+  _prov_pre=$(
+    set -a
+    # shellcheck disable=SC1091
+    . "$REPO_ROOT/harness.env" >/dev/null 2>&1
+    set +a
+    printf '%s' "${PI_PROVIDER:-}"
+  )
+fi
+if [ -z "$_prov_pre" ]; then _prov_pre="$(pi_setting_default defaultProvider)"; fi
+if [ -z "$_prov_pre" ]; then _prov_pre="deepseek"; fi
+_key_var="$(provider_key_var "$_prov_pre")"
+if [[ ! "$_key_var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then _key_var="TALOS_API_KEY"; fi
+_env_api_key="${!_key_var:-}"
 _env_had_key=0
 [ -n "$_env_api_key" ] && _env_had_key=1
 _harness_has_key=0
 if [ -f "$REPO_ROOT/harness.env" ]; then
-  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?VENICE_API_KEY=' "$REPO_ROOT/harness.env"; then
+  if grep -Eq "^[[:space:]]*(export[[:space:]]+)?${_key_var}=" "$REPO_ROOT/harness.env"; then
     _harness_has_key=1
   fi
   set -a
@@ -59,20 +131,23 @@ for v in "${CONFIG_VARS[@]}"; do
   if [ "${_env_was_set[$v]:-}" = 1 ]; then printf -v "$v" '%s' "${_env_old[$v]}"; fi
 done
 # Si harness.env dejó la credencial vacía, no se pierde la del entorno.
-if [ -z "${VENICE_API_KEY:-}" ] && [ "$_env_had_key" = 1 ]; then
-  export VENICE_API_KEY="$_env_api_key"
+_cur_key="${!_key_var:-}"
+if [ -z "$_cur_key" ] && [ "$_env_had_key" = 1 ]; then
+  printf -v "$_key_var" '%s' "$_env_api_key"
+  export "$_key_var"
   _harness_has_key=0
 fi
+_cur_key="${!_key_var:-}"
 KEY_SOURCE="pi-auth"
 KEY_FP=""
-if [ -n "${VENICE_API_KEY:-}" ]; then
+if [ -n "$_cur_key" ]; then
   if [ "$_harness_has_key" = 1 ]; then KEY_SOURCE="harness.env"; else KEY_SOURCE="entorno"; fi
-  KEY_FP="$(key_fp "$VENICE_API_KEY")"
+  KEY_FP="$(key_fp "$_cur_key")"
 fi
-if [ "$_env_had_key" = 1 ] && [ -n "${VENICE_API_KEY:-}" ] && [ "$_env_api_key" != "$VENICE_API_KEY" ]; then
-  echo "AVISO: VENICE_API_KEY del entorno (sha256:$(key_fp "$_env_api_key")) difiere de harness.env (sha256:${KEY_FP}); se usa la de harness.env." >&2
+if [ "$_env_had_key" = 1 ] && [ -n "$_cur_key" ] && [ "$_env_api_key" != "$_cur_key" ]; then
+  echo "AVISO: credencial del entorno (sha256:$(key_fp "$_env_api_key")) difiere de harness.env (sha256:${KEY_FP}); se usa la de harness.env." >&2
 fi
-unset _env_old _env_api_key _env_had_key _harness_has_key v
+unset _env_old _env_api_key _env_had_key _harness_has_key _cur_key _prov_pre _key_var v
 _scope_autopromote_was_set=0
 if [ -n "${TALOS_SCOPE_AUTOPROMOTE:-}" ]; then _scope_autopromote_was_set=1; fi
 _recon_auto_was_set=0
@@ -81,8 +156,10 @@ _aggressive_explicit=0
 if [ -n "${TALOS_AGGRESSIVE:-}" ]; then _aggressive_explicit=1; fi
 CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
 PI_BIN="${PI_BIN:-pi}"
-PI_PROVIDER="${PI_PROVIDER:-venice}"
-PI_MODEL="${PI_MODEL:-deepseek-v4-1-flash-1214-unrestricted}"
+PI_PROVIDER="${PI_PROVIDER:-$(pi_setting_default defaultProvider)}"
+PI_PROVIDER="${PI_PROVIDER:-deepseek}"
+PI_MODEL="${PI_MODEL:-$(pi_setting_default defaultModel "$PI_PROVIDER")}"
+PI_MODEL="${PI_MODEL:-deepseek-flash}"
 PI_THINKING="${PI_THINKING:-medium}"
 PI_FALLBACKS="${PI_FALLBACKS:-}"
 TALOS_LLM_CHAIN="${TALOS_LLM_CHAIN:-}"
@@ -390,7 +467,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   # Pi prioriza auth.json sobre la variable de entorno. Si la credencial
   # configurada no es la que Pi resolvería, abortamos antes de consumir otra
   # cuenta por accidente.
-  if [ -n "$KEY_FP" ] && [ "$PI_PROVIDER" = "venice" ]; then
+  if [ -n "$KEY_FP" ]; then
     resolved_key=$("$PI_BIN" auth print-api-key --provider "$PI_PROVIDER" 2>/dev/null || true)
     if [ -n "$resolved_key" ]; then
       resolved_fp="$(key_fp "$resolved_key")"
@@ -398,7 +475,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
         echo "ERROR: Pi resolverá una credencial distinta a la configurada." >&2
         echo "  configurada:    $KEY_SOURCE (sha256:${KEY_FP})" >&2
         echo "  Pi resolverá:   sha256:${resolved_fp}" >&2
-        echo "  ~/.pi/agent/auth.json tiene prioridad sobre VENICE_API_KEY; ejecutá 'pi auth logout $PI_PROVIDER' o alineá la credencial." >&2
+        echo "  ~/.pi/agent/auth.json tiene prioridad sobre la variable de entorno del proveedor; ejecutá 'pi auth logout $PI_PROVIDER' o alineá la credencial." >&2
         exit 1
       fi
     fi

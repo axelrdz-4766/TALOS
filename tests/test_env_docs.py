@@ -2,6 +2,7 @@
 """Tests that docs and the env example stay synchronized with the code."""
 from __future__ import annotations
 
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -89,6 +90,26 @@ class EnvDocsTests(unittest.TestCase):
         self.assertIn("Notas de escritura y cierre del harness", text)
         self.assertIn("metrics_close.py", text)
         self.assertIn("campaign_batch.py", text)
+
+    def test_no_provider_or_model_variant_names_in_tracked_files(self) -> None:
+        proc = subprocess.run(
+            ["git", "-C", str(REPO), "ls-files"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        forbidden = ("ven" + "ice", "un" + "restricted", "un" + "censored")
+        findings: list[str] = []
+        for rel in proc.stdout.splitlines():
+            path = REPO / rel
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore").lower()
+            for token in forbidden:
+                if token in text:
+                    findings.append(f"{rel}: contiene un término reservado")
+        self.assertEqual(findings, [])
 
 
 if __name__ == "__main__":

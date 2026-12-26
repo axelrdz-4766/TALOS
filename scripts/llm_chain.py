@@ -68,7 +68,7 @@ def build_chain(default_provider: str, default_model: str) -> list[tuple[str, st
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="TALOS ordered LLM failover chain")
-    parser.add_argument("--default-provider", default=os.environ.get("PI_PROVIDER", "venice"))
+    parser.add_argument("--default-provider", default=os.environ.get("PI_PROVIDER", "deepseek"))
     parser.add_argument("--default-model", default=os.environ.get("PI_MODEL", ""))
     parser.add_argument("--format", choices=["lines", "json"], default="lines")
     args = parser.parse_args()
