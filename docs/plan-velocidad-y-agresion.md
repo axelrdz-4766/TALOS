@@ -162,7 +162,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 - [x] **C-17** — `run.sh` parte 2 (loop: clasificador, retries transitorios, `PIVOT`, reviews en prompt, `=== fin` antes de `analyze.py`). Depende de: **C-04, C-08, C-09, C-10, C-11, C-15**.
 
 **Bloque D — Perfil V1 formal:**
-- [ ] **C-18** — `v1_preflight.py` validación de config, frescura, git limpio y config inmutable. Sin dependencias.
+- [x] **C-18** — `v1_preflight.py` validación de config, frescura, git limpio y config inmutable. Sin dependencias.
 - [ ] **C-19** — Integración `--v1` en `run.sh`, `talos` y `--help` con tests. Depende de: **C-15, C-16, C-18**.
 
 **Bloque E — Metodología, playbooks, prompts y documentación:**
