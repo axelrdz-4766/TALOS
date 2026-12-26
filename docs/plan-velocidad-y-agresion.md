@@ -140,7 +140,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 
 **Bloque A — Medición real y robustez del runner:**
 - [x] **C-01** — `scan_run_windows` cierra ventanas abiertas (`analyze.py`). Sin dependencias.
-- [ ] **C-02** — Tabla `## Cierre` de `metrics.md` (`metrics_close.py` + hook en `analyze.py`). Depende de: **C-01**.
+- [x] **C-02** — Tabla `## Cierre` de `metrics.md` (`metrics_close.py` + hook en `analyze.py`). Depende de: **C-01**.
 - [ ] **C-03** — `pi_runner.py` wall deadline, killpg, selectors, idle timeout, `reasoning_tokens`. Sin dependencias.
 - [ ] **C-04** — `classify_pi_result.py` clasificador único de razones y transitorios. Sin dependencias. (C-03 y C-04 son independientes entre sí.)
 

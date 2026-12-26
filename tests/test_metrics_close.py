@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Tests for the closure metrics table written into metrics.md."""
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SCRIPTS = REPO / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+from campaign_lib import (  # noqa: E402
+    FACT_COLUMNS,
+    INTENT_COLUMNS,
+    METRIC_COLUMNS,
+    read_table,
+    render_table,
+)
+from metrics_close import (  # noqa: E402
+    _fmt_duration,
+    compute_close_rows,
+    first_run_start,
+    write_close_table,
+)
+
+METRIC_ROWS = [
+    ["1", "F1", "0", "0", "1", "10", "0", "60"],
+    ["2", "F2", "0", "2", "0", "12", "1", "30"],
+]
+
+FACT_ROWS = [
+    ["F-001", "VERIFIED", "target definido", "—", "TARGET.md", "2026-01-01T10:01:00+00:00", "—"],
+    ["F-002", "VERIFIED", "acceso inicial; PROOF: efecto=shell; check=id", "id", "notes/x", "2026-01-01T10:05:00+00:00", "I-001"],
+    ["F-003", "VERIFIED", "root; PROOF: efecto=uid=0; check=id", "id", "notes/x", "2026-01-01T10:06:00+00:00", "I-001"],
+    ["F-004", "FAILED", "SQLI fallo; FAILCLASS:SQLI", "curl", "notes/x", "2026-01-01T10:07:00+00:00", "I-002"],
+    ["F-005", "FAILED", "otro fallo sin clase", "curl", "notes/x", "2026-01-01T10:08:00+00:00", "I-003"],
+]
+
+INTENT_ROWS = [
+    ["I-001", "DONE", "F-001", "acceso", "ssh", "shell", "no", "F1", "2026-01-01", "fam-a"],
+    ["I-002", "DROPPED", "F-001", "sqli", "curl", "fallo", "no", "F2", "2026-01-01", "fam-b"],
+    ["I-003", "DROPPED", "F-001", "sqli2", "curl", "fallo", "no", "F2", "2026-01-01", "fam-c"],
+]
+
+
+def make_campaign(root: Path) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "FACTS.md").write_text(
+        "# FACTS\n\n" + render_table(FACT_COLUMNS, FACT_ROWS) + "\n", encoding="utf-8"
+    )
+    (root / "INTENTS.md").write_text(
+        "# INTENTS\n\n" + render_table(INTENT_COLUMNS, INTENT_ROWS) + "\n", encoding="utf-8"
+    )
+    (root / "DEADENDS.md").write_text(
+        "# DEADENDS\n\n" + render_table(["ID", "primitiva", "params_hash", "motivo", "fase", "fecha", "cambio", "familia"], []) + "\n",
+        encoding="utf-8",
+    )
+    (root / "metrics.md").write_text(
+        "# METRICS\n\n" + render_table(METRIC_COLUMNS, METRIC_ROWS) + "\n", encoding="utf-8"
+    )
+    (root / "TARGET.md").write_text("- IP: 10.0.0.5\n- Hostname:\n", encoding="utf-8")
+    (root / "STATE.md").write_text(
+        "TARGET: 10.0.0.5\nSCHEMA: 3\nPHASE: F2\nAUTONOMY: low\nSTATUS: RUNNING\n",
+        encoding="utf-8",
+    )
+    (root / "loot").mkdir(exist_ok=True)
+    (root / "loot" / "user.txt").write_text("flag-de-prueba\n", encoding="utf-8")
+    (root / "logs").mkdir(exist_ok=True)
+    (root / "logs" / "loop-a.log").write_text(
+        "=== run 2026-01-01T10:00:00+00:00 host ===\n"
+        "=== fin 2026-01-01T10:10:00+00:00 ===\n",
+        encoding="utf-8",
+    )
+
+
+class MetricsCloseTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.campaign = Path(self.tmp.name) / "box"
+        make_campaign(self.campaign)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_close_table_preserves_first_table_and_fills_rows(self) -> None:
+        rows = write_close_table(self.campaign)
+        self.assertEqual(
+            rows,
+            [
+                ["tiempo a foothold", "5m0s"],
+                ["tiempo a root", "6m0s"],
+                ["llamadas totales", "22"],
+                ["llamadas por hecho VERIFIED", "7.33"],
+                ["rechazos de precondición", "1"],
+                ["DROPPED por fase", "F2:2"],
+                ["DROPPED por clase de fallo", "SQLI:1, sin-etiqueta:1"],
+                ["flags obtenidos", "1 (user.txt)"],
+            ],
+        )
+        header, metric_rows = read_table(self.campaign / "metrics.md")
+        self.assertEqual([cell.lower() for cell in header], [cell.lower() for cell in METRIC_COLUMNS])
+        self.assertEqual(metric_rows, METRIC_ROWS)
+        text = (self.campaign / "metrics.md").read_text(encoding="utf-8")
+        self.assertIn("## Cierre", text)
+        self.assertIn("| flags obtenidos | 1 (user.txt) |", text)
+
+    def test_write_close_table_is_idempotent(self) -> None:
+        first = write_close_table(self.campaign)
+        text_once = (self.campaign / "metrics.md").read_text(encoding="utf-8")
+        second = write_close_table(self.campaign)
+        text_twice = (self.campaign / "metrics.md").read_text(encoding="utf-8")
+        self.assertEqual(first, second)
+        self.assertEqual(text_once, text_twice)
+        self.assertEqual(text_twice.count("## Cierre"), 1)
+        self.assertEqual(text_twice.count("| métrica | valor |"), 1)
+
+    def test_first_run_start_prefers_loop_log_and_falls_back_to_facts(self) -> None:
+        start = first_run_start(self.campaign)
+        self.assertEqual(start, datetime.fromisoformat("2026-01-01T10:00:00+00:00"))
+        (self.campaign / "logs" / "loop-a.log").unlink()
+        fallback = first_run_start(self.campaign)
+        self.assertEqual(fallback, datetime.fromisoformat("2026-01-01T10:01:00+00:00"))
+
+    def test_analyze_hook_writes_close_table(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "analyze.py"), str(self.campaign)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        text = (self.campaign / "metrics.md").read_text(encoding="utf-8")
+        self.assertIn("## Cierre", text)
+        self.assertIn("flags obtenidos", text)
+        self.assertNotIn("AVISO metrics_close", proc.stderr)
+
+    def test_compute_close_rows_without_metrics_raises(self) -> None:
+        (self.campaign / "metrics.md").unlink()
+        with self.assertRaises(Exception) as ctx:
+            compute_close_rows(self.campaign)
+        self.assertIn("metrics.md", str(ctx.exception))
+
+    def test_fmt_duration_edges(self) -> None:
+        self.assertEqual(_fmt_duration(-1), "—")
+        self.assertEqual(_fmt_duration(0), "0m0s")
+        self.assertEqual(_fmt_duration(3661), "1h1m1s")
+
+
+if __name__ == "__main__":
+    unittest.main()

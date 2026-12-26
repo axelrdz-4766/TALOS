@@ -24,6 +24,7 @@ from statistics import mean, median
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign_budget import status as budget_status  # noqa: E402
 from campaign_lib import HINT_COLUMNS, read_table  # noqa: E402
+import metrics_close  # noqa: E402
 from validate import load, stats  # noqa: E402
 
 METRIC_COLUMNS = [
@@ -833,6 +834,10 @@ def main() -> int:
         return 1
     analysis, data = build_analysis(campaign)
     (campaign / "ANALYSIS.md").write_text(analysis + "\n", encoding="utf-8")
+    try:
+        metrics_close.write_close_table(campaign)
+    except Exception as exc:
+        print(f"AVISO metrics_close: {exc}", file=sys.stderr)
     created = False
     if not args.no_postmortem:
         created = write_postmortem(campaign, analysis, data)
