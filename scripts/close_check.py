@@ -11,6 +11,7 @@ logs/CLOSE_REVIEW.md instead of silently stopping.
 """
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -72,10 +73,12 @@ def has_table_data(text: str) -> bool:
     return False
 
 
-def check(campaign: Path) -> list[str]:
+def check(campaign: Path, require_closed_status: bool = True) -> list[str]:
     state = read_state(campaign / "STATE.md")
     status = str(state.get("STATUS", "")).upper()
-    if not (status.startswith("DONE") or status.startswith("BLOCKED")):
+    if require_closed_status and not (
+        status.startswith("DONE") or status.startswith("BLOCKED")
+    ):
         return []
     errors: list[str] = []
 
@@ -103,25 +106,29 @@ def check(campaign: Path) -> list[str]:
         for heading in POSTMORTEM_SECTIONS:
             if heading not in text:
                 errors.append(f"POSTMORTEM.md: falta la sección '{heading}'")
-    if status.startswith("DONE"):
-        from proof_gate import evaluate as proof_evaluate
+    from proof_gate import evaluate as proof_evaluate
 
-        proof = proof_evaluate(campaign)
-        if proof.get("mode") == "enforce" and proof.get("applicable"):
-            for item in proof.get("blockers", []):
-                errors.append(f"PROOF: {item}")
+    proof = proof_evaluate(campaign)
+    if proof.get("mode") == "enforce" and proof.get("applicable"):
+        for item in proof.get("blockers", []):
+            errors.append(f"PROOF: {item}")
     return errors
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("uso: close_check.py <campaña>", file=sys.stderr)
-        return 2
-    campaign = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description="Verifica el cierre documental de una campaña")
+    parser.add_argument("campaign")
+    parser.add_argument(
+        "--ignore-status",
+        action="store_true",
+        help="comprobar documentos aunque STATE no esté DONE/BLOCKED",
+    )
+    args = parser.parse_args()
+    campaign = Path(args.campaign).resolve()
     if not campaign.is_dir():
         print(f"no existe {campaign}", file=sys.stderr)
         return 2
-    errors = check(campaign)
+    errors = check(campaign, require_closed_status=not args.ignore_status)
     for error in errors:
         print(error)
     return 1 if errors else 0

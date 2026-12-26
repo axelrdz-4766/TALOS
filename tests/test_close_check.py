@@ -12,6 +12,7 @@ REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from campaign_lib import FACT_COLUMNS, INTENT_COLUMNS, render_table  # noqa: E402
+from close_check import check  # noqa: E402
 
 CLOSE = SCRIPTS / "close_check.py"
 
@@ -128,6 +129,26 @@ class CloseCheckTests(unittest.TestCase):
         proc = self.run_check()
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("POSTMORTEM.md no existe", proc.stdout)
+
+    def test_ignore_status_checks_documents_on_running_campaign(self) -> None:
+        make_campaign(self.root, status="RUNNING")
+        (self.root / "POSTMORTEM.md").write_text(
+            "# POSTMORTEM — demo\n\n"
+            "## Resultado\n- ok\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(check(self.root), [])
+        errors = check(self.root, require_closed_status=False)
+        section_errors = [item for item in errors if "falta la sección" in item]
+        self.assertEqual(len(section_errors), 5)
+        proc = subprocess.run(
+            [sys.executable, str(CLOSE), str(self.root), "--ignore-status"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("falta la sección '## 1. Resultado'", proc.stdout)
 
 
 if __name__ == "__main__":

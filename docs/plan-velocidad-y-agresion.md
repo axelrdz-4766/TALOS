@@ -145,7 +145,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 - [x] **C-04** — `classify_pi_result.py` clasificador único de razones y transitorios. Sin dependencias. (C-03 y C-04 son independientes entre sí.)
 
 **Bloque B — Estado atómico, guardas inteligentes y presupuesto de acción:**
-- [ ] **C-05** — `close_check.py` con `require_closed_status` y `--ignore-status`. Sin dependencias.
+- [x] **C-05** — `close_check.py` con `require_closed_status` y `--ignore-status`. Sin dependencias.
 - [ ] **C-06** — `campaign_state.py` pre-check `STATUS DONE` y validación de campos `deadend`. Depende de: **C-05**.
 - [ ] **C-07** — `campaign_batch.py` batch atómico con auto-orden y rollback completo. Depende de: **C-06**.
 - [ ] **C-08** — `family_guard.py` modo `strict` y veredicto `PIVOT`. Sin dependencias.
