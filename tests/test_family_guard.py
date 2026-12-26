@@ -51,6 +51,8 @@ class FamilyGuardTests(unittest.TestCase):
         self.campaign = Path(self.tmp.name) / "box"
         make_campaign(self.campaign)
         self.env = {**os.environ, "TALOS_FAMILY_FAILS": "3"}
+        self.env.pop("TALOS_FAMILY_FAIL_MODE", None)
+        self.env.pop("TALOS_FAMILY_EXHAUST_ACTION", None)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -116,6 +118,85 @@ class FamilyGuardTests(unittest.TestCase):
         self.assertEqual(self.attempt("I-004", verified=False), "OK")
         self.assertEqual(self.attempt("I-005", verified=False), "OK")
         self.assertEqual(self.attempt("I-006", verified=False), "BLOCK ssrf-loopback-scan 3")
+
+    def test_strict_counts_dropped_and_failed_facts_without_double_count(self) -> None:
+        self.snapshot()
+        self.run_state(
+            "intent", "add",
+            "--sources", "F-001", "--accion", "probar", "--cmd", "true",
+            "--effect", "x", "--gate", "no", "--alineacion", "objetivo",
+            "--familia", "fam-failed",
+        )
+        for n in (1, 2):
+            self.run_state(
+                "fact", "add", "--tag", "FAILED", "--hecho", f"fallo {n}",
+                "--artefacto", "logs/x", "--padre", "I-001",
+            )
+        self.run_state("intent", "drop", "I-001")
+        self.run_state(
+            "intent", "add",
+            "--sources", "F-001", "--accion", "probar", "--cmd", "true",
+            "--effect", "x", "--gate", "no", "--alineacion", "objetivo",
+            "--familia", "fam-dropped",
+        )
+        self.run_state("intent", "drop", "I-002")
+        self.env["TALOS_FAMILY_FAIL_MODE"] = "strict"
+        self.env["TALOS_FAMILY_FAILS"] = "10"
+        self.assertEqual(self.guard(), "OK")
+        progress = json.loads(
+            (self.campaign / "logs" / "family-progress.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(progress["families"]["fam-failed"]["fails"], 2)
+        self.assertEqual(progress["families"]["fam-dropped"]["fails"], 1)
+
+    def test_strict_done_with_verified_and_failed_does_not_reset(self) -> None:
+        self.run_state(
+            "intent", "add",
+            "--sources", "F-001", "--accion", "probar", "--cmd", "true",
+            "--effect", "x", "--gate", "no", "--alineacion", "objetivo",
+            "--familia", "fam-mix",
+        )
+        self.snapshot()
+        self.run_state(
+            "fact", "add", "--tag", "VERIFIED", "--hecho", "funcionó",
+            "--artefacto", "logs/x", "--padre", "I-001",
+        )
+        self.run_state(
+            "fact", "add", "--tag", "FAILED", "--hecho", "falló",
+            "--artefacto", "logs/x", "--padre", "I-001",
+        )
+        self.run_state("intent", "done", "I-001")
+        (self.campaign / "logs").mkdir(exist_ok=True)
+        (self.campaign / "logs" / "family-progress.json").write_text(
+            json.dumps(
+                {
+                    "families": {"fam-mix": {"fails": 2}},
+                    "blocked": False,
+                    "updated": "2026-01-01T00:00:00+00:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.env["TALOS_FAMILY_FAIL_MODE"] = "strict"
+        self.env["TALOS_FAMILY_FAILS"] = "5"
+        self.assertEqual(self.guard(), "OK")
+        progress = json.loads(
+            (self.campaign / "logs" / "family-progress.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(progress["families"]["fam-mix"]["fails"], 3)
+
+    def test_strict_pivot_resets_family_counter(self) -> None:
+        self.env["TALOS_FAMILY_FAIL_MODE"] = "strict"
+        self.env["TALOS_FAMILY_EXHAUST_ACTION"] = "pivot"
+        output = ""
+        for n in range(1, 4):
+            output = self.attempt(f"I-{n:03d}", verified=False)
+        self.assertTrue(output.startswith("PIVOT "), output)
+        progress = json.loads(
+            (self.campaign / "logs" / "family-progress.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(progress["families"]["ssrf-loopback-scan"]["fails"], 0)
+        self.assertFalse(progress["blocked"])
 
 
 if __name__ == "__main__":
