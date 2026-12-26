@@ -168,7 +168,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 **Bloque E — Metodología, playbooks, prompts y documentación:**
 - [x] **C-20** — Playbook `x11-pivot.md` + índice `playbooks/README.md`. Sin dependencias.
 - [x] **C-21** — `packagekit.md` precondiciones logind y presupuesto de intentos. Recomendado tras **C-20** (tests comparten comprobación anti-overfitting, en archivos separados).
-- [ ] **C-22** — `metodologia.md` (P7b matrices, P9 precondición, R5 promoción P1, F6 source-first). Sin dependencias.
+- [x] **C-22** — `metodologia.md` (P7b matrices, P9 precondición, R5 promoción P1, F6 source-first). Sin dependencias.
 - [ ] **C-23** — `AGENT.md` coherencia batch/estado/presupuesto/anti-retry/pre-DONE. Depende de: **C-07, C-22**.
 - [ ] **C-24** — `templates/PROMPT.md` coherente con batch y nivel variable. Depende de: **C-07, C-23**.
 - [ ] **C-25** — Documentación env/README/schema + test sincronización `harness.env.example`. Depende de: **todos los que añaden variables** (**C-08, C-09, C-11, C-14, C-15, C-19**).

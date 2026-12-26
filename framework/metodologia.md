@@ -157,6 +157,10 @@ Se ordena por (probabilidad × desbloqueo de fase) / coste, no por número de
 fila. Una fila que desbloquea una fase entera se ejecuta aunque sea cara. El
 número de fila es inventario, no prioridad.
 
+### P7b. Matrices de payloads en un solo script, no N llamadas de tool
+
+Cuando una misma hipótesis se prueba con un lote de ~10–50 variantes de payload sobre el mismo endpoint, parser o script remoto, ejecutá el lote completo dentro de **un solo script Python** lanzado en **una llamada bash** (si corre en el target: subir el script en base64 a un archivo y ejecutarlo con `python3 -u archivo.py args`, nunca `python3 -` dentro de `sh`). El script guarda la salida completa en `notes/` y devuelve a stdout solo un resumen tabular `caso | status/tamaño | dt | diferencial/predicado | snippet corto`. Si el endpoint lo tolera usar concurrencia modesta acotada (`ThreadPoolExecutor` con 4–8 workers y límite de RPS explícito, bajando RPS ante `5xx`/timeouts); para estados mutables con sesión mantener orden o sesión aislada por caso. Prohibido emitir 14 `curl` en 14 turnos del modelo para el mismo barrido fino sin necesidad de decisión intermedia.
+
 ### P8. Gate por clase
 Se aprueba una clase de mutación con alcance y rollback, no una operación. La
 aprobación se registra como hecho `GATE_APROBADO` con alcance y timestamp;
@@ -167,6 +171,13 @@ nuevo.
 Se continúa mientras el predicado se mueva entre intentos, aunque sea parcial
 (907→932 KB cuenta). Tres intentos sin movimiento en la misma primitiva →
 peldaño siguiente o DROPPED. "Movimiento" es criterio medible, no sensación.
+Excepción por precondición ausente: si el vector depende de una capacidad de
+entorno que ya se comprobó que falta (sesión logind local requerida por polkit
+y usuario de servicio sin sesión, backend de paquetes incompatible,
+arquitectura/módulo kernel ausente), repetir el intento no puede mover el
+predicado: máximo 1–2 intentos de confirmación de precondición y DEADEND +
+cambio de primitiva. P9 (3 intentos sin movimiento) se aplica cuando la
+precondición sí está presente pero el efecto aún no se logra.
 
 ### P10. Pregunta de cierre de fase
 Al cerrar cada fase se responde por escrito "qué no explicó esta salida"
@@ -314,7 +325,15 @@ Flujo interno:
   tasa medida.
 - **R5 — Cola de hipótesis.** Cada hipótesis cita activos y hechos, define una
   predicción falsable y se ordena por P7; al elegirla se promueve a intención
-  OPEN. Una sola OPEN por iteración.
+  OPEN. Una sola OPEN por iteración. Una hipótesis `prioridad: 1` en estado
+  `NUEVA` debe promoverse en cuanto sus fuentes y un input válido controlable lo
+  permitan; si el harness antepone `# HIPÓTESIS PRIORITARIA SIN PROBAR`, la
+  siguiente intención la promueve o cierra exclusivamente el prerequisito citado.
+  Orden por prueba barata y falsable primero: cuando ya existe input controlado
+  aceptado por el servidor, las hipótesis de inyección (SQL/comando/template) con
+  predicción medible en segundos se prueban antes que sweeps semánticos masivos
+  de campos, fuerza bruta de secretos offline de millones de candidatos o
+  enumeración ciega de rutas/vhosts sin fuente nueva.
 - **R6 — Cierre.** Antes de F3, todo servicio tiene fingerprint/CVE, todo HTTP
   tiene línea base y control-plane, los activos tienen evidencia y no queda un
   activo alcanzable sin probar.
@@ -477,7 +496,42 @@ tablero. Sólo después se prioriza kernel/apport/otros. Un daemon root con API
 sin autenticación (por ejemplo, un gestor de paquetes por D-Bus) tiene prioridad
 sobre un kernel exploit condicionado a un módulo ausente.
 
-Tres intentos fallidos en una fila → DROPPED con motivo y siguiente fila. Todas
+#### Source-first F6: código, units custom y puentes a grupos (antes de LPE ciego)
+
+Completado el `ROOTSVC:` y antes de gastar iteraciones en exploits D-Bus con
+precondiciones dudosas, apport/core_pattern o kernel, ejecutá en **una llamada
+de script acotado** (sin `find /`, con `timeout`) este barrido autoritativo:
+
+1. Units custom y scripts root: units `.service`, `.path`
+   (`PathModified`/`PathExists`/`DirectoryNotEmpty`), `.timer` y `.socket` cuyo
+   `ExecStart` apunte fuera de binarios estándar de distro o a `/opt`, `/srv`,
+   `/usr/local` (`systemctl cat` de las seleccionadas). Leer **el contenido de
+   los scripts/binarios de `ExecStart` legibles** buscando `eval`, `bash -c`,
+   variables sin comillas, PATH relativo y **archivos de datos de entrada** que
+   abran para leer (CSV, conf, json, ini).
+2. Código y configs de la aplicación legibles: árboles de la app en `/opt`,
+   `/srv`, `/usr/local` y web root (`ls`/`find` acotados a esas raíces con
+   `-maxdepth 4`) legibles por nuestro usuario; buscar credenciales de
+   DB/servicios, roles de PostgreSQL/MySQL, claves o lógica de negocio que ya
+   tenga ejecución privilegiada.
+3. Permisos reales sobre los inputs root: para cada archivo de input detectado
+   correr `ls -l`, `ls -ld` de directorios y `namei -l` (o equivalente), y
+   comparar dueño/grupo/permisos contra `id` propio; `getent group <grupo>` para
+   saber qué usuarios tienen ese grupo escritor aunque nuestro usuario no lo
+   tenga.
+4. Puente hacia un usuario del grupo escritor: si el input lo escribe el grupo
+   `G` y existe un usuario `U` del grupo `G` con procesos activos
+   (`ps -eo user,pid,args`), buscar sesiones gráficas locales del usuario `U`
+   (`/tmp/.X11-unix/X*`, procesos `Xorg`/WM/kiosk bajo `U`, `loginctl`), sockets
+   de agente/tmux/screen de `U` accesibles, o credenciales del usuario en
+   configs legibles. Si hay X11 accesible sin autenticación, usar
+   `_playbooks/x11-pivot.md` como vector prioritario para ejecutar como `U`.
+
+Si este barrido revela una cadena completa con precondición verificable
+(`script root eval` + `input escribible por grupo` + `puente X11/cred al usuario
+del grupo`), tiene prioridad sobre un exploit LPE genérico condicionado.
+
+Máximo 2 fallos por vector cuando falla la precondición de entorno (o 3 intentos sin movimiento según P9 en vectores con precondición presente) → DROPPED con motivo, DEADEND registrado y siguiente primitiva. Todas
 las filas cerradas sin root → vuelta a enum con foco en información nueva.
 
 ## Evidencia
