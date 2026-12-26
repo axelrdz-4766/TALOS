@@ -156,7 +156,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 - [x] **C-13** — `bash-guard.ts` exención de scripts de estado y reset en `before_agent_start`. Recomendado tras **C-07** (usa el nombre `campaign_batch.py`; solo como string).
 
 **Bloque C — Perfil `--aggressive` e integración en `run.sh` y `talos`:**
-- [ ] **C-14** — `aggressive_profile.py` única fuente de verdad 1–10. Sin dependencias.
+- [x] **C-14** — `aggressive_profile.py` única fuente de verdad 1–10. Sin dependencias.
 - [ ] **C-15** — `run.sh` parte 1 (config, `--aggressive`, `usage()`, RUNMETA/dry-run). Depende de: **C-14**.
 - [ ] **C-16** — `talos` flag `--aggressive` y `--help`. Depende de: **C-15**.
 - [ ] **C-17** — `run.sh` parte 2 (loop: clasificador, retries transitorios, `PIVOT`, reviews en prompt, `=== fin` antes de `analyze.py`). Depende de: **C-04, C-08, C-09, C-10, C-11, C-15**.
