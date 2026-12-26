@@ -157,7 +157,7 @@ Marcar cada contrato al completarse (commit+push verificados) cambiando `- [ ]` 
 
 **Bloque C — Perfil `--aggressive` e integración en `run.sh` y `talos`:**
 - [x] **C-14** — `aggressive_profile.py` única fuente de verdad 1–10. Sin dependencias.
-- [ ] **C-15** — `run.sh` parte 1 (config, `--aggressive`, `usage()`, RUNMETA/dry-run). Depende de: **C-14**.
+- [x] **C-15** — `run.sh` parte 1 (config, `--aggressive`, `usage()`, RUNMETA/dry-run). Depende de: **C-14**.
 - [ ] **C-16** — `talos` flag `--aggressive` y `--help`. Depende de: **C-15**.
 - [ ] **C-17** — `run.sh` parte 2 (loop: clasificador, retries transitorios, `PIVOT`, reviews en prompt, `=== fin` antes de `analyze.py`). Depende de: **C-04, C-08, C-09, C-10, C-11, C-15**.
 

@@ -18,6 +18,7 @@
 #            TALOS_TOOL_POLICY, TALOS_RECON_GATE, TALOS_LLM_CHAIN / PI_FALLBACKS,
 #            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
 #            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN.
+#            --aggressive [1-10] / TALOS_AGGRESSIVE: perfil de agresión (default 5).
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -35,6 +36,7 @@ key_fp() {
   fi
 }
 CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES TALOS_ROOT_SVC_GATE TALOS_PROOF_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
+CONFIG_VARS+=(TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTION TALOS_NOPROG_EXHAUST_ACTION TALOS_HYPOTHESIS_MAX_AGE TALOS_LLM_IDLE_TIMEOUT TALOS_TRANSIENT_RETRIES TALOS_PIVOT_MAX)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -69,11 +71,13 @@ fi
 if [ "$_env_had_key" = 1 ] && [ -n "${VENICE_API_KEY:-}" ] && [ "$_env_api_key" != "$VENICE_API_KEY" ]; then
   echo "AVISO: VENICE_API_KEY del entorno (sha256:$(key_fp "$_env_api_key")) difiere de harness.env (sha256:${KEY_FP}); se usa la de harness.env." >&2
 fi
-unset _env_was_set _env_old _env_api_key _env_had_key _harness_has_key v
+unset _env_old _env_api_key _env_had_key _harness_has_key v
 _scope_autopromote_was_set=0
 if [ -n "${TALOS_SCOPE_AUTOPROMOTE:-}" ]; then _scope_autopromote_was_set=1; fi
 _recon_auto_was_set=0
 if [ -n "${TALOS_RECON_AUTO:-}" ]; then _recon_auto_was_set=1; fi
+_aggressive_explicit=0
+if [ -n "${TALOS_AGGRESSIVE:-}" ]; then _aggressive_explicit=1; fi
 CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
 PI_BIN="${PI_BIN:-pi}"
 PI_PROVIDER="${PI_PROVIDER:-venice}"
@@ -111,6 +115,14 @@ TALOS_PLANNER_WORKER="${TALOS_PLANNER_WORKER:-0}"
 TALOS_PLANNER_CHAIN="${TALOS_PLANNER_CHAIN:-}"
 TALOS_WORKER_CHAIN="${TALOS_WORKER_CHAIN:-}"
 TALOS_PLANNER_MAX_CHARS="${TALOS_PLANNER_MAX_CHARS:-4000}"
+TALOS_AGGRESSIVE="${TALOS_AGGRESSIVE:-5}"
+TALOS_FAMILY_FAIL_MODE="${TALOS_FAMILY_FAIL_MODE:-legacy}"
+TALOS_FAMILY_EXHAUST_ACTION="${TALOS_FAMILY_EXHAUST_ACTION:-block}"
+TALOS_NOPROG_EXHAUST_ACTION="${TALOS_NOPROG_EXHAUST_ACTION:-block}"
+TALOS_HYPOTHESIS_MAX_AGE="${TALOS_HYPOTHESIS_MAX_AGE:-0}"
+TALOS_LLM_IDLE_TIMEOUT="${TALOS_LLM_IDLE_TIMEOUT:-0}"
+TALOS_TRANSIENT_RETRIES="${TALOS_TRANSIENT_RETRIES:-0}"
+TALOS_PIVOT_MAX="${TALOS_PIVOT_MAX:-3}"
 export TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS
 export TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS
 export TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT
@@ -123,6 +135,7 @@ export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS
 export PI_FALLBACKS TALOS_LLM_CHAIN
+export TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTION TALOS_NOPROG_EXHAUST_ACTION TALOS_HYPOTHESIS_MAX_AGE TALOS_LLM_IDLE_TIMEOUT TALOS_TRANSIENT_RETRIES TALOS_PIVOT_MAX
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
 
@@ -222,6 +235,7 @@ uso:
   run.sh --tui <IP|slug>      abre Pi interactivo (TUI) con el system prompt (manual, sin loop)
   run.sh --yolo <IP|slug>     modo autónomo: auto-aprueba gates con registro GATE_APROBADO
   run.sh --hint <texto> <caja> registra una pista humana y reanuda (ver talos hint)
+  run.sh --aggressive N <IP|slug>   perfil de agresión 1-10 (default 5 = estándar; 10 = muy agresivo HTB)
 
 Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
 Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
@@ -237,13 +251,19 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_PROOF_GATE (warn|enforce|off),
            TALOS_SCOPE_AUTOPROMOTE (off|safe),
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
-           TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN.
+           TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN,
+           TALOS_AGGRESSIVE (1-10; default 5).
+
+--aggressive 1-10: 5 es el comportamiento actual por defecto; niveles altos suben
+cupo de acción, aceleran pivot y recon y acotan stalls en laboratorios controlados
+(mantienen scope y política de seguridad local; no cambian PI_THINKING).
 EOF
 }
 
 DRY_RUN=0
 TUI_MODE=0
 YOLO=0
+CLI_AGGRESSIVE=""
 HINT_TEXT=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -256,6 +276,12 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --hint=*) HINT_TEXT="${1#*=}"; shift ;;
+    --aggressive)
+      [ $# -ge 2 ] || { echo "falta valor para --aggressive" >&2; exit 2; }
+      CLI_AGGRESSIVE="$2"
+      shift 2
+      ;;
+    --aggressive=*) CLI_AGGRESSIVE="${1#*=}"; shift ;;
     -h|--h|--help) usage; exit 0 ;;
     --) shift; break ;;
     -*) echo "opción desconocida: $1" >&2; usage; exit 2 ;;
@@ -300,6 +326,34 @@ fi
 if [ -n "$HINT_TEXT" ]; then
   exec python3 "$REPO_ROOT/scripts/hint.py" "$campaign" "$HINT_TEXT"
 fi
+
+PROFILE_ARGS=(resolve --campaign "$campaign")
+if [ -n "$CLI_AGGRESSIVE" ]; then
+  PROFILE_ARGS+=(--cli-level "$CLI_AGGRESSIVE")
+fi
+if [ "$DRY_RUN" -eq 0 ]; then
+  PROFILE_ARGS+=(--save)
+fi
+if [ "$_aggressive_explicit" -eq 1 ]; then
+  tsv_out=$(python3 "$REPO_ROOT/scripts/aggressive_profile.py" "${PROFILE_ARGS[@]}" --format tsv)
+else
+  tsv_out=$(env -u TALOS_AGGRESSIVE python3 "$REPO_ROOT/scripts/aggressive_profile.py" "${PROFILE_ARGS[@]}" --format tsv)
+fi
+prof_rc=$?
+if [ "$prof_rc" -ne 0 ]; then
+  exit 2
+fi
+while IFS=$'\t' read -r p_key p_val; do
+  case "$p_key" in
+    TALOS_MAX_TOOL_CALLS|TALOS_TOOL_WARN_AT|TALOS_BASH_TIMEOUT|TALOS_NO_PROGRESS_WARN|TALOS_NO_PROGRESS_BLOCK|TALOS_FAMILY_FAILS|TALOS_RECON_AUTO_RPS|TALOS_FAMILY_FAIL_MODE|TALOS_FAMILY_EXHAUST_ACTION|TALOS_NOPROG_EXHAUST_ACTION|TALOS_HYPOTHESIS_MAX_AGE|TALOS_LLM_IDLE_TIMEOUT|TALOS_TRANSIENT_RETRIES|TALOS_PIVOT_MAX|TALOS_AGGRESSIVE)
+      if [ -z "${_env_was_set[$p_key]:-}" ]; then
+        printf -v "$p_key" '%s' "$p_val"
+        export "$p_key"
+      fi
+      ;;
+  esac
+done <<< "$tsv_out"
+unset PROFILE_ARGS tsv_out prof_rc p_key p_val _aggressive_explicit
 
 if [ "$DRY_RUN" -eq 0 ]; then
   if ! command -v "$PI_BIN" >/dev/null 2>&1; then
@@ -384,7 +438,7 @@ build_pi_args() {
   )
 }
 
-log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE recon_auto=$TALOS_RECON_AUTO root_svc_gate=$TALOS_ROOT_SVC_GATE proof_gate=$TALOS_PROOF_GATE tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} ==="
+log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE recon_auto=$TALOS_RECON_AUTO root_svc_gate=$TALOS_ROOT_SVC_GATE proof_gate=$TALOS_PROOF_GATE tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} aggressive=$TALOS_AGGRESSIVE ==="
 
 if [ "$DRY_RUN" -eq 0 ]; then
   budget_cfg=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" configure "$campaign" \
@@ -437,6 +491,9 @@ if [ "$DRY_RUN" -eq 0 ]; then
   printf '%s | sandbox=%s/%s\n' "$(date -Is)" "$TALOS_BASH_SANDBOX" "$TALOS_SANDBOX_NET" >> "$RUNMETA"
   printf '%s | planner_worker=%s worker_chain=%s planner_chain=%s planner_max_chars=%s\n' \
     "$(date -Is)" "$PLANNER_WORKER_ENABLED" "$LLM_CHAIN_DISPLAY" "${PLANNER_CHAIN_DISPLAY:-—}" "$TALOS_PLANNER_MAX_CHARS" >> "$RUNMETA"
+  printf '%s | aggressive=%s family_fail_mode=%s family_exhaust_action=%s noprog_exhaust_action=%s hypothesis_max_age=%s llm_idle_timeout=%s transient_retries=%s\n' \
+    "$(date -Is)" "$TALOS_AGGRESSIVE" "$TALOS_FAMILY_FAIL_MODE" "$TALOS_FAMILY_EXHAUST_ACTION" "$TALOS_NOPROG_EXHAUST_ACTION" \
+    "$TALOS_HYPOTHESIS_MAX_AGE" "$TALOS_LLM_IDLE_TIMEOUT" "$TALOS_TRANSIENT_RETRIES" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -456,6 +513,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "planner_worker=$PLANNER_WORKER_ENABLED worker_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—}"
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
+  echo "aggressive=$TALOS_AGGRESSIVE family_fail_mode=$TALOS_FAMILY_FAIL_MODE family_exhaust_action=$TALOS_FAMILY_EXHAUST_ACTION noprog_exhaust_action=$TALOS_NOPROG_EXHAUST_ACTION max_tool_calls=$TALOS_MAX_TOOL_CALLS llm_idle_timeout=$TALOS_LLM_IDLE_TIMEOUT transient_retries=$TALOS_TRANSIENT_RETRIES"
   echo "dry-run: no se ejecutó Pi"
   exit 0
 fi
