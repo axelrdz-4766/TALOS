@@ -292,6 +292,29 @@ Protocolo, verificaciones y métricas completas en
 TALOS_CAMPAIGN_BUDGET_TOKENS=45000000 talos --v1 --YOLO --aggressive 5 --ip <IP> --name caja
 ```
 
+### Perfil rápido `--mode ctf` (para mediums y laboratorios)
+
+`--mode ctf` acelera las próximas mediums y CTF sin apagar la evidencia:
+fuerza `TALOS_PROOF_GATE=enforce` (los cierres siguen exigiendo `PROOF:` y
+artefactos), usa agresión 6 por defecto si no pasás `--aggressive` ni
+`TALOS_AGGRESSIVE`, y aplica `TALOS_ROOT_SVC_GATE=warn` salvo que lo fijes
+explícitamente (evita trabar F6 por el inventario de servicios). Respeta tu
+`--aggressive`/`TALOS_AGGRESSIVE` explícito, conserva scope, DLP, política de
+rutas y recon (`TALOS_RECON_GATE` por env explícita), no cambia
+`PI_THINKING` ni la meta de `OBJECTIVE.md`, y antepone una guía breve de ritmo
+al prompt.
+
+```bash
+talos --ip <IP> --name <slug> --YOLO --mode ctf
+run.sh --mode ctf --yolo <IP> <slug>
+```
+
+El modo se recuerda en `logs/mode-profile.json`: al reanudar sin `--mode` se
+conserva el modo previo; para volver a estándar usá
+`talos --name <slug> --YOLO --mode standard`. No es compatible con `--v1`
+(`v1_preflight` lo rechaza antes de Pi). `--help` de `run.sh` y `talos`
+documenta el uso.
+
 ### Pistas humanas
 
 `talos hint <caja> "<pista>"` registra una pista sin lanzar Pi: agrega una fila

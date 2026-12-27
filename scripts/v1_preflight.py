@@ -94,6 +94,11 @@ def check_v1_config(
     branches_env = str(environ.get("TALOS_BRANCHES", "1") or "1").strip()
     if branches_env != "1":
         errors.append("V1 oficial requiere TALOS_BRANCHES=1 (sin fan-out paralelo)")
+    mode_val = str(environ.get("TALOS_MODE", "standard") or "standard").strip()
+    if mode_val != "standard":
+        errors.append(
+            "V1 oficial requiere TALOS_MODE=standard (sin --mode ctf)"
+        )
 
     fresh_start = not (campaign / "logs" / "v1-run.json").is_file()
     commit = ""

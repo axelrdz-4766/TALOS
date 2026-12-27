@@ -105,6 +105,24 @@ class TalosCliTests(unittest.TestCase):
         self.assertEqual(missing.returncode, 2)
         self.assertIn("falta valor para --branches", missing.stderr)
 
+    def test_mode_ctf_is_forwarded_and_missing_value_rejected(self) -> None:
+        fake_run = self.repo / "scripts" / "run.sh"
+        fake_run.write_text(
+            "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n", encoding="utf-8"
+        )
+        fake_run.chmod(0o755)
+        proc = self.run_talos(
+            "--ip", "10.0.0.5", "--name", "box", "--YOLO", "--mode", "ctf"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        args = proc.stdout.splitlines()
+        self.assertIn("--mode", args)
+        self.assertEqual(args[args.index("--mode") + 1], "ctf")
+        self.assertIn("--yolo", args)
+        missing = self.run_talos("--mode")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("falta valor para --mode", missing.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

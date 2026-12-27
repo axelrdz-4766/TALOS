@@ -19,6 +19,7 @@
 #            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
 #            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN.
 #            --aggressive [1-10] / TALOS_AGGRESSIVE: perfil de agresión (default 5).
+#            --mode standard|ctf: perfil ctf rápido para mediums (agresión 6 por defecto, PROOF enforce)
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -99,6 +100,7 @@ CONFIG_VARS+=(TALOS_PROFILE TALOS_FS_POLICY TALOS_EXTRA_READ_ROOTS TALOS_LANDLOC
 CONFIG_VARS+=(TALOS_STAGNATION_MODEL TALOS_STAGNATION_PROVIDER TALOS_STAGNATION_AFTER TALOS_STAGNATION_COOLDOWN TALOS_STAGNATION_TIMEOUT TALOS_STAGNATION_MAX_CHARS TALOS_STAGNATION_SWAP)
 CONFIG_VARS+=(TALOS_MODEL_ALLOY TALOS_MODEL_ALLOY_SEED)
 CONFIG_VARS+=(TALOS_BRANCHES TALOS_BRANCH_MAX_ROUNDS TALOS_BRANCH_TIMEOUT TALOS_BRANCH_PARALLEL TALOS_BRANCH_MODEL)
+CONFIG_VARS+=(TALOS_MODE)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -157,6 +159,8 @@ _recon_auto_was_set=0
 if [ -n "${TALOS_RECON_AUTO:-}" ]; then _recon_auto_was_set=1; fi
 _aggressive_explicit=0
 if [ -n "${TALOS_AGGRESSIVE:-}" ]; then _aggressive_explicit=1; fi
+_mode_from_env=0
+if [ -n "${TALOS_MODE:-}" ]; then _mode_from_env=1; fi
 CAMPAIGNS_DIR="${CAMPAIGNS_DIR:-$REPO_ROOT/campaigns}"
 PI_BIN="${PI_BIN:-pi}"
 PI_PROVIDER="${PI_PROVIDER:-$(pi_setting_default defaultProvider)}"
@@ -224,6 +228,7 @@ TALOS_LLM_IDLE_TIMEOUT="${TALOS_LLM_IDLE_TIMEOUT:-0}"
 TALOS_TRANSIENT_RETRIES="${TALOS_TRANSIENT_RETRIES:-0}"
 TALOS_PIVOT_MAX="${TALOS_PIVOT_MAX:-3}"
 TALOS_PROFILE="${TALOS_PROFILE:-standard}"
+TALOS_MODE="${TALOS_MODE:-}"
 TALOS_FS_POLICY="${TALOS_FS_POLICY:-enforce}"
 TALOS_EXTRA_READ_ROOTS="${TALOS_EXTRA_READ_ROOTS:-}"
 TALOS_DIGEST_MAX_CHARS="${TALOS_DIGEST_MAX_CHARS:-24000}"
@@ -348,6 +353,8 @@ uso:
   run.sh --hint <texto> <caja> registra una pista humana y reanuda (ver talos hint)
   run.sh --aggressive N <IP|slug>   perfil de agresión 1-10 (default 5 = estándar; 10 = muy agresivo HTB)
   run.sh --branches N <IP|slug>     fan-out paralelo acotado de hipótesis (1=off default; opt-in 2-4)
+  run.sh --mode ctf --yolo <IP> [nombre]  perfil rápido para mediums/CTF (agresión 6 por defecto, PROOF enforce; no usa --v1)
+  run.sh --mode standard <IP|slug>        perfil estándar (default; también se puede recuperar con --mode standard al reanudar)
   run.sh --v1 --yolo --aggressive 5 <IP> [nombre]  perfil formal V1 (gates enforce + presupuesto obligatorio)
 
 Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
@@ -376,6 +383,7 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN,
            TALOS_AGGRESSIVE (1-10; default 5).
+           TALOS_MODE (standard|ctf; default standard),
            TALOS_FS_POLICY=enforce|warn|off, TALOS_EXTRA_READ_ROOTS (rutas extra
            de solo lectura separadas por :), TALOS_LANDLOCK (off|auto|required),
            TALOS_DIGEST_MAX_CHARS (default 24000).
@@ -383,6 +391,25 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
 --aggressive 1-10: 5 es el comportamiento actual por defecto; niveles altos suben
 cupo de acción, aceleran pivot y recon y acotan stalls en laboratorios controlados
 (mantienen scope y política de seguridad local; no cambian PI_THINKING).
+
+--mode standard|ctf: standard es el perfil normal de TALOS (default; para V1 oficial es obligatorio).
+--mode ctf está pensado para hacer más rápido las próximas mediums y máquinas de laboratorio con flags:
+  - usa agresión 6 por defecto si NO pasás --aggressive ni TALOS_AGGRESSIVE (20 llamadas de acción,
+    pivot ante familia agotada, tope de edad de hipótesis 5 iteraciones, idle timeout 300s, RPS 2.0).
+    Si pasás --aggressive N o TALOS_AGGRESSIVE, siempre manda tu valor explícito.
+  - fuerza TALOS_PROOF_GATE=enforce (las pruebas de efecto son obligatorias para cerrar DONE).
+  - usa TALOS_ROOT_SVC_GATE=warn salvo que pases TALOS_ROOT_SVC_GATE explícito (evita trabar F6
+    exigiendo inventario de servicios systemd cuando root sale por otro vector).
+  - mantiene TALOS_RECON_GATE=enforce (salvo env explícita), scope, DLP, política de rutas y bloqueos
+    del guard; no cambia PI_THINKING ni baja la meta del OBJECTIVE.md (pide igual las flags/root).
+  - antepone una guía breve de ritmo al prompt y recuerda el modo en logs/mode-profile.json:
+    al reanudar la caja sin --mode conserva su modo previo; para volver a estándar usá --mode standard.
+  - NO es compatible con --v1 (preflight lo rechaza antes de llamar a Pi).
+
+Para hacer las próximas mediums más rápido con el wrapper corto:
+  talos --ip <IP> --name <slug> --YOLO --mode ctf
+Para reanudarlas con el mismo modo sin volver a pasarlo:
+  talos --name <slug> --YOLO
 
 --v1: activa perfil V1 (equivale a TALOS_PROFILE=v1). Exige --yolo y
 TALOS_CAMPAIGN_BUDGET_TOKENS o TALOS_CAMPAIGN_BUDGET_USD > 0; fuerza
@@ -398,6 +425,7 @@ TUI_MODE=0
 YOLO=0
 CLI_AGGRESSIVE=""
 CLI_BRANCHES=""
+CLI_MODE=""
 HINT_TEXT=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -422,6 +450,12 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --branches=*) CLI_BRANCHES="${1#*=}"; shift ;;
+    --mode)
+      [ $# -ge 2 ] || { echo "falta valor para --mode" >&2; exit 2; }
+      CLI_MODE="$2"
+      shift 2
+      ;;
+    --mode=*) CLI_MODE="${1#*=}"; shift ;;
     --v1) TALOS_PROFILE=v1; shift ;;
     -h|--h|--help) usage; exit 0 ;;
     --) shift; break ;;
@@ -504,7 +538,47 @@ fi
 
 export TALOS_QUARANTINE_FILE="$campaign/logs/quarantine.json"
 
+mode_resolve_args=(resolve --campaign "$campaign")
+if [ -n "$CLI_MODE" ]; then
+  mode_resolve_args+=(--cli-mode "$CLI_MODE")
+fi
+if [ "$DRY_RUN" -eq 0 ]; then
+  mode_resolve_args+=(--save)
+fi
+mode_rc=0
+if [ -n "$CLI_MODE" ]; then
+  mode_tsv=$(env -u TALOS_MODE python3 "$REPO_ROOT/scripts/mode_profile.py" "${mode_resolve_args[@]}" --format tsv) || mode_rc=$?
+else
+  mode_tsv=$(python3 "$REPO_ROOT/scripts/mode_profile.py" "${mode_resolve_args[@]}" --format tsv) || mode_rc=$?
+fi
+if [ "$mode_rc" -ne 0 ]; then
+  exit 2
+fi
+IFS=$'\t' read -r mode_val mode_src <<< "$mode_tsv"
+case "$mode_val" in
+  standard|ctf) ;;
+  *) echo "ERROR: TALOS_MODE inválido" >&2; exit 2 ;;
+esac
+TALOS_MODE="$mode_val"
+export TALOS_MODE
+if [ "$TALOS_MODE" = "ctf" ]; then
+  while IFS=$'\t' read -r m_key m_val; do
+    case "$m_key" in
+      TALOS_ROOT_SVC_GATE)
+        if [ -z "${_env_was_set[$m_key]:-}" ]; then
+          printf -v "$m_key" '%s' "$m_val"
+          export "$m_key"
+        fi
+        ;;
+    esac
+  done < <(python3 "$REPO_ROOT/scripts/mode_profile.py" overrides --mode "$TALOS_MODE" --format tsv)
+  TALOS_PROOF_GATE=enforce
+  export TALOS_PROOF_GATE
+fi
+unset mode_resolve_args mode_rc mode_tsv mode_val m_key m_val
+
 PROFILE_ARGS=(resolve --campaign "$campaign")
+PROFILE_ARGS+=(--default-level "$(python3 "$REPO_ROOT/scripts/mode_profile.py" default-aggressive --mode "$TALOS_MODE")")
 if [ -n "$CLI_AGGRESSIVE" ]; then
   PROFILE_ARGS+=(--cli-level "$CLI_AGGRESSIVE")
 fi
@@ -616,6 +690,7 @@ build_pi_args() {
 }
 
 log "=== run $(date -Is) campaña=$campaign modelo=$PI_PROVIDER/$PI_MODEL thinking=$PI_THINKING max_iters=$MAX_ITERS timeout=${ITER_TIMEOUT}s yolo=$YOLO scope_auto=$TALOS_SCOPE_AUTOPROMOTE recon_auto=$TALOS_RECON_AUTO root_svc_gate=$TALOS_ROOT_SVC_GATE proof_gate=$TALOS_PROOF_GATE tool_policy=$TALOS_TOOL_POLICY recon_gate=$TALOS_RECON_GATE sandbox=$TALOS_BASH_SANDBOX/$TALOS_SANDBOX_NET planner_worker=$PLANNER_WORKER_ENABLED llm_chain=$LLM_CHAIN_DISPLAY planner_chain=${PLANNER_CHAIN_DISPLAY:-—} api_key=$KEY_SOURCE:${KEY_FP:-none} aggressive=$TALOS_AGGRESSIVE ==="
+log "MODO: TALOS_MODE=$TALOS_MODE (fuente=$mode_src) proof_gate=$TALOS_PROOF_GATE root_svc_gate=$TALOS_ROOT_SVC_GATE"
 
 if [ "$TALOS_PROFILE" = "v1" ]; then
   V1_ARGS=("$campaign")
@@ -711,6 +786,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     "$(date -Is)" "$TALOS_AGGRESSIVE" "$TALOS_FAMILY_FAIL_MODE" "$TALOS_FAMILY_EXHAUST_ACTION" "$TALOS_NOPROG_EXHAUST_ACTION" \
     "$TALOS_HYPOTHESIS_MAX_AGE" "$TALOS_LLM_IDLE_TIMEOUT" "$TALOS_TRANSIENT_RETRIES" >> "$RUNMETA"
   printf '%s | profile=%s\n' "$(date -Is)" "$TALOS_PROFILE" >> "$RUNMETA"
+  printf '%s | mode=%s source=%s\n' "$(date -Is)" "$TALOS_MODE" "$mode_src" >> "$RUNMETA"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -1266,6 +1342,11 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
           > "$campaign/logs/planner-plan-$planner_stamp-$i.md"
       fi
     fi
+  fi
+
+  if [ "$TALOS_MODE" = "ctf" ] && [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ]; then
+    { python3 "$REPO_ROOT/scripts/mode_profile.py" banner --mode ctf; cat "$prompt_file"; } > "$prompt_file.mode"
+    mv "$prompt_file.mode" "$prompt_file"
   fi
 
   { echo "=== ITER $i $(date -Is) ==="; echo "--- prompt ---"; cat "$prompt_file"; } >>"$LOG"

@@ -302,6 +302,10 @@ cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
 - `branches/<batch_id>/`: subcarpetas `B-##` aisladas con tablas de rama,
   `branch-result.json`, `merge.json`, `plan.json`, `batch-summary.json` y
   `merge-report.json`.
+- `mode-profile.json`: `mode` (`standard|ctf`), `source` y `updated`; guarda
+  el modo local de la campaña para reanudaciones. La variable pública
+  `TALOS_MODE` acepta `standard|ctf` (default `standard`) y nunca se activa en
+  el ejemplo de `harness.env.example`.
 
 ## logs/tool-policy.log
 

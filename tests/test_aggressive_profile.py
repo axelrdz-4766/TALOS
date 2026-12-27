@@ -158,6 +158,31 @@ class AggressiveProfileTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 2)
             self.assertIn("ERROR:", proc.stderr)
 
+    def test_resolve_level_default_level_precedence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            (campaign / "logs").mkdir(parents=True)
+            self.assertEqual(
+                resolve_level(campaign, None, {}, default_level=6),
+                (6, "default"),
+            )
+            self.assertEqual(
+                resolve_level(campaign, None, {"TALOS_AGGRESSIVE": "8"}, default_level=6),
+                (8, "env"),
+            )
+            self.assertEqual(
+                resolve_level(campaign, 3, {}, default_level=6),
+                (3, "cli"),
+            )
+            (campaign / "logs" / "aggressive.json").write_text(
+                json.dumps({"level": 7}), encoding="utf-8"
+            )
+            self.assertEqual(
+                resolve_level(campaign, None, {}, default_level=6),
+                (7, "resume"),
+            )
+        self.assertEqual(resolve_level(None, None, {}), (5, "default"))
+
 
 if __name__ == "__main__":
     unittest.main()

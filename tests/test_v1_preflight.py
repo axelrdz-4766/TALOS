@@ -285,6 +285,27 @@ class V1PreflightTests(unittest.TestCase):
         self.assertFalse(resumed["fresh_start"])
         self.assertNotIn("TALOS_BRANCHES", resumed["config"])
 
+    def test_mode_ctf_rejected_and_standard_or_absent_passes(self) -> None:
+        env = valid_env()
+        env["TALOS_MODE"] = "standard"
+        ok = check_v1_config(self.campaign, env, repo_root=self.git_root)
+        self.assertTrue(ok["ok"], ok["errors"])
+        write_v1_marker(self.campaign, ok, env)
+        bad = dict(env, TALOS_MODE="ctf")
+        result = check_v1_config(self.campaign, bad, repo_root=self.git_root)
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            any("TALOS_MODE" in error for error in result["errors"])
+        )
+        absent = dict(env)
+        absent.pop("TALOS_MODE", None)
+        resumed = check_v1_config(
+            self.campaign, absent, repo_root=self.git_root
+        )
+        self.assertTrue(resumed["ok"], resumed["errors"])
+        self.assertFalse(resumed["fresh_start"])
+        self.assertNotIn("TALOS_MODE", resumed["config"])
+
 
 if __name__ == "__main__":
     unittest.main()

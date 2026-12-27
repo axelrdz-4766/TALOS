@@ -209,6 +209,7 @@ def resolve_level(
     campaign: Path | None,
     cli_level: int | None,
     environ: Mapping[str, str],
+    default_level: int = 5,
 ) -> tuple[int, str]:
     if cli_level is not None:
         return parse_level(cli_level), "cli"
@@ -227,7 +228,7 @@ def resolve_level(
                 return parse_level(data["level"]), "resume"
             except ValueError:
                 pass
-    return 5, "default"
+    return parse_level(default_level), "default"
 
 
 def save_level(campaign: Path, level: int, source: str) -> None:
@@ -248,6 +249,7 @@ def build_parser() -> argparse.ArgumentParser:
     resolve = top.add_parser("resolve")
     resolve.add_argument("--campaign", default=".")
     resolve.add_argument("--cli-level", default=None)
+    resolve.add_argument("--default-level", default=5, type=int)
     resolve.add_argument("--save", action="store_true")
     resolve.add_argument("--format", choices=["json", "tsv"], default="json")
     return parser
@@ -262,7 +264,12 @@ def main() -> int:
         print(f"no existe {campaign}", file=sys.stderr)
         return 2
     try:
-        level, source = resolve_level(campaign, args.cli_level, os.environ)
+        level, source = resolve_level(
+            campaign,
+            args.cli_level,
+            os.environ,
+            default_level=args.default_level,
+        )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
