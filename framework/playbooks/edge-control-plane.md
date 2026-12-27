@@ -1,3 +1,4 @@
+<!-- talos-playbook tags: control-plane,status,endpoint,nginx,proxy -->
 # Playbook — edge HTTP y control-plane
 
 ## Huella

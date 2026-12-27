@@ -574,6 +574,65 @@ class DigestTests(unittest.TestCase):
             self.assertNotIn(secret, proc.stdout)
             self.assertNotIn("loot/secrets", proc.stdout)
 
+    def test_playbook_section_render_and_real_pipeline(self) -> None:
+        import context_digest
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            with mock.patch(
+                "playbook_index.suggest_playbooks",
+                return_value=[
+                    {
+                        "file": "x.md",
+                        "score": 3,
+                        "tags": ["a"],
+                        "facts": ["F-001"],
+                    }
+                ],
+            ):
+                text = context_digest.build(campaign)
+            self.assertIn("## PLAYBOOKS SUGERIDOS POR EVIDENCIA", text)
+            self.assertIn(
+                "- _playbooks/x.md · tags=a · evidencia: F-001", text
+            )
+            self.assertLess(
+                text.index("## PLAYBOOKS SUGERIDOS POR EVIDENCIA"),
+                text.index("## DETALLE COMPLETO"),
+            )
+            facts = [
+                [
+                    "F-001",
+                    "VERIFIED",
+                    "servicio polkit packagekit presente",
+                    "cmd",
+                    "notes/x",
+                    "2026-01-01",
+                    "—",
+                ],
+                [
+                    "F-002",
+                    "VERIFIED",
+                    "dbus packagekit expuesto",
+                    "cmd",
+                    "notes/x",
+                    "2026-01-01",
+                    "—",
+                ],
+            ]
+            (campaign / "FACTS.md").write_text(
+                "# FACTS\n\n" + render_table(FACT_COLUMNS, facts) + "\n",
+                encoding="utf-8",
+            )
+            text = context_digest.build(campaign)
+            self.assertIn("## PLAYBOOKS SUGERIDOS POR EVIDENCIA", text)
+            self.assertIn("_playbooks/packagekit.md", text)
+            self.assertLess(
+                text.index("_playbooks/packagekit.md"),
+                text.index("## DETALLE COMPLETO"),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

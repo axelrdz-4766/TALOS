@@ -1,4 +1,5 @@
 # Playbook — Pivot por servidor X11 local sin autenticación
+<!-- talos-playbook tags: x11,xauth,openbox,desktop,xwindow -->
 
 Patrón genérico de laboratorio Linux: un usuario de servicio (base de datos, web o similar, sin shell interactivo) alcanza el display X11 local abierto de otro usuario con más privilegios o grupos. Material validado en caja HTB en 2026-12; usar los placeholders `<...>` como guía, no como pasos fijos de una sola caja.
 

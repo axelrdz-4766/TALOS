@@ -1,3 +1,4 @@
+<!-- talos-playbook tags: marimo,notebook,python,jupyter -->
 # Playbook — Marimo (notebook Python)
 
 ## Huella

@@ -1,3 +1,4 @@
+<!-- talos-playbook tags: freepbx,asterisk,pbx,ami -->
 # PLAYBOOK — FreePBX (probado en laboratorio)
 
 Huella: Apache/CentOS, título "FreePBX Administration", HTML con

@@ -1,3 +1,4 @@
+<!-- talos-playbook tags: privesc,systemd,sudo,suid,service -->
 # Playbook — inventario de servicios root y D-Bus (F6)
 
 ## Huella

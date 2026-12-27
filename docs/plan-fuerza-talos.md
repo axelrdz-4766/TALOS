@@ -307,7 +307,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 - [x] **C-23** — Merge adjudicado `branch_merge.py` e integración opt-in `--branches N` en `run.sh`/`talos`. Depende de: **C-21** (`v1_preflight.py`), **C-22**.
 
 **Bloque E — Playbooks sin sobreajuste, benchmark honesto y documentación**
-- [ ] **C-24** — Índice de playbooks por tags y `AGENT.md` menos específico de producto sin perder tokens ni superar 20.500. Depende de: **C-10** (`context_digest.py` compartido).
+- [x] **C-24** — Índice de playbooks por tags y `AGENT.md` menos específico de producto sin perder tokens ni superar 20.500. Depende de: **C-10** (`context_digest.py` compartido).
 - [ ] **C-25** — Runner de benchmark A/B reproducible (`bench_suite.py`) y protocolo `docs/benchmarks.md`. Depende de: **C-03**, **C-06**, **C-19**, **C-23**.
 - [ ] **C-26** — Sincronización final de schema, arquitectura, herramientas, metodología y anti-divergencia env. Depende de: **todos los anteriores (C-01 a C-25)**.
 - [ ] **C-27** — Modo rápido `--mode ctf` para mediums y CTF con perfil opt-in seguro y actualización completa de `--help` en `run.sh` y `talos`. Depende de: **C-26** (orden lineal; disponible al cerrar el commit de este contrato).

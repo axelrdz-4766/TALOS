@@ -565,6 +565,23 @@ def build(campaign: Path) -> str:
             + (", ".join(priority_missing) if priority_missing else "ninguna")
         )
 
+    try:
+        import playbook_index
+
+        suggested_playbooks = playbook_index.suggest_playbooks(
+            campaign, limit=3, min_hits=2
+        )
+    except Exception:
+        suggested_playbooks = []
+    if suggested_playbooks:
+        lines += ["", "## PLAYBOOKS SUGERIDOS POR EVIDENCIA"]
+        for item in suggested_playbooks:
+            lines.append(
+                f"- _playbooks/{item.get('file', '')} · "
+                f"tags={','.join(str(tag) for tag in item.get('tags', []))} · "
+                f"evidencia: {','.join(str(fid) for fid in item.get('facts', []))}"
+            )
+
     lines += [
         "",
         "## DETALLE COMPLETO",

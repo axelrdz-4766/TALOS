@@ -1,3 +1,4 @@
+<!-- talos-playbook tags: cups,printer,ipp,pjl,print -->
 # PLAYBOOK — Fake printer stack (LPD + PJL FS sandbox)
 
 Huella: portal web "Document Archiving/Printer" minimal, nginx delante de Flask;

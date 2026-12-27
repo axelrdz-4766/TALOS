@@ -1,3 +1,4 @@
+<!-- talos-playbook tags: recon,portscan,nmap -->
 # Playbook — reconocimiento disciplinado (RECON v2)
 
 Este playbook es el procedimiento operativo de F1/F2 y de cada reaparición de

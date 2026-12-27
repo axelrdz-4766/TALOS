@@ -1,3 +1,4 @@
+<!-- talos-playbook tags: packagekit,polkit,dbus,freedesktop -->
 # Playbook — PackageKit (CVE-2026-41651, "pack2theroot")
 
 ## Huella

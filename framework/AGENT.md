@@ -201,19 +201,16 @@ como `GATE_APROBADO` automático.
 5. Si el mismo error aparece dos veces, el problema es el comando.
 6. Antes de repetir una prueba, buscá su error/comando en las trazas con
    `trace-search`; si ya está, no la repitas sin información nueva.
-7. Antes de fuerza bruta web/SSRF, agotar la checklist de
-   `_playbooks/edge-control-plane.md`: endpoints de estado/control-plane con
-   diferencial real. No declarar una superficie agotada sin cubrirla.
+7. Antes de fuerza bruta web/SSRF, agotá la checklist del playbook sugerido
+   (`## PLAYBOOKS SUGERIDOS POR EVIDENCIA`): leé solo ese archivo; si no aplica
+   no fuerces uno de producto. No declares agotada una superficie sin cubrirla.
 8. En F6, la primera ronda es el inventario de servicios root: cargá y ejecutá
    `tools/f6-inventory` en el target, traé la salida a `notes/`, y registrá un
    hecho VERIFIED `ROOTSVC: packages=... units=... dbus=...`; después mapeá CVEs.
-   El tablero clásico no está agotado hasta cubrir las filas de daemons root;
-   kernel/apport van después. Si `packagekit` está instalado, revisar
-   `_playbooks/packagekit.md` y `_playbooks/linux-services.md`. Antes de
-   exploits D-Bus sin sesión logind, apport o kernel, aplicá el barrido
-   Source-first F6 de `metodologia.md` (units/scripts custom, `eval`/inputs,
-   permisos de grupo y puentes a usuarios del grupo). Si hay X11 sin auth, seguí
-   `_playbooks/x11-pivot.md`.
+   Cubrí las filas de daemons root antes que kernel/apport. Si el digest sugiere
+   un playbook por VERIFIED, leé solo ese (p. ej. `x11-pivot.md` solo con activo
+   gráfico X11). Antes de exploits D-Bus/servicios/kernel sin precondición
+   confirmada, aplicá el barrido Source-first F6 de `metodologia.md`.
 - Si una hipótesis `prioridad: 1` de `HYPOTHESES.md` sigue `NUEVA` con
   `# HIPÓTESIS PRIORITARIA SIN PROBAR` en el prompt, promoverla o cerrar solo su
   prerequisito citado (R5); no abrir otro barrido lateral.
