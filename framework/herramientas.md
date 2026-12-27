@@ -277,6 +277,8 @@ print(r["status"], r["ok"], r["evidence_record"])
 | `decoy_guard.py` | alertas anti-señuelo/fake wins desde E1 y hechos | `python3 "$TALOS_ROOT/scripts/decoy_guard.py" check --campaign "$PWD"` |
 | `skill_forge.py` | curaduría shadow de lecciones de playbook sin tocar runtime | `python3 "$TALOS_ROOT/scripts/skill_forge.py" extract --campaign "$PWD"` |
 | `defense_report.py` | reporte defensivo privado: ATT&CK, bloqueos, HTTP y Sigma | `python3 "$TALOS_ROOT/scripts/defense_report.py" generate --campaign "$PWD"` |
+| `ad_graph.py` | analiza una colecta BloodHound JSON offline y crea hipótesis AD | `python3 "$TALOS_ROOT/scripts/ad_graph.py" to-hypotheses --dir notes/ad-collect --campaign "$PWD"` |
+| `ad_policy.py` | lee política de lockout AD desde LDIF/LDAP y calcula límites seguros | `python3 "$TALOS_ROOT/scripts/ad_policy.py" plan --ldif-file notes/domain-policy.ldif` |
 
 `jobs.py start` es preferible a `&` manual para túneles/listeners: redirige
 salida a fichero, `stdin` a `/dev/null`, usa sesión propia y registra la
@@ -302,6 +304,20 @@ escribe `DEFENSE_REPORT.md` y `notes/defense/sigma-suggestions.yml` en la
 campaña. Es solo lectura sobre tablas/logs, redacta secretos y no corre solo:
 útil para que un defensor revise técnicas observadas, bloqueos del guard,
 ruido HTTP, reglas Sigma de referencia y límites de lectura.
+
+**Pack AD (sin Neo4j):** `bash "$TALOS_ROOT/scripts/install-tools.sh" --pack ad`
+instala `impacket`, `bloodhound`, `ldapdomaindump` y `certipy-ad` en venvs pipx
+separados; `all` no incluye `ad`. La colecta LDAP read-only se hace con
+`bloodhound-python -c Group,LocalAdmin --dc-ip <IP>` (password por variable de
+entorno o fichero privado, nunca en `FACTS`/`POSTMORTEM`); analizá offline con
+`ad_graph.py analyze --dir <colecta> --out notes/ad-routes.json` y creá
+hipótesis con `to-hypotheses` (no abre intenciones ni ejecuta cambios). Para
+política de lockout usá `ad_policy.py`; `cred_test.py` aplica automáticamente
+el `min` de fallos y `max` de pausas/intervalos, y `--i-accept-manual-lockout-risk`
+es el único override para `lockoutDuration=0`. En AD autenticado preferí
+Kerberos (`KRB5CCNAME` + `-k`) sobre passwords repetidos en `argv`. Toda
+mutación de directorio (password, membresía, DACL, delegación) requiere gate
+`PENDIENTE:AD_WRITE` y aprobación humana, incluso con `--yolo`.
 
 **Higiene al analizar artefactos descargados del target:** ejecutá los scripts
 Python locales de análisis con `python3 -I script.py` para evitar que módulos

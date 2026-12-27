@@ -715,6 +715,27 @@ sobre expedientes E1, reglas Sigma experimentales y correlaciones KQL. Se
 apoya en el catálogo de señales de [`docs/defensive-mapping.md`](docs/defensive-mapping.md)
 y nunca modifica tablas de la campaña ni se ejecuta solo al cerrar V1.
 
+### Pack AD sin Neo4j (`--pack ad`)
+
+`scripts/install-tools.sh --pack ad` instala en venvs pipx aislados
+`impacket==0.13.1`, `bloodhound==1.9.0`, `ldapdomaindump==0.10.0` y
+`certipy-ad==5.1.0` (sin extra `[bloodhound]`, por tanto sin Neo4j) y enlaza
+solo los scripts `*.py` de impacket en `$TALOS_TOOLS_HOME/bin/ad`.
+`bloodhound-python` colecta por LDAP read-only y `ad_graph.py analyze` /
+`to-hypotheses` analizan los JSON 100 % offline: generan hipótesis con
+`campaign_batch` (nunca abren intenciones ni tocan `STATE`), marcan las aristas
+de escritura en AD como sujetas a aprobación humana (`gate PENDIENTE:AD_WRITE`)
+y reportan en `coverage` qué hosts quedaron sin colecta `LocalAdmins`.
+
+`ad_policy.py parse/plan/apply/show` lee `lockoutThreshold`/
+`lockoutDuration`/`lockoutObservationWindow` desde LDIF o LDAP (password solo
+por `--password-file` 0600 o LDIF de `ldapsearch -y`) y guarda
+`logs/ad-policy.json`. `cred_test.py` aplica automáticamente `min` en fallos y
+`max` en pausas/intervalos, y bloquea pruebas con `lockoutDuration=0` y
+threshold > 0 salvo `--i-accept-manual-lockout-risk` explícito. Para AD
+autenticado preferí Kerberos cache (`KRB5CCNAME` + `-k`); nunca escribas
+contraseñas en `FACTS.md` (referenciá `C-###`).
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con

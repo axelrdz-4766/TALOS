@@ -75,6 +75,11 @@ def doctor_report(campaign: Path | None = None, home_tools: Path | None = None) 
         advisory.append(
             "browser_pw no disponible: instalá scripts/install-tools.sh --pack browser"
         )
+    if not (tools.get("bloodhound_python") or {}).get("available"):
+        advisory.append(
+            "Para rutas AD offline sin Neo4j instalar pack ad: "
+            "scripts/install-tools.sh --pack ad (opcional; solo Windows/AD)"
+        )
     if (tools.get("ghidra") or {}).get("available") and not shutil.which("java"):
         advisory.append(
             "Ghidra está instalado pero falta java (JDK); instalalo con tu gestor"

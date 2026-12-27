@@ -30,6 +30,10 @@ import credentials as cred_mod  # noqa: E402
 import scope as root_scope  # noqa: E402
 from taloslab import http as lab_http  # noqa: E402
 from taloslab import scope as lab_scope  # noqa: E402
+try:  # noqa: E402
+    import ad_policy
+except Exception:  # noqa: BLE001
+    ad_policy = None
 
 
 def _now_iso() -> str:
@@ -48,6 +52,66 @@ def redact_secret(text: object, secret: str, extra_terms: list[str] | None = Non
         if term:
             value = value.replace(term, "***REDACTED***")
     return value
+
+
+def _env_int_local(key: str, default: int) -> int:
+    try:
+        return int(os.environ.get(key, str(default)) or default)
+    except ValueError:
+        return default
+
+
+def effective_lockout_for_test(
+    campaign: Path, min_interval_s: float | None = None
+) -> dict:
+    env_fail = _env_int_local("TALOS_CRED_FAIL_PAUSE", 3)
+    env_pause = _env_int_local("TALOS_CRED_PAUSE_S", 300)
+    env_interval = (
+        float(min_interval_s)
+        if min_interval_s is not None
+        else float(_env_int_local("TALOS_CRED_MIN_INTERVAL", 5))
+    )
+    if ad_policy is None:
+        return {
+            "fail_pause": env_fail,
+            "pause_s": env_pause,
+            "min_interval": env_interval,
+            "manual_unlock_block": False,
+            "source": "env",
+        }
+    combined = ad_policy.combine_limits(
+        env_fail, env_pause, int(env_interval), ad_policy.load_policy(campaign)
+    )
+    if min_interval_s is not None:
+        combined["min_interval"] = env_interval
+    return combined
+
+
+def _manual_unlock_skip(
+    campaign: Path, cred_id: str, principal: str, service_label: str
+) -> dict:
+    _append_log(
+        campaign,
+        {
+            "ts": _now_iso(),
+            "cred_id": cred_id,
+            "user": principal,
+            "service": service_label,
+            "skipped": True,
+            "reason": "manual_unlock_policy_ad",
+            "manual_unlock_block": True,
+        },
+    )
+    return {
+        "ok": False,
+        "skipped": True,
+        "lockout": True,
+        "manual_unlock_block": True,
+        "reason": "manual_unlock_policy_ad",
+        "error": "manual_unlock_policy_ad",
+        "cred_id": cred_id,
+        "service": service_label,
+    }
 
 
 def clean_env_for_target_tools(env: dict | None = None) -> dict:
@@ -135,6 +199,7 @@ def test_ssh(
     timeout: float = 12,
     fact_id: str = "",
     min_interval_s: float | None = None,
+    allow_manual_lockout_risk: bool = False,
 ) -> dict:
     campaign = Path(campaign).resolve()
     allowed, reason = service_host_allowed(campaign, host)
@@ -148,12 +213,19 @@ def test_ssh(
     row = _credential_row(campaign, cred_id)
     principal = user or row["principal"]
     service = f"{host}:{port}"
+    limits = effective_lockout_for_test(campaign, min_interval_s)
+    if limits.get("manual_unlock_block") and not allow_manual_lockout_risk:
+        return _manual_unlock_skip(
+            campaign, cred_id, principal, f"ssh://{host}:{port}"
+        )
     can, why = cred_mod.can_try(
         campaign,
         principal=principal,
         service=service,
         cred_id=cred_id,
         min_interval_s=min_interval_s,
+        max_consecutive_fails=int(limits.get("fail_pause", 3)),
+        pause_s=float(limits.get("pause_s", 300)),
     )
     if not can:
         entry = {
@@ -301,6 +373,9 @@ def test_ssh(
         "cred_id": cred_id,
         "user": principal,
         "service": service,
+        "manual_unlock_override_usado": bool(
+            allow_manual_lockout_risk and limits.get("manual_unlock_block")
+        ),
         "rc": rc,
         "uid": uid,
         "user_remote": user_remote,
@@ -322,6 +397,7 @@ def test_http(
     pass_field: str = "password",
     fact_id: str = "",
     min_interval_s: float | None = None,
+    allow_manual_lockout_risk: bool = False,
 ) -> dict:
     campaign = Path(campaign).resolve()
     allowed, reason = lab_scope.check_url(url, campaign=campaign, resolve_dns=True)
@@ -338,6 +414,9 @@ def test_http(
     hostname = parts.hostname or ""
     port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
     service = f"{parts.scheme.lower()}://{hostname}:{port}"
+    limits = effective_lockout_for_test(campaign, min_interval_s)
+    if limits.get("manual_unlock_block") and not allow_manual_lockout_risk:
+        return _manual_unlock_skip(campaign, cred_id, principal, service)
     if not expect_body or not str(expect_body).strip():
         return {
             "ok": False,
@@ -362,6 +441,8 @@ def test_http(
         service=service,
         cred_id=cred_id,
         min_interval_s=min_interval_s,
+        max_consecutive_fails=int(limits.get("fail_pause", 3)),
+        pause_s=float(limits.get("pause_s", 300)),
     )
     if not can:
         entry = {
@@ -488,6 +569,9 @@ def test_http(
         "cred_id": cred_id,
         "user": principal,
         "service": service,
+        "manual_unlock_override_usado": bool(
+            allow_manual_lockout_risk and limits.get("manual_unlock_block")
+        ),
         "auth": auth_mode,
         "auth_status": int(auth_response.get("status", 0) or 0),
         "baseline_status": int(control_response.get("status", 0) or 0),
@@ -540,6 +624,9 @@ def build_parser() -> argparse.ArgumentParser:
     test_parser.add_argument("--expect-body", default=None)
     test_parser.add_argument("--expect-status", type=int, default=200)
     test_parser.add_argument("--min-interval-s", type=float, default=None)
+    test_parser.add_argument(
+        "--i-accept-manual-lockout-risk", action="store_true", default=False
+    )
     sample_parser = sub.add_parser("sample")
     sample_parser.add_argument("--campaign", default=".")
     sample_parser.add_argument("--service", required=True)
@@ -548,6 +635,9 @@ def build_parser() -> argparse.ArgumentParser:
     sample_parser.add_argument("--timeout", type=float, default=15)
     sample_parser.add_argument("--expect-body", default=None)
     sample_parser.add_argument("--min-interval-s", type=float, default=None)
+    sample_parser.add_argument(
+        "--i-accept-manual-lockout-risk", action="store_true", default=False
+    )
     return parser
 
 
@@ -567,6 +657,7 @@ def main(argv: list[str] | None = None) -> int:
                     timeout=args.timeout,
                     fact_id=args.fact,
                     min_interval_s=args.min_interval_s,
+                    allow_manual_lockout_risk=args.i_accept_manual_lockout_risk,
                 )
             else:
                 result = test_http(
@@ -582,6 +673,7 @@ def main(argv: list[str] | None = None) -> int:
                     pass_field=args.pass_field,
                     fact_id=args.fact,
                     min_interval_s=args.min_interval_s,
+                    allow_manual_lockout_risk=args.i_accept_manual_lockout_risk,
                 )
             print(json.dumps(result, ensure_ascii=False))
             if result.get("ok"):
@@ -614,6 +706,7 @@ def main(argv: list[str] | None = None) -> int:
                     timeout=args.timeout,
                     expect_body=args.expect_body,
                     min_interval_s=args.min_interval_s,
+                    allow_manual_lockout_risk=args.i_accept_manual_lockout_risk,
                 )
                 results.append({"id": item["id"], "ok": outcome.get("ok"), "skipped": outcome.get("skipped", False)})
                 if outcome.get("skipped"):

@@ -311,6 +311,11 @@ cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
   `tarpit_suspected|server_flap`), `severity`, `origin`, `evidence_ids`,
   `fact_ids` y `summary` ya saneado. Lo escribe `decoy_guard.py`; el digest lo
   lee sin recalcular.
+- `ad-policy.json`: `version` (1), `policy` (`lockout_threshold`,
+  `lockout_duration_s`, `lockout_observation_window_s`, `manual_unlock`,
+  `no_lockout_configured`, límites recomendados), `meta` y `saved_ts`.
+  `cred-test.jsonl` agrega `manual_unlock_block`,
+  `manual_unlock_override_usado` y `lockout_limits` cuando aplica.
 
 ## logs/jobs/<job_id>.json
 

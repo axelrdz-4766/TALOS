@@ -36,6 +36,30 @@ TOOL_CATALOG: dict[str, dict] = {
         "name": "arjun",
         "hint": "ejecutar scripts/install-tools.sh --pack arjun",
     },
+    "bloodhound_python": {
+        "kind": "bin",
+        "name": "bloodhound-python",
+        "hint": "ejecutar scripts/install-tools.sh --pack ad",
+    },
+    "ldapdomaindump": {
+        "kind": "bin",
+        "name": "ldapdomaindump",
+        "hint": "ejecutar scripts/install-tools.sh --pack ad",
+    },
+    "certipy": {
+        "kind": "bin",
+        "name": "certipy",
+        "hint": "ejecutar scripts/install-tools.sh --pack ad",
+    },
+    "impacket_secretsdump": {
+        "kind": "bin",
+        "name": "secretsdump.py",
+        "fallback_paths": [
+            "{TOOLS_HOME}/bin/ad/secretsdump.py",
+            "{HOME}/.local/pipx/venvs/impacket/bin/secretsdump.py",
+        ],
+        "hint": "ejecutar scripts/install-tools.sh --pack ad",
+    },
     "jwt_tool": {
         "kind": "jwt_tool",
         "hint": "ejecutar scripts/install-tools.sh --pack jwt",
@@ -205,6 +229,19 @@ def detect_tools(
         }
         if kind == "bin":
             found = which_fn(spec["name"])
+            if not found:
+                home = str(env.get("HOME", str(Path.home())))
+                tools_home = str(
+                    env.get("TALOS_TOOLS_HOME")
+                    or str(Path(home) / ".local" / "share" / "talos")
+                )
+                for template in spec.get("fallback_paths", []) or []:
+                    candidate = str(template).replace("{HOME}", home).replace(
+                        "{TOOLS_HOME}", tools_home
+                    )
+                    if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                        found = candidate
+                        break
             if found:
                 entry.update({"available": True, "path": found, "command": [found]})
         elif kind == "ghidra":

@@ -31,7 +31,8 @@ packs (separados por coma):
   crypto   pycryptodome en venv (length-extension también está en taloslab)
   nth      name-that-hash vía pipx
   arjun    arjun vía pipx (repo AGPL-3.0; se invoca como proceso externo)
-  all      re, browser, jwt, pwn, crypto, nth, arjun y web (no incluye core)
+  ad       impacket, bloodhound, ldapdomaindump y certipy-ad (pipx por app; sin Neo4j)
+  all      re, browser, jwt, pwn, crypto, nth, arjun y web (no incluye core ni ad)
 
 opciones:
   --dry-run             imprime las acciones y no escribe ni descarga nada
@@ -93,7 +94,7 @@ if [ -z "$PACKS" ]; then
 fi
 
 IFS=',' read -ra REQUESTED_PACKS <<< "$PACKS"
-VALID_PACKS="core re browser jwt web pwn crypto nth arjun all"
+VALID_PACKS="core re browser jwt web pwn crypto nth arjun ad all"
 for raw_pack in "${REQUESTED_PACKS[@]}"; do
   pack=$(printf '%s' "$raw_pack" | tr -d '[:space:]')
   [ -n "$pack" ] || continue
@@ -357,6 +358,40 @@ install_pack_arjun() {
   echo "OK: arjun instalado (AGPL-3.0; se invoca como proceso CLI externo)"
 }
 
+install_pack_ad() {
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY-RUN: pipx install impacket==0.13.1"
+    echo "DRY-RUN: pipx install bloodhound==1.9.0"
+    echo "DRY-RUN: pipx install ldapdomaindump==0.10.0"
+    echo "DRY-RUN: pipx install certipy-ad==5.1.0"
+    return 0
+  fi
+  require_pipx || return 1
+  local pipx_py=()
+  if [ -n "${TALOS_AD_PYTHON:-}" ] && [ -x "${TALOS_AD_PYTHON}" ]; then
+    pipx_py=(--python "$TALOS_AD_PYTHON")
+  fi
+  local rc=0
+  local imp_bin="${PIPX_HOME:-$HOME/.local/pipx}/venvs/impacket/bin"
+  pipx install "${pipx_py[@]}" 'impacket==0.13.1' || rc=1
+  pipx install "${pipx_py[@]}" 'bloodhound==1.9.0' || rc=1
+  pipx install "${pipx_py[@]}" 'ldapdomaindump==0.10.0' || rc=1
+  # certipy-ad sin extra [bloodhound]: no instala neo4j.
+  if ! pipx install "${pipx_py[@]}" 'certipy-ad==5.1.0'; then
+    echo "AVISO: certipy-ad no pudo instalarse; impacket, bloodhound y ldapdomaindump siguen disponibles." >&2
+  fi
+  if [ -d "$imp_bin" ]; then
+    ensure_dir "$TOOLS_HOME/bin/ad"
+    local script
+    for script in "$imp_bin"/*.py; do
+      [ -f "$script" ] || continue
+      ln -sfn "$script" "$TOOLS_HOME/bin/ad/$(basename "$script")"
+    done
+    echo "OK: scripts impacket en $TOOLS_HOME/bin/ad (agregá solo ese directorio a PATH)"
+  fi
+  return "$rc"
+}
+
 install_zip_binary() {
   local url="$1" inner="$2" dest_name="$3"
   local zip="$TMP_DIR/${url##*/}"
@@ -408,6 +443,7 @@ process_pack() {
     crypto) install_pack_crypto || errors=$((errors + 1)) ;;
     nth) install_pack_nth || errors=$((errors + 1)) ;;
     arjun) install_pack_arjun || errors=$((errors + 1)) ;;
+    ad) install_pack_ad || errors=$((errors + 1)) ;;
     all)
       local item
       for item in re browser jwt pwn crypto nth arjun web; do
