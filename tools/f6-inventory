@@ -11,6 +11,9 @@ mkdir -p "$OUTDIR" 2>/dev/null || {
   echo "ERROR: no se pudo crear $OUTDIR" >&2
   exit 1
 }
+TMP_SHOW="$OUTDIR/.f6-sysprops-$$.tmp"
+TMP_EXEC="$OUTDIR/.f6-sysprops-$$.exec"
+trap 'rm -f "$TMP_SHOW" "$TMP_EXEC"' 0 1 2 3 15
 
 {
   echo "== F6 INVENTORY =="
@@ -92,6 +95,84 @@ mkdir -p "$OUTDIR" 2>/dev/null || {
       printf '%s=no disponible\n' "$tool"
     fi
   done
+  echo
+  echo "== SYSTEMD PROPERTIES =="
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl show --type=service -p Id,LoadState,ActiveState,SubState,User,Group,ExecStart,PrivateTmp,PrivateDevices,ProtectSystem,ProtectHome,NoNewPrivileges,CapabilityBoundingSet,AmbientCapabilities,ReadWritePaths,RestrictSUIDSGID --no-pager > "$TMP_SHOW" 2>&1 || systemctl show --type=service --no-pager > "$TMP_SHOW" 2>&1 || true
+    cat "$TMP_SHOW" 2>&1 || true
+  else
+    echo "systemd no disponible"
+  fi
+  echo
+  echo "== F6 CANDIDATES =="
+  if command -v systemctl >/dev/null 2>&1 && [ -s "$TMP_SHOW" ]; then
+    echo "-- root-units (máx 120) --"
+    awk 'BEGIN { RS = "" }
+    {
+      n = split($0, lines, "\n")
+      id = ""; act = ""; user = ""; ptmp = ""; psys = ""; caps = ""; exec = ""
+      for (i = 1; i <= n; i++) {
+        line = lines[i]
+        p = index(line, "=")
+        if (p > 0) {
+          k = substr(line, 1, p - 1)
+          v = substr(line, p + 1)
+          if (k == "Id") id = v
+          else if (k == "ActiveState") act = v
+          else if (k == "User") user = v
+          else if (k == "PrivateTmp") ptmp = v
+          else if (k == "ProtectSystem") psys = v
+          else if (k == "AmbientCapabilities") caps = v
+          else if (k == "ExecStart") {
+            if (match(v, /path=[^ ;]+/)) exec = substr(v, RSTART + 5, RLENGTH - 5)
+          }
+        }
+      }
+      if (id != "" && act == "active" && (user == "" || user == "root")) {
+        count++
+        if (count <= 120) print "- " id " act=" act " PrivateTmp=" ptmp " ProtectSystem=" psys " caps=" (caps == "" ? "-" : caps) " exec=" (exec == "" ? "-" : exec)
+      }
+    }' "$TMP_SHOW"
+    echo "-- hallazgos-precondicion --"
+    : > "$TMP_EXEC"
+    awk -v execfile="$TMP_EXEC" 'BEGIN { RS = "" }
+    {
+      n = split($0, lines, "\n")
+      id = ""; act = ""; user = ""; ptmp = ""; caps = ""; exec = ""
+      for (i = 1; i <= n; i++) {
+        line = lines[i]
+        p = index(line, "=")
+        if (p > 0) {
+          k = substr(line, 1, p - 1)
+          v = substr(line, p + 1)
+          if (k == "Id") id = v
+          else if (k == "ActiveState") act = v
+          else if (k == "User") user = v
+          else if (k == "PrivateTmp") ptmp = v
+          else if (k == "AmbientCapabilities") caps = v
+          else if (k == "ExecStart") {
+            if (match(v, /path=[^ ;]+/)) exec = substr(v, RSTART + 5, RLENGTH - 5)
+          }
+        }
+      }
+      if (id == "") next
+      if (act == "active" && ptmp == "yes") {
+        print "FINDING private-tmp unit=" id " nota: PrivateTmp=yes aísla /tmp y /var/tmp del namespace global; post_install/daemon no ve archivos que otro usuario escriba en /tmp; usar directorio de trabajo del servicio (ver ReadWritePaths)"
+      }
+      if (act == "active" && caps != "") {
+        print "FINDING ambient-caps unit=" id " caps=" caps " nota: revisar binarios/scripts del unit que hereden capabilities ambientales"
+      }
+      if (exec != "") print id "\t" exec >> execfile
+    }' "$TMP_SHOW"
+    while IFS="$(printf '\t')" read -r uid uexec; do
+      [ -n "$uexec" ] || continue
+      if [ -w "$uexec" ]; then
+        printf 'FINDING writable-exec unit=%s path_escrito_es_escribible=%s nota: el usuario actual puede escribir el binario/script de un servicio; verificar que corre como root\n' "$uid" "$uexec"
+      fi
+    done < "$TMP_EXEC"
+  else
+    echo "systemd no disponible"
+  fi
 } > "$OUT" 2>&1
 
 echo "$OUT"

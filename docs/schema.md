@@ -82,6 +82,9 @@ En F6/F7 y en el cierre DONE, `scripts/root_svc_gate.py` exige un hecho
 `TALOS_ROOT_SVC_GATE=auto|warn|enforce|off`; `auto` usa `enforce` con
 `ASSETS.md` y `warn` en legacy. En `enforce`, F7 se revierte a F6 y un `DONE`
 sin inventario se reabre a `RUNNING`/F6. No exige un CVE ni un daemon concreto.
+`tools/f6-inventory` añade al final secciones informativas
+`== SYSTEMD PROPERTIES ==` y `== F6 CANDIDATES ==`; los gates siguen exigiendo
+solo las cuatro originales. `FINDING private-tmp` documenta `PrivateTmp=yes`.
 
 ## Gate de prueba de efecto (`PROOF:`)
 

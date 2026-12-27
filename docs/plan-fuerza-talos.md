@@ -293,7 +293,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 **Bloque C — Herramientas semánticas, síntesis y verificación de efectos**
 - [x] **C-12** — Librería importable stdlib `tools/taloslab/` (scope, http E1, state, codec, crypto length-extension, contrato `probe`). Depende de: **C-08** (ops completas de batch para `taloslab.state`).
 - [x] **C-13** — Decompilación headless cacheada `re_decompile.py` (Ghidra con chequeo de Java) y fallback rizin/`objdump`. Depende de: **C-10** (`tool_caps`), **C-11**.
-- [ ] **C-14** — `f6-inventory` v2 con `systemctl show` de seguridad y `== F6 CANDIDATES ==`. Sin dependencias nuevas (independiente dentro del orden lineal).
+- [x] **C-14** — `f6-inventory` v2 con `systemctl show` de seguridad y `== F6 CANDIDATES ==`. Sin dependencias nuevas (independiente dentro del orden lineal).
 - [ ] **C-15** — Navegador headless `browser_probe.py` (`map` y `xss-probe` con nonce interno y scope en subrecursos). Depende de: **C-10**, **C-11**, **C-12**.
 - [ ] **C-16** — Prueba de credenciales sin secretos en argv `cred_test.py` (SSH `SSH_ASKPASS`, HTTP redactado, lockout y muestreo `sample`). Depende de: **C-09**, **C-12**.
 - [ ] **C-17** — Verificadores deterministas `proof_check.py` (timing intercalado, SSTI anti-reflejo, diferencial LFI/authz con roles y expedientes E1). Depende de: **C-12**.
