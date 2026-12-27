@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import os
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from campaign_lib import FACT_COLUMNS, INTENT_COLUMNS, render_table  # noqa: E402
+from campaign_lib import (  # noqa: E402
+    ASSET_COLUMNS,
+    FACT_COLUMNS,
+    INTENT_COLUMNS,
+    read_table,
+    render_table,
+)
 from close_check import check  # noqa: E402
 
 CLOSE = SCRIPTS / "close_check.py"
@@ -149,6 +156,94 @@ class CloseCheckTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 1)
         self.assertIn("falta la sección '## 1. Resultado'", proc.stdout)
+
+    def test_strict_requires_untested_surface_section(self) -> None:
+        (self.root / "notes").mkdir(exist_ok=True)
+        (self.root / "notes" / "poc.py").write_text(
+            "print('ok')\n", encoding="utf-8"
+        )
+        header, rows = read_table(self.root / "FACTS.md")
+        rows.append(
+            [
+                "F-002",
+                "VERIFIED",
+                "prueba PROOF: efecto=ok; check=segunda via",
+                "comando",
+                "notes/poc.py",
+                "2026-01-01",
+                "—",
+            ]
+        )
+        (self.root / "FACTS.md").write_text(
+            render_table(header, rows) + "\n", encoding="utf-8"
+        )
+        (self.root / "ASSETS.md").write_text(
+            "# ASSETS\n\n"
+            + render_table(
+                ASSET_COLUMNS,
+                [
+                    [
+                        "A-001",
+                        "service",
+                        "web",
+                        "—",
+                        "F-001",
+                        "notes/x",
+                        "CUBIERTO",
+                        "F-001",
+                        "—",
+                    ],
+                    [
+                        "A-007",
+                        "endpoint",
+                        "/catalogo",
+                        "—",
+                        "F-001",
+                        "notes/x",
+                        "EN_CURSO",
+                        "F-001",
+                        "falta probar",
+                    ],
+                ],
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        strict_env = {**os.environ, "TALOS_PROOF_GATE": "strict"}
+        proc = subprocess.run(
+            [sys.executable, str(CLOSE), str(self.root)],
+            capture_output=True,
+            text=True,
+            env=strict_env,
+            timeout=30,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Superficie no probada", proc.stdout)
+        self.assertIn("A-007", proc.stdout)
+        findings = self.root / "FINDINGS.md"
+        findings.write_text(
+            findings.read_text(encoding="utf-8")
+            + "\n## Superficie no probada\n- A-007: falta probar endpoint de catálogo.\n",
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            [sys.executable, str(CLOSE), str(self.root)],
+            capture_output=True,
+            text=True,
+            env=strict_env,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        enforce_env = {**os.environ, "TALOS_PROOF_GATE": "enforce"}
+        findings.write_text(FINDINGS, encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, str(CLOSE), str(self.root)],
+            capture_output=True,
+            text=True,
+            env=enforce_env,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
 if __name__ == "__main__":

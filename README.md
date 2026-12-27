@@ -586,6 +586,15 @@ artefacto; si es HTTP, el expediente `E-####` debe pasar
 `scripts/evidence.py verify`. `TALOS_PROOF_GATE=warn` por defecto; `enforce`
 (V1) reabre DONE y revierte F7 a F6 si falta la prueba. `close_check.py` también
 lo consulta en enforce; no se acepta un exploit sólo por `rc=0`.
+`strict` es opt-in (no lo usa `--v1` oficial, que sigue en `enforce` para
+comparabilidad): exige que todos los artefactos citados existan, coherencia
+real (`uid=0(`, flag de `loot/root.txt`/`user.txt`, `xss-evidence.json` con
+`executed:true` o `proof_check` `CONFIRMED` re-verificado), y un script PoC,
+expediente E1 o summary válido citado; un `user.txt` ya no satisface el
+requisito de root. Además exige `## Superficie no probada` en `FINDINGS.md`
+con los activos `SIN_PROBAR`/`EN_CURSO`. Con `TALOS_PROOF_RETEST=1` (solo
+`strict`) se re-ejecuta un spec `.clean-room.json` con control negativo
+(`scripts/clean_room.py`) antes de aceptar la prueba.
 
 ## Contexto compacto por iteración
 

@@ -343,3 +343,8 @@ se publican sin pasar por la exportación redactada. Un hecho que los use cita
   `verify_record`, comprueba hashes de `record.json`/`response.body`, confirma
   que `sent_value` viajó en el request y **recalcula** el veredicto desde los
   bodies reales; un `verdict` editado a mano no pasa.
+- `TALOS_PROOF_GATE=strict` (opt-in) exige coherencia semántica de `PROOF:`
+  (root/flag/XSS/proof_check) y `## Superficie no probada` en `FINDINGS.md`;
+  `TALOS_PROOF_RETEST=1` re-ejecuta un spec `.clean-room.json`.
+- `logs/clean-room-ultimo.json` y `logs/clean-room.jsonl` guardan el último
+  retest (veredicto `reproduced`/`not_reproduced`/`invalid_spec`).

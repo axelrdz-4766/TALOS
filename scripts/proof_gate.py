@@ -78,9 +78,154 @@ def artifact_valid(campaign: Path, raw: str) -> tuple[bool, str]:
     return False, "; ".join(errors[:3]) or "artefacto inválido"
 
 
+def _strict_fact_check(campaign: Path, fact: dict) -> tuple[bool, list[str]]:
+    fid = str(fact.get("id", "?"))
+    text = proof_text(fact)
+    raw_artifacts = str(fact.get("artefacto", "") or "")
+    paths = artifact_paths(campaign, raw_artifacts)
+    blockers: list[str] = []
+    if not paths:
+        return False, [f"{fid}: strict PROOF cita artefactos inexistentes/vacíos: sin artefactos"]
+    bad = []
+    for path in paths:
+        try:
+            ok = path.is_file() and path.stat().st_size > 0
+        except OSError:
+            ok = False
+        if not ok:
+            bad.append(path.name)
+    if bad:
+        return False, [
+            f"{fid}: strict PROOF cita artefactos inexistentes/vacíos: {', '.join(bad)}"
+        ]
+    blob_parts: list[str] = []
+    reproduction = False
+    proof_check_ok = False
+    xss_ok = False
+    for path in paths:
+        try:
+            data = path.read_bytes()[: 4 * 1024 * 1024]
+            blob_parts.append(data.decode("utf-8", errors="replace"))
+        except OSError:
+            continue
+        if path.suffix.lower() in {".py", ".sh", ".ps1", ".rb", ".pl"}:
+            reproduction = True
+        if path.name == "record.json":
+            try:
+                if not verify_record(path.parent):
+                    reproduction = True
+            except Exception:
+                pass
+            body = path.parent / "response.body"
+            if body.is_file():
+                try:
+                    blob_parts.append(
+                        body.read_bytes()[: 4 * 1024 * 1024].decode(
+                            "utf-8", errors="replace"
+                        )
+                    )
+                except OSError:
+                    pass
+        if path.suffix.lower() == ".json":
+            try:
+                payload = json.loads(
+                    path.read_text(encoding="utf-8", errors="replace")
+                )
+            except (OSError, ValueError):
+                payload = None
+            if isinstance(payload, dict):
+                if payload.get("tool") == "proof_check.py":
+                    try:
+                        from proof_check import verify_summary_file
+
+                        summary_ok = (
+                            payload.get("verdict") == "CONFIRMED"
+                            and verify_summary_file(path, campaign)[0]
+                        )
+                    except Exception:
+                        summary_ok = False
+                    if summary_ok:
+                        reproduction = True
+                        proof_check_ok = True
+                    for observation in payload.get("observations") or []:
+                        if not isinstance(observation, dict):
+                            continue
+                        ev_dir = Path(str(observation.get("evidence_dir", "")))
+                        if not ev_dir.is_absolute():
+                            ev_dir = campaign / ev_dir
+                        body_path = ev_dir / "response.body"
+                        if body_path.is_file():
+                            try:
+                                blob_parts.append(
+                                    body_path.read_bytes()[: 4 * 1024 * 1024].decode(
+                                        "utf-8", errors="replace"
+                                    )
+                                )
+                            except OSError:
+                                pass
+                if (
+                    payload.get("mode") == "xss"
+                    and payload.get("executed") is True
+                    and str(payload.get("channel", "")) in {"dialog", "window-var"}
+                ):
+                    xss_ok = True
+    blob = "\n".join(blob_parts)
+    root_claim = bool(ROOT_RE.search(text))
+    root_txt_claim = bool(re.search(r"\broot\.txt\b", text, re.I))
+    user_txt_claim = bool(re.search(r"\buser\.txt\b", text, re.I))
+    xss_claim = bool(re.search(r"\bXSS\b|cross-site scripting", text, re.I))
+    if root_claim:
+        if not (
+            re.search(r"\b[eu]id=0\(", blob)
+            or re.search(r"NT AUTHORITY\\SYSTEM", blob, re.I)
+        ):
+            blockers.append(
+                f"{fid}: strict PROOF afirma root pero ningún artefacto contiene uid=0( o SYSTEM"
+            )
+    if root_txt_claim:
+        flag_path = campaign / "loot" / "root.txt"
+        flag_value = ""
+        try:
+            if flag_path.is_file():
+                flag_value = flag_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            flag_value = ""
+        if not flag_value:
+            blockers.append(f"{fid}: strict PROOF root.txt sin flag en loot/root.txt")
+        elif flag_value not in blob:
+            blockers.append(
+                f"{fid}: strict PROOF root.txt no aparece literalmente en los artefactos citados"
+            )
+    if user_txt_claim:
+        flag_path = campaign / "loot" / "user.txt"
+        flag_value = ""
+        try:
+            if flag_path.is_file():
+                flag_value = flag_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            flag_value = ""
+        if not flag_value:
+            blockers.append(f"{fid}: strict PROOF user.txt sin flag en loot/user.txt")
+        elif flag_value not in blob:
+            blockers.append(
+                f"{fid}: strict PROOF user.txt no aparece literalmente en los artefactos citados"
+            )
+    if xss_claim and not (root_claim or root_txt_claim or user_txt_claim):
+        if not xss_ok:
+            blockers.append(
+                f"{fid}: strict PROOF XSS requiere xss-evidence.json con executed=true "
+                "y canal dialog/window-var"
+            )
+    if not reproduction:
+        blockers.append(
+            f"{fid}: strict exige script PoC reproducible, expediente E1 o proof_check válido citado"
+        )
+    return not blockers, blockers
+
+
 def evaluate(campaign: Path, mode: str | None = None) -> dict:
     mode = (mode or os.environ.get("TALOS_PROOF_GATE", "warn") or "warn").strip().lower()
-    if mode not in {"warn", "enforce", "off"}:
+    if mode not in {"warn", "enforce", "strict", "off"}:
         mode = "warn"
     result = load(campaign)
     state = result.get("state", {})
@@ -125,6 +270,7 @@ def evaluate(campaign: Path, mode: str | None = None) -> dict:
         if fact.get("tag") == "VERIFIED" and PROOF_RE.search(proof_text(fact))
     ]
     valid: list[tuple[str, str]] = []
+    strict_valid: list[tuple[str, str]] = []
     for fact in proof_facts:
         fid = str(fact.get("id", "?"))
         text = proof_text(fact)
@@ -141,6 +287,12 @@ def evaluate(campaign: Path, mode: str | None = None) -> dict:
             )
         if after:
             valid.append((fid, text))
+            if mode == "strict":
+                strict_ok, strict_blockers = _strict_fact_check(campaign, fact)
+                if strict_ok:
+                    strict_valid.append((fid, text))
+                else:
+                    blockers.extend(strict_blockers)
 
     if not proof_facts:
         blockers.append(
@@ -148,22 +300,92 @@ def evaluate(campaign: Path, mode: str | None = None) -> dict:
             "el gate no acepta un exploit sólo por rc=0"
         )
     plans_root = objective_wants_root(campaign)
+    aggregate_valid = strict_valid if mode == "strict" else valid
     wants_foothold = foothold_yes
     if wants_foothold:
-        if not any(not ROOT_RE.search(text) and not FLAG_RE.search(text) for _, text in valid):
+        if not any(
+            not ROOT_RE.search(text) and not FLAG_RE.search(text)
+            for _, text in aggregate_valid
+        ):
             blockers.append(
                 "F5/F6: falta un PROOF válido del foothold (acceso inicial; no root/flag)"
             )
     if plans_root and (phase in {"F6", "F7", "F8", "F9"} or status.startswith("DONE")):
-        if not any(ROOT_RE.search(text) or FLAG_RE.search(text) for _, text in valid):
+        if mode == "strict":
+            root_proof_ok = any(
+                ROOT_RE.search(text) or re.search(r"\broot\.txt\b", text, re.I)
+                for _, text in strict_valid
+            )
+        else:
+            root_proof_ok = any(
+                ROOT_RE.search(text) or FLAG_RE.search(text) for _, text in valid
+            )
+        if not root_proof_ok:
             blockers.append(
                 "F6/cierre: falta un PROOF válido de root/SYSTEM o flag "
                 "(con artefacto verificado)"
             )
+    if mode == "strict":
+        if (
+            os.environ.get("TALOS_PROOF_RETEST", "0").strip() == "1"
+            and plans_root
+            and (phase in {"F6", "F7", "F8", "F9"} or status.startswith("DONE"))
+        ):
+            clean_room_verdict = "none"
+            clean_room_ok = False
+            try:
+                from clean_room import run_spec as clean_room_run_spec
+
+                for fact in proof_facts:
+                    fid = str(fact.get("id", "?"))
+                    if fid not in {item[0] for item in strict_valid}:
+                        continue
+                    haystack = (
+                        str(fact.get("artefacto", "") or "")
+                        + " "
+                        + str(fact.get("comando", "") or "")
+                    )
+                    tokens = re.findall(
+                        r"[A-Za-z0-9_./-]*clean-room\.json", haystack
+                    )
+                    for token in tokens:
+                        spec_path = Path(token)
+                        if not spec_path.is_absolute():
+                            spec_path = campaign / spec_path
+                        if not spec_path.is_file():
+                            continue
+                        try:
+                            outcome = clean_room_run_spec(campaign, spec_path)
+                        except Exception:
+                            continue
+                        clean_room_verdict = str(outcome.get("verdict", "invalid_spec"))
+                        if clean_room_verdict == "reproduced":
+                            clean_room_ok = True
+                            break
+                    if clean_room_ok:
+                        break
+            except Exception:
+                clean_room_ok = False
+            data.setdefault("metrics", {})["clean_room_verdict"] = clean_room_verdict
+            if not clean_room_ok:
+                blockers.append(
+                    "strict clean-room: ningún PROOF pasó la re-ejecución independiente "
+                    "con control negativo (TALOS_PROOF_RETEST=1)"
+                )
     data["metrics"] = {
         "proof_facts": len(proof_facts),
         "valid_proofs": len(valid),
         "objective_root": plans_root,
+        **(
+            {"strict_valid_proofs": len(strict_valid)}
+            if mode == "strict"
+            else {}
+        ),
+        **(
+            {"clean_room_verdict": data.get("metrics", {}).get("clean_room_verdict")}
+            if "clean_room_verdict" in data.get("metrics", {})
+            else {}
+        ),
     }
     return data
 
@@ -196,7 +418,7 @@ def review_text(data: dict) -> str:
 
 
 def apply_state(data: dict, campaign: Path) -> None:
-    if data.get("mode") != "enforce" or not data.get("blockers"):
+    if data.get("mode") not in {"enforce", "strict"} or not data.get("blockers"):
         return
     if data.get("phase") == "F7":
         set_field(campaign / "STATE.md", "PHASE", "F6")
@@ -227,7 +449,9 @@ def summary_text(data: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Gate de prueba de efecto PROOF:")
     parser.add_argument("campaign", nargs="?", default=".")
-    parser.add_argument("--mode", choices=["warn", "enforce", "off"], default=None)
+    parser.add_argument(
+        "--mode", choices=["warn", "enforce", "strict", "off"], default=None
+    )
     parser.add_argument("--write-review", action="store_true")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--json", action="store_true")

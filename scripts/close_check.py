@@ -12,11 +12,18 @@ logs/CLOSE_REVIEW.md instead of silently stopping.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from campaign_lib import is_separator, read_state, split_md_row  # noqa: E402
+from campaign_lib import (  # noqa: E402
+    TableError,
+    is_separator,
+    read_state,
+    read_table,
+    split_md_row,
+)
 
 POSTMORTEM_SECTIONS = (
     "## 1. Resultado",
@@ -109,9 +116,51 @@ def check(campaign: Path, require_closed_status: bool = True) -> list[str]:
     from proof_gate import evaluate as proof_evaluate
 
     proof = proof_evaluate(campaign)
-    if proof.get("mode") == "enforce" and proof.get("applicable"):
+    if proof.get("mode") in {"enforce", "strict"} and proof.get("applicable"):
         for item in proof.get("blockers", []):
             errors.append(f"PROOF: {item}")
+    if (
+        os.environ.get("TALOS_PROOF_GATE", "warn").strip().lower() == "strict"
+        and (
+            not require_closed_status
+            or str(state.get("STATUS", "")).upper() == "DONE"
+        )
+    ):
+        open_assets: list[str] = []
+        try:
+            header, rows = read_table(campaign / "ASSETS.md")
+            lowered = {str(name).strip().lower(): index for index, name in enumerate(header)}
+            id_index = lowered.get("id")
+            cov_index = lowered.get("cobertura")
+            if id_index is not None and cov_index is not None:
+                for row in rows:
+                    if max(id_index, cov_index) >= len(row):
+                        continue
+                    coverage = str(row[cov_index]).strip().upper()
+                    if coverage in {"SIN_PROBAR", "EN_CURSO"}:
+                        asset_id = str(row[id_index]).strip()
+                        if asset_id:
+                            open_assets.append(asset_id)
+        except (TableError, OSError):
+            open_assets = []
+        open_assets = sorted(set(open_assets))
+        if open_assets:
+            findings_path = campaign / "FINDINGS.md"
+            try:
+                findings_text = findings_path.read_text(
+                    encoding="utf-8", errors="replace"
+                )
+            except OSError:
+                findings_text = ""
+            section = "\n".join(
+                section_lines(findings_text, "## Superficie no probada")
+            )
+            missing = [asset_id for asset_id in open_assets if asset_id not in section]
+            if not section or missing:
+                errors.append(
+                    "Falta en FINDINGS.md '## Superficie no probada' con los activos "
+                    f"abiertos: {', '.join(open_assets if not section else missing)}"
+                )
     return errors
 
 
