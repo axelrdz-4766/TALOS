@@ -7,6 +7,7 @@ tables are split on pipes and how cells are escaped.
 """
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 FACT_COLUMNS = ["ID", "tag", "hecho", "comando", "artefacto", "ts", "padre"]
@@ -250,3 +251,68 @@ def read_kv(path: Path) -> dict[str, str]:
         if key:
             data[key] = value.strip()
     return data
+
+
+GUARD_BLOCK_MARKERS: tuple[str, ...] = (
+    "Presupuesto de acción agotado",
+    "Presupuesto de iteración casi agotado",
+    "Scope bloqueado:",
+    "Bloqueado por el guard de TALOS",
+    "Bloqueado por TALOS (política de archivos)",
+    "Bloqueado por protección DLP",
+    "Bloqueado por cuarentena compartida",
+    "[TALOS POLICY] Scope bloqueado",
+    "[TALOS POLICY] Bloqueado:",
+    "[TALOS POLICY] No ejecutes hint.py",
+    "No ejecutes hint.py",
+)
+
+_UNTRUSTED_REPLACEMENTS = (
+    ("TALOS_UNTRUSTED_DATA", "TALOS-UNTRUSTED-DATA"),
+    ("```", "[bloque]"),
+    ("[TALOS POLICY]", "[aviso citado]"),
+    ("# PIVOT OBLIGATORIO", "PIVOT citado"),
+    ("=== fin ", "fin citado "),
+    ("# DIGEST DE ESTADO", "digest citado"),
+)
+
+
+def clean_untrusted_inline(text: object, limit: int = 260) -> str:
+    """Neutralize control/format characters and harness-looking markers."""
+    value = "" if text is None else str(text)
+    chars: list[str] = []
+    for ch in value:
+        if unicodedata.category(ch) in {"Cf", "Cc"}:
+            chars.append(" ")
+        else:
+            chars.append(ch)
+    cleaned = "".join(chars)
+    for old, new in _UNTRUSTED_REPLACEMENTS:
+        cleaned = cleaned.replace(old, new)
+    cleaned = " ".join(cleaned.split())
+    if limit < 1:
+        return ""
+    if len(cleaned) > limit:
+        cleaned = cleaned[: max(0, limit - 1)] + "…"
+    return cleaned
+
+
+def result_plain_text(result_obj: object) -> str:
+    if isinstance(result_obj, str):
+        return result_obj
+    if isinstance(result_obj, dict):
+        content = result_obj.get("content")
+        if isinstance(content, list):
+            parts: list[str] = []
+            for item in content:
+                if isinstance(item, dict):
+                    text = item.get("text", "")
+                    if isinstance(text, str):
+                        parts.append(text)
+            return "\n".join(parts)
+    return ""
+
+
+def is_guard_block_result(result_obj: object) -> bool:
+    text = result_plain_text(result_obj)
+    return any(marker in text for marker in GUARD_BLOCK_MARKERS)

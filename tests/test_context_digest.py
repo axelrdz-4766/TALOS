@@ -216,6 +216,59 @@ class DigestTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("- Nivel agresión del harness: 8/10", proc.stdout)
 
+    def test_auto_checkpoint_section_and_corrupt_file(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            logs = campaign / "logs"
+            logs.mkdir(exist_ok=True)
+            checkpoint = {
+                "schema": 1,
+                "kind": "incomplete_checkpoint",
+                "iteration": 3,
+                "reason": "TIMEOUT",
+                "last_calls": [
+                    {"cmd": "nmap -sV 10.0.0.5", "ok": None, "out": "salida parcial"},
+                    {"cmd": "id", "ok": True, "out": ""},
+                ],
+                "files_touched": [{"path": "notes/a.txt", "size": 12}],
+            }
+            (logs / "AUTO_CHECKPOINT.json").write_text(
+                json.dumps(checkpoint), encoding="utf-8"
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("## ÚLTIMO INTENTO INCOMPLETO", proc.stdout)
+            self.assertIn("iter 3 · TIMEOUT", proc.stdout)
+            self.assertIn("- bash: nmap -sV 10.0.0.5 → salida parcial", proc.stdout)
+            self.assertIn("- bash: id", proc.stdout)
+            self.assertIn("Archivos locales tocados: notes/a.txt", proc.stdout)
+            (logs / "AUTO_CHECKPOINT.json").write_text("{corrupt", encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertNotIn("## ÚLTIMO INTENTO INCOMPLETO", proc.stdout)
+
+    def test_source_contract_auto_checkpoint(self) -> None:
+        self.assertIn(
+            "auto_checkpoint.py", (SCRIPTS / "run.sh").read_text(encoding="utf-8")
+        )
+        self.assertIn(
+            "clean_untrusted_inline",
+            (SCRIPTS / "context_digest.py").read_text(encoding="utf-8"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

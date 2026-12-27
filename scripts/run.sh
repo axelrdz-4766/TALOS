@@ -1093,6 +1093,8 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
 
   { echo "=== ITER $i $(date -Is) ==="; echo "--- prompt ---"; cat "$prompt_file"; } >>"$LOG"
 
+  iter_start_epoch=$(date +%s)
+  verified_before=$(python3 "$REPO_ROOT/scripts/auto_checkpoint.py" count-verified "$campaign" 2>/dev/null || echo 0)
   before_stats=$(python3 "$REPO_ROOT/scripts/validate.py" "$campaign" --stats 2>/dev/null || echo '{}')
   stamp=$(date +%Y%m%d-%H%M%S)
   worker_role=""
@@ -1224,6 +1226,11 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
 
   python3 "$REPO_ROOT/scripts/record_iteration.py" "$campaign" "$i" \
     "$before_stats" "$after_stats" "$(cat "$summary")" "$reject_this" >>"$LOG" || true
+  python3 "$REPO_ROOT/scripts/auto_checkpoint.py" maybe \
+    --campaign "$campaign" --iteration "$i" --reason "${final_reason:-}" \
+    --summary-file "$summary" --raw-file "$rawfile" \
+    --started-wall "$iter_start_epoch" --verified-before "$verified_before" \
+    >>"$LOG" 2>&1 || true
   rm -f "$summary" "$prompt_file"
   printf '%s | iter=%s model_used=%s/%s attempts=%s/%s failovers=%s failover_reason=%s transient_retries=%s\n' \
     "$(date -Is)" "$i" "$final_provider" "$final_model" "$attempt" "$attempt_total" \

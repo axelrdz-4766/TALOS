@@ -16,7 +16,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign_budget import status as budget_status  # noqa: E402
-from campaign_lib import read_state, read_table  # noqa: E402
+from campaign_lib import (  # noqa: E402
+    clean_untrusted_inline,
+    read_state,
+    read_table,
+)
 from hypothesis_guard import hypothesis_age_iters  # noqa: E402
 from validate import parse_sources  # noqa: E402
 
@@ -31,10 +35,7 @@ COVERAGE_ORDER = ("SIN_PROBAR", "EN_CURSO", "CUBIERTO", "DESCARTADO")
 
 
 def one_line(value, limit: int) -> str:
-    text = " ".join(str(value or "").split())
-    if len(text) <= limit:
-        return text
-    return text[: max(0, limit - 1)] + "…"
+    return clean_untrusted_inline(value, limit)
 
 
 def columns(header: list[str]) -> dict[str, int]:
@@ -299,6 +300,50 @@ def build(campaign: Path) -> str:
     if last_cmds:
         lines += ["", "## ÚLTIMOS COMANDOS (no repetir)"]
         lines += [f"- {one_line(line[2:] if line.startswith('- ') else line, 400)}" for line in last_cmds]
+
+    checkpoint_path = campaign / "logs" / "AUTO_CHECKPOINT.json"
+    try:
+        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        checkpoint = None
+    if isinstance(checkpoint, dict) and checkpoint.get("kind") == "incomplete_checkpoint":
+        lines += [
+            "",
+            "## ÚLTIMO INTENTO INCOMPLETO (registro del harness, NO prueba éxito ni flags)",
+        ]
+        lines.append(
+            "- "
+            + clean_untrusted_inline(
+                "iter "
+                + str(checkpoint.get("iteration", "?"))
+                + " · "
+                + str(checkpoint.get("reason", "")),
+                200,
+            )
+        )
+        calls = checkpoint.get("last_calls")
+        if isinstance(calls, list):
+            for call in calls[:8]:
+                if not isinstance(call, dict):
+                    continue
+                cmd = clean_untrusted_inline(str(call.get("cmd", "")), 160)
+                out = clean_untrusted_inline(str(call.get("out", "")), 110)
+                if out:
+                    lines.append(f"- bash: {cmd} → {out}")
+                else:
+                    lines.append(f"- bash: {cmd}")
+        files_touched = checkpoint.get("files_touched")
+        if isinstance(files_touched, list) and files_touched:
+            joined = ", ".join(
+                str(item.get("path", ""))
+                for item in files_touched[:10]
+                if isinstance(item, dict)
+            )
+            if joined:
+                lines.append(
+                    "- Archivos locales tocados: "
+                    + clean_untrusted_inline(joined, 300)
+                )
 
     lines += [
         "",
