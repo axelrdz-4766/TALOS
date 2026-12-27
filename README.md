@@ -696,6 +696,16 @@ de `run.sh` escribe `logs/DECOY_ALERTS.json` y el digest muestra
 requiere doble opt-in: `proof_gate` en `strict` y
 `TALOS_DECOY_STRICT_BLOCK=1`.
 
+### Lecciones y playbooks futuros (`skill_forge.py`)
+
+`skill_forge.py` extrae lecciones candidatas de una campaña a borradores
+privados en `notes/proposed-playbooks/` (nunca escribe en
+`framework/playbooks/`, `AGENT.md` ni `PROMPT.md`) y las retira si su
+evidencia de soporte deja de ser `VERIFIED` o un artefacto entra en
+cuarentena. El flujo es `extract` → `status` → `evaluate` con un set de casos
+congelado (`cases.json`) → `export` de un `READY-*.md` saneado; la promoción a
+un playbook real siempre la hace una persona en un commit manual aparte.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con

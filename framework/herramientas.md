@@ -275,6 +275,7 @@ print(r["status"], r["ok"], r["evidence_record"])
 | `bench_suite.py` | benchmark A/B reproducible con HOME aislado | `python3 "$TALOS_ROOT/scripts/bench_suite.py" run --spec ~/benchmarks/spec.json --workdir ~/benchmarks/run-1` |
 | `jobs.py` | supervisor de túneles/listeners en segundo plano con limpieza segura | `python3 "$TALOS_ROOT/scripts/jobs.py" start --campaign "$PWD" --name <alias> --port <PUERTO> --keep -- <comando...>` |
 | `decoy_guard.py` | alertas anti-señuelo/fake wins desde E1 y hechos | `python3 "$TALOS_ROOT/scripts/decoy_guard.py" check --campaign "$PWD"` |
+| `skill_forge.py` | curaduría shadow de lecciones de playbook sin tocar runtime | `python3 "$TALOS_ROOT/scripts/skill_forge.py" extract --campaign "$PWD"` |
 
 `jobs.py start` es preferible a `&` manual para túneles/listeners: redirige
 salida a fichero, `stdin` a `/dev/null`, usa sesión propia y registra la
@@ -284,6 +285,16 @@ list --campaign "$PWD"` muestra activos y puertos; `stop --job <ID>` o `stop
 TTL vencido. Al salir de `run.sh`, `TALOS_JOBS_SUPERVISOR=on` (default)
 detiene los jobs registrados sin cambiar el exit code; `off` lo deja manual.
 Nunca se tocan procesos no registrados por `jobs.py`.
+
+Flujo de lecciones con `skill_forge.py` (sin LLM y sin tocar
+`framework/playbooks/` solo): `extract --campaign "$PWD"` crea borradores en
+`notes/proposed-playbooks/`; retira automáticamente una lección si su hecho
+de soporte deja de ser `VERIFIED` o si un artefacto entra en cuarentena
+compartida; `status` resume los estados; `evaluate --lesson <ID> --cases
+<cases.json>` exige 4–200 casos congelados y **cero regresiones** frente a los
+playbooks reales; `export --lesson <ID> --cases <cases.json>` solo funciona
+con `validated-shadow` y escribe `READY-<ID>.md` saneado para revisión humana.
+La promoción real a `framework/playbooks/` siempre es un commit manual.
 
 **Higiene al analizar artefactos descargados del target:** ejecutá los scripts
 Python locales de análisis con `python3 -I script.py` para evitar que módulos
