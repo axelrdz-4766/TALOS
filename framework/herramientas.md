@@ -245,3 +245,15 @@ print(r["status"], r["ok"], r["evidence_record"])
 - Códigos: `0` verificada, `1` rechazada o inconclusa, `2` argumento/credencial
   inválida, `3` pausa anti-lockout, `4` fuera de alcance, `5` herramienta
   ausente. Los resultados quedan sin secreto en `logs/cred-test.jsonl`.
+
+## Verificadores deterministas `scripts/proof_check.py`
+
+- `python3 scripts/proof_check.py ssti --campaign <caja> --url http://<IP>/ --param q [--engine jinja2]`
+  compara dos baselines, exige marcador reflejado y dos productos aritméticos
+  distintos (uno repetido) tras quitar reflejos del payload.
+- `timing --payload-template '1 AND SLEEP({delay})' --sleep-short 2 --sleep-long 5`
+  intercala controles (`delay=0`) con dosis corta/larga y evalúa medianas.
+- `lfi --param p --value ../../etc/passwd --baseline-value noexiste123 --expect-contains 'root:x:0:0:'`
+  exige dos pruebas contra dos baselines idénticos que no contengan el literal.
+- Cada petición queda como expediente E1; el resumen JSON en `notes/verify/`
+  se re-verifica desde los bodies en disco con `verify_summary_file`.

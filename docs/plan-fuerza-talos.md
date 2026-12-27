@@ -296,7 +296,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 - [x] **C-14** — `f6-inventory` v2 con `systemctl show` de seguridad y `== F6 CANDIDATES ==`. Sin dependencias nuevas (independiente dentro del orden lineal).
 - [x] **C-15** — Navegador headless `browser_probe.py` (`map` y `xss-probe` con nonce interno y scope en subrecursos). Depende de: **C-10**, **C-11**, **C-12**.
 - [x] **C-16** — Prueba de credenciales sin secretos en argv `cred_test.py` (SSH `SSH_ASKPASS`, HTTP redactado, lockout y muestreo `sample`). Depende de: **C-09**, **C-12**.
-- [ ] **C-17** — Verificadores deterministas `proof_check.py` (timing intercalado, SSTI anti-reflejo, diferencial LFI/authz con roles y expedientes E1). Depende de: **C-12**.
+- [x] **C-17** — Verificadores deterministas `proof_check.py` (timing intercalado, SSTI anti-reflejo, diferencial LFI/authz con roles y expedientes E1). Depende de: **C-12**.
 - [ ] **C-18** — `proof_gate` modo `strict` (coherencia semántica de prueba y PoC), retest `clean_room.py` y superficie no probada al cierre. Depende de: **C-17**.
 
 **Bloque D — Salud del target, diversidad de modelos y paralelismo adjudicado**

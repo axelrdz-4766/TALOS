@@ -329,3 +329,17 @@ se publican sin pasar por la exportación redactada. Un hecho que los use cita
   incluye intentos bloqueados; `ANALYSIS.md` ya descuenta bloqueos y exentas.
 - `logs/pi-*.jsonl` asocia cada `tool_execution_start` con su `end` por
   `toolCallId`; un `end` bloqueado por el guard no suma tiempo ni errores.
+
+## Resumen de `proof_check.py` (`notes/verify/*.json`)
+
+- Campos: `schema_version` (1), `tool` (`proof_check.py`), `subcommand`
+  (`ssti|timing|lfi`), `ts`, `target` (`url`, `method`, `param`), `verdict`
+  (`CONFIRMED|INCONCLUSIVE|REFUTED`), `reason`, `metrics`, `proof_rule`
+  (parámetros machine-checkable) y `observations`.
+- Cada observación: `role` (`baseline|proof|ctrl|short|long`), `label`,
+  `evidence_id`, `evidence_dir`, `record_sha256`, `body_sha256`, `status`,
+  `elapsed_ms`, `matched`, `sent_value` y `excerpt`.
+- `verify_summary_file(summary, campaign)` verifica cada bundle E1 con
+  `verify_record`, comprueba hashes de `record.json`/`response.body`, confirma
+  que `sent_value` viajó en el request y **recalcula** el veredicto desde los
+  bodies reales; un `verdict` editado a mano no pasa.
