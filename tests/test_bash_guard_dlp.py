@@ -121,6 +121,7 @@ console.log(JSON.stringify(out));
             "TALOS_EXTRA_READ_ROOTS": "",
             "WORDLISTS": "",
             "TALOS_BASH_SANDBOX": "off",
+            "TALOS_LANDLOCK": "off",
             "TALOS_YOLO": "0",
             "DUMMY_TEST_API_KEY": "Zx9Qw8Er7Ty6Ui5Op4",
             "TALOS_DLP_GUARD": "enforce",

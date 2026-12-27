@@ -279,7 +279,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 - [x] **C-01** — Política de rutas y de archivos de control en `bash-guard.ts`. Sin dependencias.
 - [x] **C-02** — DLP de secretos del operador en `bash-guard.ts` y regla anti-key en `check-sanitized.sh`. Depende de: **C-01**.
 - [x] **C-03** — Integridad del código del harness durante el run y cuarentena sincrónica compartida. Depende de: **C-01**.
-- [ ] **C-04** — Sandbox de ficheros Landlock sin root (`off|auto|required`) con `EXEC` negado a artefactos de loot. Sin dependencias nuevas.
+- [x] **C-04** — Sandbox de ficheros Landlock sin root (`off|auto|required`) con `EXEC` negado a artefactos de loot. Sin dependencias nuevas.
 - [ ] **C-05** — Auto-checkpoint determinista de iteraciones incompletas y escape anti-spoofing en digest. Sin dependencias nuevas.
 - [ ] **C-06** — Telemetría real en `analyze.py`: ejecutados vs bloqueados vs exentos de estado. Depende de: **C-05** (`campaign_lib.py` compartido).
 

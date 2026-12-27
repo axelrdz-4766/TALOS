@@ -666,6 +666,14 @@ config/        ejemplos de models.json/settings.json de Pi y harness.env
   tus privilegios y no es una sandbox.
 - `TALOS_BASH_SANDBOX=bwrap` agrega un sandbox opcional de filesystem
   (bubblewrap); no es obligatorio ni reemplaza el aislamiento de la VM.
+- `TALOS_LANDLOCK=auto|required` agrega un sandbox de ficheros Landlock del
+  kernel (Linux, sin root) heredado por todos los procesos descendientes:
+  `notes/` y `loot/` quedan escribibles pero **sin EXECUTE**; solo `work_exec/`
+  y las rutas de solo lectura conservan EXECUTE. En `required` un fallo de
+  Landlock corta el comando con código 69 sin ejecutarlo; en `auto` avisa y
+  sigue. Landlock controla **ficheros, no red** (el scope de red sigue en
+  `bash-guard`), y no restringe `stat`/`chmod`/`access`. No ejecutes binarios
+  del target desde `work_exec/` sin un sandbox externo.
 - Nunca subas `campaigns/`, `loot/`, `logs/`, `harness.env` ni claves.
 - No se publican flags ni soluciones paso a paso de máquinas activas; la
   evidencia se anonimiza hasta su retiro.

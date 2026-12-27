@@ -68,11 +68,19 @@ class BashGuardFsSourceTests(unittest.TestCase):
             "cuarentena compartida",
             "quarantine.json",
             "TALOS_QUARANTINE_GUARD",
+            "TALOS_LANDLOCK",
+            "landlock_exec.py",
         ):
             self.assertIn(token, source)
         run_text = RUN.read_text(encoding="utf-8")
-        for token in ("harness_integrity.py", "INTEGRIDAD_HARNESS"):
+        for token in (
+            "harness_integrity.py",
+            "INTEGRIDAD_HARNESS",
+            "TALOS_LANDLOCK",
+        ):
             self.assertIn(token, run_text)
+        self.assertRegex(run_text, r"CONFIG_VARS\+=\([^)]*TALOS_LANDLOCK")
+        self.assertRegex(run_text, r"export[^\n]*TALOS_LANDLOCK")
 
 
 @unittest.skipUnless(RUNTIME is not None, "requiere Pi (jiti) y Node instalados")
@@ -152,6 +160,7 @@ for (const scenario of scenarios) {{
     results.push({{
       blocked: Boolean(result && result.block),
       reason: result && result.reason ? result.reason : "",
+      command: call.input.command ?? "",
     }});
   }}
   out[scenario.id] = results;
@@ -171,6 +180,7 @@ console.log(JSON.stringify(out));
             "TALOS_ALLOW_HINT_CMD": "",
             "WORDLISTS": "",
             "TALOS_BASH_SANDBOX": "off",
+            "TALOS_LANDLOCK": "off",
             "TALOS_YOLO": "0",
             "TALOS_UNTRUSTED_BOUNDARY": "1",
         }
@@ -683,6 +693,30 @@ console.log(JSON.stringify(out));
             self.assertTrue(out[name][0]["blocked"], name)
             self.assertIn("cuarentena", out[name][0]["reason"], name)
         self.assertFalse(out["bash_normal"][0]["blocked"])
+
+    def test_landlock_wrapper_is_applied_to_bash_command(self) -> None:
+        _tmp, root, _fake_home, repo_fake = self._world()
+        scenarios = [
+            {
+                "id": "bash_ll",
+                "calls": [
+                    {"toolName": "bash", "input": {"command": "echo hi"}}
+                ],
+            }
+        ]
+        out = self._run_scenarios(
+            root,
+            repo_fake,
+            scenarios,
+            {
+                "TALOS_LANDLOCK": "auto",
+                "TALOS_LANDLOCK_TEST_FORCE_UNAVAILABLE": "1",
+            },
+        )
+        self.assertFalse(out["bash_ll"][0]["blocked"])
+        command = out["bash_ll"][0]["command"]
+        self.assertIn("landlock_exec.py", command)
+        self.assertIn("echo hi", command)
 
 
 if __name__ == "__main__":

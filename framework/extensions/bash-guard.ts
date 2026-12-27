@@ -85,6 +85,10 @@ const SANDBOX_WRAPPER =
   process.env.TALOS_SANDBOX_WRAPPER ||
   resolve(process.env.TALOS_ROOT ?? process.cwd(), "tools", "sandbox-exec");
 const YOLO = (process.env.TALOS_YOLO ?? "0").trim() === "1";
+const LANDLOCK_MODE_RAW = (process.env.TALOS_LANDLOCK ?? "off").trim().toLowerCase();
+const LANDLOCK_MODE = ["off", "auto", "required"].includes(LANDLOCK_MODE_RAW)
+  ? LANDLOCK_MODE_RAW
+  : "off";
 const FS_POLICY_RAW = (process.env.TALOS_FS_POLICY ?? "enforce").trim().toLowerCase();
 const FS_POLICY: "enforce" | "warn" | "off" =
   FS_POLICY_RAW === "warn" || FS_POLICY_RAW === "off" ? FS_POLICY_RAW : "enforce";
@@ -1447,6 +1451,23 @@ export default function (pi: ExtensionAPI) {
         );
       }
 
+      if (LANDLOCK_MODE !== "off") {
+        const rootDir = process.env.TALOS_ROOT ?? "";
+        const llExec = resolve(rootDir, "scripts", "landlock_exec.py");
+        const inner = [
+          "python3",
+          llExec,
+          "--cwd",
+          process.cwd(),
+          ...(LANDLOCK_MODE === "auto" ? ["--fallback-on-unavailable"] : []),
+          "-c",
+          command,
+        ]
+          .map(shellQuote)
+          .join(" ");
+        event.input.command = inner;
+      }
+
       if (BASH_SANDBOX === "bwrap") {
         if (!existsSync(SANDBOX_WRAPPER)) {
           return blockReason(
@@ -1454,7 +1475,9 @@ export default function (pi: ExtensionAPI) {
               "Desactivá TALOS_BASH_SANDBOX o apuntá TALOS_SANDBOX_WRAPPER a tools/sandbox-exec.",
           );
         }
-        event.input.command = `${shellQuote(SANDBOX_WRAPPER)} ${shellQuote(command)}`;
+        event.input.command = `${shellQuote(SANDBOX_WRAPPER)} ${shellQuote(
+          String(event.input.command ?? command)
+        )}`;
       }
 
       const cap = Math.max(1, Math.min(BASH_TIMEOUT, remaining - TOOL_RESERVE));
@@ -1499,6 +1522,26 @@ export default function (pi: ExtensionAPI) {
           text.slice(-tail);
         const nonText = content.filter((block) => block.type !== "text");
         content = [{ type: "text", text: cut }, ...nonText] as typeof content;
+        changed = true;
+      }
+    }
+
+    if (LANDLOCK_MODE === "required" && isBashToolResult(event)) {
+      const text = content
+        .filter((block) => block.type === "text")
+        .map((block) => (block.type === "text" ? block.text : ""))
+        .join("\n");
+      if (text.includes("TALOS_LANDLOCK_UNAVAILABLE")) {
+        content = [
+          {
+            type: "text",
+            text:
+              "\n[AVISO TALOS] TALOS_LANDLOCK=required no pudo aislar este comando: " +
+              "NO se ejecutó (fail-closed, código 69). No reintentar la misma llamada; " +
+              "informar al operador o usar vías sin bash.\n",
+          },
+          ...content,
+        ] as typeof content;
         changed = true;
       }
     }
