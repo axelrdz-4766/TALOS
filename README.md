@@ -595,6 +595,13 @@ requisito de root. Además exige `## Superficie no probada` en `FINDINGS.md`
 con los activos `SIN_PROBAR`/`EN_CURSO`. Con `TALOS_PROOF_RETEST=1` (solo
 `strict`) se re-ejecuta un spec `.clean-room.json` con control negativo
 (`scripts/clean_room.py`) antes de aceptar la prueba.
+`TALOS_TARGET_HEALTH=safe` sondea deterministamente los primeros puertos TCP de
+`ASSETS.md` y bloquea con `TARGET_UNHEALTHY` si todos fallan (pausa
+`TALOS_TARGET_HEALTH_BACKOFF`, se reanuda al recuperarse); el sondeo es local,
+TCP handshake y `GET` opcional acotado a `TARGET.md`. `TALOS_GATE_REOPEN_MAX`
+(default 3, `0` desactiva) corta bucles de reapertura de gates por el mismo
+motivo sin ningún `VERIFIED` nuevo: `logs/gate-reopen-state.json` guarda el
+contador por firma de review.
 
 ## Contexto compacto por iteración
 

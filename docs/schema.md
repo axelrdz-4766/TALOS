@@ -348,3 +348,7 @@ se publican sin pasar por la exportación redactada. Un hecho que los use cita
   `TALOS_PROOF_RETEST=1` re-ejecuta un spec `.clean-room.json`.
 - `logs/clean-room-ultimo.json` y `logs/clean-room.jsonl` guardan el último
   retest (veredicto `reproduced`/`not_reproduced`/`invalid_spec`).
+- `logs/TARGET_HEALTH.json` guarda `state` (`HEALTHY|DEGRADED|UNKNOWN`),
+  `reasons`, `checked` y `ts` de la última sonda TCP/HTTP.
+- `logs/gate-reopen-state.json` (`version:1`, `by_key`) cuenta reaperturas
+  estériles por firma de review y su último conteo de `VERIFIED`.

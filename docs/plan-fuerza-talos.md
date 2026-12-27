@@ -300,7 +300,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 - [x] **C-18** — `proof_gate` modo `strict` (coherencia semántica de prueba y PoC), retest `clean_room.py` y superficie no probada al cierre. Depende de: **C-17**.
 
 **Bloque D — Salud del target, diversidad de modelos y paralelismo adjudicado**
-- [ ] **C-19** — Salud determinista del target (`target_health.py`) y freno anti-bucle de reaperturas sin VERIFIED nuevo. Depende de: **C-05** (integración `run.sh` posterior al checkpoint; orden lineal lo garantiza).
+- [x] **C-19** — Salud determinista del target (`target_health.py`) y freno anti-bucle de reaperturas sin VERIFIED nuevo. Depende de: **C-05** (integración `run.sh` posterior al checkpoint; orden lineal lo garantiza).
 - [ ] **C-20** — Revisión/escalado por estancamiento productivo (`stagnation_review.py`, `STUCK_PLANNER.md`) y rechazo en V1 oficial. Depende de: **C-03**, **C-07**, **C-10**.
 - [ ] **C-21** — Model alloys opt-in por iteración (`model_alloy.py`) y rechazo en V1 oficial. Depende de: **C-20** (`v1_preflight.py` compartido; orden lineal).
 - [ ] **C-22** — Paquete y ejecución aislada de ramas (`branch_packet.py`, `branch_runner.py` con reaper `/proc`). Depende de: **C-01**, **C-03**, **C-08**, **C-20**.

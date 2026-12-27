@@ -95,7 +95,7 @@ PYEOF
 }
 CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES TALOS_ROOT_SVC_GATE TALOS_PROOF_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
 CONFIG_VARS+=(TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTION TALOS_NOPROG_EXHAUST_ACTION TALOS_HYPOTHESIS_MAX_AGE TALOS_LLM_IDLE_TIMEOUT TALOS_TRANSIENT_RETRIES TALOS_PIVOT_MAX)
-CONFIG_VARS+=(TALOS_PROFILE TALOS_FS_POLICY TALOS_EXTRA_READ_ROOTS TALOS_LANDLOCK TALOS_DIGEST_MAX_CHARS TALOS_PROOF_RETEST)
+CONFIG_VARS+=(TALOS_PROFILE TALOS_FS_POLICY TALOS_EXTRA_READ_ROOTS TALOS_LANDLOCK TALOS_DIGEST_MAX_CHARS TALOS_PROOF_RETEST TALOS_TARGET_HEALTH TALOS_TARGET_HEALTH_BACKOFF TALOS_GATE_REOPEN_MAX)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -187,6 +187,9 @@ TALOS_RECON_AUTO_MAX_BASES="${TALOS_RECON_AUTO_MAX_BASES:-5}"
 TALOS_ROOT_SVC_GATE="${TALOS_ROOT_SVC_GATE:-auto}"
 TALOS_PROOF_GATE="${TALOS_PROOF_GATE:-warn}"
 TALOS_PROOF_RETEST="${TALOS_PROOF_RETEST:-0}"
+TALOS_TARGET_HEALTH="${TALOS_TARGET_HEALTH:-off}"
+TALOS_TARGET_HEALTH_BACKOFF="${TALOS_TARGET_HEALTH_BACKOFF:-15}"
+TALOS_GATE_REOPEN_MAX="${TALOS_GATE_REOPEN_MAX:-3}"
 TALOS_SCOPE_AUTOPROMOTE="${TALOS_SCOPE_AUTOPROMOTE:-off}"
 TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
 TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
@@ -214,7 +217,7 @@ export TALOS_TOOL_POLICY
 export TALOS_RECON_GATE
 export TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES
 export TALOS_ROOT_SVC_GATE
-export TALOS_PROOF_GATE TALOS_PROOF_RETEST
+export TALOS_PROOF_GATE TALOS_PROOF_RETEST TALOS_TARGET_HEALTH TALOS_TARGET_HEALTH_BACKOFF TALOS_GATE_REOPEN_MAX
 export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_LANDLOCK
@@ -338,6 +341,8 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_RECON_AUTO_TIMEOUT, TALOS_RECON_AUTO_MAX_BASES,
            TALOS_ROOT_SVC_GATE (auto|warn|enforce|off),
            TALOS_PROOF_GATE (warn|enforce|strict|off), TALOS_PROOF_RETEST (0|1),
+           TALOS_TARGET_HEALTH (off|safe), TALOS_TARGET_HEALTH_BACKOFF,
+           TALOS_GATE_REOPEN_MAX,
            TALOS_SCOPE_AUTOPROMOTE (off|safe),
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN,
@@ -584,6 +589,24 @@ if [ "$DRY_RUN" -eq 0 ]; then
     echo "ERROR: no se pudo generar el manifiesto de integridad del harness (ver $LOG)" >&2
     exit 1
   fi
+fi
+
+if [ "$DRY_RUN" -eq 0 ] && [ "${TALOS_TARGET_HEALTH:-off}" = "safe" ]; then
+  resume_status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  resume_blockers=$(grep -m1 '^BLOCKERS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  case "${resume_blockers:-}" in
+    TARGET_UNHEALTHY*)
+      if [ "${resume_status:-}" = "BLOCKED" ]; then
+        th_resume_rc=0
+        python3 "$REPO_ROOT/scripts/target_health.py" check "$campaign" --timeout 3 >/dev/null 2>>"$LOG" || th_resume_rc=$?
+        if [ "$th_resume_rc" -ne 3 ]; then
+          python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "RUNNING"
+          python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS ""
+          log "TARGET: recuperado tras BLOCKED por TARGET_UNHEALTHY; reanudando RUNNING"
+        fi
+      fi
+      ;;
+  esac
 fi
 
 if [ "$DRY_RUN" -eq 0 ] && [ "$YOLO" -eq 1 ]; then
@@ -834,6 +857,28 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       break
       ;;
   esac
+
+  if [ "${TALOS_TARGET_HEALTH:-off}" = "safe" ]; then
+    th_rc=0
+    python3 "$REPO_ROOT/scripts/target_health.py" check "$campaign" --timeout 3 >/dev/null 2>>"$LOG" || th_rc=$?
+    if [ "$th_rc" -eq 3 ]; then
+      th_backoff="${TALOS_TARGET_HEALTH_BACKOFF:-0}"
+      case "$th_backoff" in ''|*[!0-9]*) th_backoff=0 ;; esac
+      if [ "$th_backoff" -gt 0 ]; then sleep "$th_backoff"; fi
+      th_rc=0
+      python3 "$REPO_ROOT/scripts/target_health.py" check "$campaign" --timeout 3 >/dev/null 2>>"$LOG" || th_rc=$?
+      if [ "$th_rc" -eq 3 ]; then
+        th_reasons=$(python3 -c 'import json,sys; print("; ".join(str(x) for x in json.load(open(sys.argv[1])).get("reasons", []))[:160])' "$campaign/logs/TARGET_HEALTH.json" 2>/dev/null || echo desconocido)
+        printf '%s | target_health=DEGRADED motivo=%s\n' "$(date -Is)" "$th_reasons" >> "$RUNMETA"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "TARGET_UNHEALTHY ($th_reasons)"
+        log "TARGET: DEGRADED ($th_reasons). STATUS=BLOCKED (TARGET_UNHEALTHY)."
+        break
+      elif [ "$th_rc" -ne 0 ]; then
+        log "AVISO: target_health.py devolvió rc=$th_rc; se continúa"
+      fi
+    fi
+  fi
 
   prompt_file=$(mktemp)
   close_iteration=0
@@ -1323,9 +1368,26 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     fi
   fi
 
+  pre_gate_status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  pre_gate_phase=$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
   run_recon_gate || true
   run_root_svc_gate || true
   run_proof_gate || true
+  post_gate_status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  post_gate_phase=$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  gr_rc=0
+  python3 "$REPO_ROOT/scripts/gate_reopen_guard.py" post-gates \
+    --campaign "$campaign" --pre-status "${pre_gate_status:-}" \
+    --post-status "${post_gate_status:-}" --pre-phase "${pre_gate_phase:-}" \
+    --post-phase "${post_gate_phase:-}" >>"$LOG" 2>&1 || gr_rc=$?
+  if [ "$gr_rc" -eq 10 ]; then
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+    python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "GATE_REOPEN_LOOP (reaperturas estériles sin VERIFIED nuevo)"
+    log "GATE: bucle de reaperturas estériles sin VERIFIED nuevo; STATUS=BLOCKED (GATE_REOPEN_LOOP)."
+    break
+  elif [ "$gr_rc" -ne 0 ]; then
+    log "AVISO: gate_reopen_guard.py devolvió rc=$gr_rc"
+  fi
 done
 
 status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
