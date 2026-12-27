@@ -82,6 +82,13 @@ def check_v1_config(
     planner = str(environ.get("TALOS_PLANNER_WORKER", "") or "").strip().lower()
     if planner in {"1", "true", "yes", "on"}:
         errors.append("V1 oficial requiere planner/worker desactivado")
+    stag_model = str(environ.get("TALOS_STAGNATION_MODEL", "") or "").strip()
+    swap_raw = str(environ.get("TALOS_STAGNATION_SWAP", "0") or "0").strip().lower()
+    if stag_model or swap_raw in {"1", "true", "yes", "on"}:
+        errors.append(
+            "V1 oficial requiere modelo único sin escalado por estancamiento "
+            "(TALOS_STAGNATION_MODEL vacío y TALOS_STAGNATION_SWAP=0)"
+        )
 
     fresh_start = not (campaign / "logs" / "v1-run.json").is_file()
     commit = ""

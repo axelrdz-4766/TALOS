@@ -96,6 +96,7 @@ PYEOF
 CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAIN MAX_ITERS ITER_TIMEOUT AUTONOMY CAMPAIGNS_DIR WORDLISTS PI_TOOL_OUTPUT_CHARS TALOS_BASH_TIMEOUT TALOS_TOOL_RESERVE TALOS_MAX_TOOL_CALLS TALOS_TOOL_WARN_AT TALOS_BASH_RESULT_CHARS TALOS_NO_PROGRESS_WARN TALOS_NO_PROGRESS_BLOCK TALOS_FAMILY_FAILS TALOS_CAMPAIGN_BUDGET_TOKENS TALOS_CAMPAIGN_BUDGET_USD TALOS_CAMPAIGN_WARN_PCT TALOS_UNTRUSTED_BOUNDARY TALOS_TOOL_POLICY TALOS_RECON_GATE TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES TALOS_ROOT_SVC_GATE TALOS_PROOF_GATE TALOS_BASH_SANDBOX TALOS_SANDBOX_NET TALOS_SCOPE_AUTOPROMOTE TALOS_PLANNER_WORKER TALOS_PLANNER_CHAIN TALOS_WORKER_CHAIN TALOS_PLANNER_MAX_CHARS)
 CONFIG_VARS+=(TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTION TALOS_NOPROG_EXHAUST_ACTION TALOS_HYPOTHESIS_MAX_AGE TALOS_LLM_IDLE_TIMEOUT TALOS_TRANSIENT_RETRIES TALOS_PIVOT_MAX)
 CONFIG_VARS+=(TALOS_PROFILE TALOS_FS_POLICY TALOS_EXTRA_READ_ROOTS TALOS_LANDLOCK TALOS_DIGEST_MAX_CHARS TALOS_PROOF_RETEST TALOS_TARGET_HEALTH TALOS_TARGET_HEALTH_BACKOFF TALOS_GATE_REOPEN_MAX)
+CONFIG_VARS+=(TALOS_STAGNATION_MODEL TALOS_STAGNATION_PROVIDER TALOS_STAGNATION_AFTER TALOS_STAGNATION_COOLDOWN TALOS_STAGNATION_TIMEOUT TALOS_STAGNATION_MAX_CHARS TALOS_STAGNATION_SWAP)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -190,6 +191,13 @@ TALOS_PROOF_RETEST="${TALOS_PROOF_RETEST:-0}"
 TALOS_TARGET_HEALTH="${TALOS_TARGET_HEALTH:-off}"
 TALOS_TARGET_HEALTH_BACKOFF="${TALOS_TARGET_HEALTH_BACKOFF:-15}"
 TALOS_GATE_REOPEN_MAX="${TALOS_GATE_REOPEN_MAX:-3}"
+TALOS_STAGNATION_MODEL="${TALOS_STAGNATION_MODEL:-}"
+TALOS_STAGNATION_PROVIDER="${TALOS_STAGNATION_PROVIDER:-}"
+TALOS_STAGNATION_AFTER="${TALOS_STAGNATION_AFTER:-2}"
+TALOS_STAGNATION_COOLDOWN="${TALOS_STAGNATION_COOLDOWN:-2}"
+TALOS_STAGNATION_TIMEOUT="${TALOS_STAGNATION_TIMEOUT:-300}"
+TALOS_STAGNATION_MAX_CHARS="${TALOS_STAGNATION_MAX_CHARS:-4000}"
+TALOS_STAGNATION_SWAP="${TALOS_STAGNATION_SWAP:-0}"
 TALOS_SCOPE_AUTOPROMOTE="${TALOS_SCOPE_AUTOPROMOTE:-off}"
 TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
 TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
@@ -218,6 +226,7 @@ export TALOS_RECON_GATE
 export TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECON_AUTO_MAX_BASES
 export TALOS_ROOT_SVC_GATE
 export TALOS_PROOF_GATE TALOS_PROOF_RETEST TALOS_TARGET_HEALTH TALOS_TARGET_HEALTH_BACKOFF TALOS_GATE_REOPEN_MAX
+export TALOS_STAGNATION_MODEL TALOS_STAGNATION_PROVIDER TALOS_STAGNATION_AFTER TALOS_STAGNATION_COOLDOWN TALOS_STAGNATION_TIMEOUT TALOS_STAGNATION_MAX_CHARS TALOS_STAGNATION_SWAP
 export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_LANDLOCK
@@ -343,6 +352,10 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_PROOF_GATE (warn|enforce|strict|off), TALOS_PROOF_RETEST (0|1),
            TALOS_TARGET_HEALTH (off|safe), TALOS_TARGET_HEALTH_BACKOFF,
            TALOS_GATE_REOPEN_MAX,
+           TALOS_STAGNATION_MODEL (vacío=off), TALOS_STAGNATION_PROVIDER,
+           TALOS_STAGNATION_AFTER, TALOS_STAGNATION_COOLDOWN,
+           TALOS_STAGNATION_TIMEOUT, TALOS_STAGNATION_MAX_CHARS,
+           TALOS_STAGNATION_SWAP (0|1),
            TALOS_SCOPE_AUTOPROMOTE (off|safe),
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN,
@@ -880,6 +893,12 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     fi
   fi
 
+  if [ -n "${TALOS_STAGNATION_MODEL:-}" ] && [ "$DRY_RUN" -eq 0 ]; then
+    python3 "$REPO_ROOT/scripts/stagnation_review.py" check-or-run \
+      --campaign "$campaign" --iter "$i" --model "$TALOS_STAGNATION_MODEL" \
+      >>"$LOG" 2>&1 || log "AVISO: falló revisión por estancamiento (sigue worker)"
+  fi
+
   prompt_file=$(mktemp)
   close_iteration=0
   reject_this=0
@@ -989,6 +1008,17 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     mv "$prompt_file.stuck" "$prompt_file"
     rm -f "$campaign/logs/STUCK_REVIEW.md"
     log "NO-PROGRESO: revisión de cobertura agregada al prompt de la iteración $i"
+  fi
+
+  if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ] && [ -s "$campaign/logs/STAGNATION_REVIEW.md" ]; then
+    stagnation_marker=""
+    IFS= read -r stagnation_marker < "$campaign/logs/STAGNATION_REVIEW.md" || true
+    if [ "$stagnation_marker" = "<!-- iter: $i -->" ]; then
+      { echo "# REVISIÓN DE ESTANCAMIENTO (crítico read-only — propuesta, no evidencia de éxito)"; printf '\n\n'; cat "$campaign/logs/STAGNATION_REVIEW.md"; printf '\n\n'; cat "$prompt_file"; } > "$prompt_file.stag"
+      mv "$prompt_file.stag" "$prompt_file"
+      log "ESTANCAMIENTO: revisión crítica agregada al prompt de la iteración $i"
+    fi
+    rm -f "$campaign/logs/STAGNATION_REVIEW.md"
   fi
 
   if [ "$reject_this" -eq 0 ] && [ "$close_iteration" -eq 0 ]; then
@@ -1149,7 +1179,26 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
   stamp=$(date +%Y%m%d-%H%M%S)
   worker_role=""
   [ "$PLANNER_WORKER_ENABLED" -eq 1 ] && worker_role="worker"
-  attempt_total=${#LLM_CHAIN[@]}
+  ATTEMPT_CHAIN=("${LLM_CHAIN[@]}")
+  if [ -f "$campaign/logs/stagnation-next-model.json" ]; then
+    swap_out=$(python3 "$REPO_ROOT/scripts/stagnation_review.py" take-swap --campaign "$campaign" 2>>"$LOG" || true)
+    if [ -n "$swap_out" ]; then
+      swap_provider="${swap_out%%$'\t'*}"
+      swap_model="${swap_out#*$'\t'}"
+      swap_pair="${swap_provider}"$'\t'"${swap_model}"
+      new_chain=("$swap_pair")
+      for pair in "${LLM_CHAIN[@]}"; do
+        [ "$pair" = "$swap_pair" ] && continue
+        new_chain+=("$pair")
+      done
+      ATTEMPT_CHAIN=("${new_chain[@]}")
+      if [ -n "${RUNMETA:-}" ]; then
+        printf '%s | stagnation_swap model=%s/%s\n' "$(date -Is)" "$swap_provider" "$swap_model" >> "$RUNMETA"
+      fi
+      log "ESTANCAMIENTO: swap de un solo uso -> $swap_provider/$swap_model (primer intento de esta iteración)"
+    fi
+  fi
+  attempt_total=${#ATTEMPT_CHAIN[@]}
   transient_used=0
   stop_during_retry=0
   attempt=0
@@ -1171,7 +1220,7 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
     last_failure_reason=""
     pi_failed=0
 
-    for pair in "${LLM_CHAIN[@]}"; do
+    for pair in "${ATTEMPT_CHAIN[@]}"; do
       attempt=$((attempt + 1))
       attempt_provider="${pair%%$'\t'*}"
       attempt_model="${pair#*$'\t'}"
@@ -1212,7 +1261,7 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       fi
 
       if [ -n "$reason" ] && [ "$attempt" -lt "$attempt_total" ]; then
-        next_pair="${LLM_CHAIN[$attempt]}"
+        next_pair="${ATTEMPT_CHAIN[$attempt]}"
         next_provider="${next_pair%%$'\t'*}"
         next_model="${next_pair#*$'\t'}"
         log "MODELO: iter $i intento $attempt/$attempt_total $attempt_provider/$attempt_model falló ($reason); failover -> $next_provider/$next_model"

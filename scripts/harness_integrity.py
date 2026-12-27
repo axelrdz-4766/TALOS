@@ -20,6 +20,7 @@ WATCHED_GLOBS = (
     "framework/extensions/*.ts",
     "framework/AGENT.md",
     "framework/metodologia.md",
+    "framework/STUCK_PLANNER.md",
     "framework/templates/PROMPT.md",
 )
 

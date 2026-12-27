@@ -602,6 +602,12 @@ TCP handshake y `GET` opcional acotado a `TARGET.md`. `TALOS_GATE_REOPEN_MAX`
 (default 3, `0` desactiva) corta bucles de reapertura de gates por el mismo
 motivo sin ningún `VERIFIED` nuevo: `logs/gate-reopen-state.json` guarda el
 contador por firma de review.
+`TALOS_STAGNATION_MODEL` (vacío por defecto = off) activa una revisión
+read-only por estancamiento productivo tras `TALOS_STAGNATION_AFTER` (2)
+iteraciones sin avance, con cooldown `TALOS_STAGNATION_COOLDOWN` (2), timeout
+`TALOS_STAGNATION_TIMEOUT` (300) y tope `TALOS_STAGNATION_MAX_CHARS` (4000);
+`TALOS_STAGNATION_SWAP=1` rota el modelo primario del siguiente worker una
+sola vez. `TALOS_STAGNATION_PROVIDER` opcional; V1 oficial lo rechaza.
 
 ## Contexto compacto por iteración
 

@@ -216,6 +216,35 @@ class V1PreflightTests(unittest.TestCase):
         write_v1_marker(self.campaign, resumed, env)
         self.assertEqual(marker.read_bytes(), original)
 
+    def test_stagnation_escalation_rejected_and_defaults_pass(self) -> None:
+        env = valid_env()
+        env["TALOS_STAGNATION_MODEL"] = "otro-modelo"
+        result = check_v1_config(self.campaign, env, repo_root=self.git_root)
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            any("TALOS_STAGNATION_MODEL" in error for error in result["errors"])
+        )
+        env_swap = valid_env()
+        env_swap["TALOS_STAGNATION_MODEL"] = ""
+        env_swap["TALOS_STAGNATION_SWAP"] = "1"
+        result_swap = check_v1_config(
+            self.campaign, env_swap, repo_root=self.git_root
+        )
+        self.assertFalse(result_swap["ok"])
+        self.assertTrue(
+            any("TALOS_STAGNATION_MODEL" in error for error in result_swap["errors"])
+        )
+        default_env = valid_env()
+        default_env["TALOS_STAGNATION_MODEL"] = ""
+        default_env["TALOS_STAGNATION_SWAP"] = "0"
+        ok = check_v1_config(self.campaign, default_env, repo_root=self.git_root)
+        self.assertTrue(ok["ok"], ok["errors"])
+        write_v1_marker(self.campaign, ok, default_env)
+        resumed = check_v1_config(
+            self.campaign, default_env, repo_root=self.git_root
+        )
+        self.assertTrue(resumed["ok"], resumed["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()
