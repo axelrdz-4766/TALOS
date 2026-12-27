@@ -8,6 +8,8 @@ Full files remain the source of truth and the digest points to them.
 """
 from __future__ import annotations
 
+import os
+import re
 import sys
 import json
 from collections import Counter
@@ -31,6 +33,8 @@ MAX_HINTS = 3
 MAX_CMD_LINES = 3
 MAX_OPEN_ASSETS = 8
 MAX_PENDING_HYPOTHESES = 6
+MAX_ENTITY_ASSETS = 10
+MAX_FAMILIES = 8
 COVERAGE_ORDER = ("SIN_PROBAR", "EN_CURSO", "CUBIERTO", "DESCARTADO")
 
 
@@ -57,6 +61,62 @@ def read_table_safe(path: Path):
         return read_table(path)
     except Exception:
         return [], []
+
+
+_PROTECTED_HEADINGS = (
+    "## STATE (cabecera)",
+    "## INTENCIÓN(ES) OPEN",
+    "## PRESUPUESTO DE CAMPAÑA",
+    "## ÚLTIMO INTENTO INCOMPLETO",
+)
+
+
+def enforce_digest_limit(text: str, max_chars: int) -> str:
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    blocks = text.split("\n\n")
+
+    def heading(block: str) -> str:
+        stripped = block.lstrip()
+        return stripped.splitlines()[0] if stripped else ""
+
+    def protected(block: str) -> bool:
+        first = heading(block)
+        return any(first.startswith(item) for item in _PROTECTED_HEADINGS)
+
+    def droppable_order(block: str) -> int:
+        first = heading(block)
+        if "## FAMILIAS" in first:
+            return 0
+        if "## RESUMEN POR ACTIVO" in first:
+            return 1
+        if "## DEADENDS RECIENTES" in first:
+            return 2
+        if "## HECHOS" in first:
+            return 3
+        return 4
+
+    while len("\n\n".join(blocks)) > max_chars:
+        candidates = [
+            index
+            for index, block in enumerate(blocks)
+            if not protected(block) and len(block.splitlines()) > 1
+        ]
+        if not candidates:
+            break
+        index = min(
+            candidates,
+            key=lambda item: (droppable_order(blocks[item]), -item),
+        )
+        lines = blocks[index].splitlines()
+        blocks[index] = "\n".join(lines[:-1])
+    result = "\n\n".join(blocks)
+    if len(result) > max_chars:
+        suffix = "\n[...digest recortado por presupuesto...]"
+        if max_chars <= len(suffix):
+            return result[:max_chars]
+        result = result[: max_chars - len(suffix)] + suffix
+    return result
 
 
 def section(text: str, title: str) -> list[str]:
@@ -364,6 +424,147 @@ def build(campaign: Path) -> str:
                     + clean_untrusted_inline(joined, 300)
                 )
 
+    def _coverage_rank(row: list[str]) -> int:
+        coverage = cell(row, asset_index, "cobertura")
+        try:
+            return COVERAGE_ORDER.index(coverage)
+        except ValueError:
+            return len(COVERAGE_ORDER)
+
+    ranked_assets = sorted(
+        asset_rows,
+        key=lambda row: (_coverage_rank(row), cell(row, asset_index, "ID")),
+    )[:MAX_ENTITY_ASSETS]
+    if ranked_assets:
+        lines += [
+            "",
+            "## RESUMEN POR ACTIVO (memoria de sesiones anteriores — IDs de hechos)",
+        ]
+        for row in ranked_assets:
+            aid = cell(row, asset_index, "ID")
+            linked = set(re.findall(r"\bF-\d+\b", cell(row, asset_index, "hechos")))
+            if aid and aid not in {"—", "-"}:
+                pattern = re.compile(r"\b" + re.escape(aid) + r"\b")
+                for fact_row in fact_rows:
+                    if cell(fact_row, fact_index, "tag") != "VERIFIED":
+                        continue
+                    if pattern.search(cell(fact_row, fact_index, "hecho")):
+                        fid = cell(fact_row, fact_index, "ID")
+                        if fid:
+                            linked.add(fid)
+
+            def _fact_number(item: str) -> int:
+                try:
+                    return int(item.split("-", 1)[1])
+                except (ValueError, IndexError):
+                    return 10**9
+
+            ids = sorted(linked, key=_fact_number)
+            if len(ids) > 12:
+                ids_text = ",".join(ids[:12]) + f" (+{len(ids) - 12} más)"
+            else:
+                ids_text = ",".join(ids) if ids else "—"
+            tipo = clean_untrusted_inline(cell(row, asset_index, "tipo"), 30)
+            cobertura = clean_untrusted_inline(
+                cell(row, asset_index, "cobertura"), 20
+            )
+            valor = clean_untrusted_inline(cell(row, asset_index, "valor"), 60)
+            lines.append(
+                f"- {aid} [{tipo}, {cobertura}] {valor} · hechos: {ids_text}"
+            )
+
+    families: dict[str, dict] = {}
+    if "familia" in intent_index:
+        for row in intent_rows:
+            family = cell(row, intent_index, "familia")
+            if not family or family in {"—", "-"}:
+                continue
+            info = families.setdefault(
+                family,
+                {"total": 0, "dropped": 0, "done": 0, "open": 0, "ids": []},
+            )
+            info["total"] += 1
+            estado = cell(row, intent_index, "estado")
+            if estado == "DROPPED":
+                info["dropped"] += 1
+            elif estado == "DONE":
+                info["done"] += 1
+            elif estado == "OPEN":
+                info["open"] += 1
+            iid = cell(row, intent_index, "ID")
+            if iid:
+                info["ids"].append(iid)
+    if families:
+        failed_by_parent: dict[str, int] = {}
+        for fact_row in fact_rows:
+            if cell(fact_row, fact_index, "tag") != "FAILED":
+                continue
+            padre = cell(fact_row, fact_index, "padre")
+            failed_by_parent[padre] = failed_by_parent.get(padre, 0) + 1
+        family_rows = []
+        for family, info in families.items():
+            failed = sum(failed_by_parent.get(iid, 0) for iid in info["ids"])
+            tdi = min(
+                100,
+                15 * info["dropped"]
+                + 5 * failed
+                + (20 if info["open"] > 0 else 0),
+            )
+            family_rows.append((family, tdi, info, failed))
+        family_rows.sort(key=lambda item: (-item[1], item[0]))
+        lines += ["", "## FAMILIAS: INTENTOS Y DIFICULTAD (TDI)"]
+        for family, tdi, info, failed in family_rows[:MAX_FAMILIES]:
+            closed = info["done"] + info["dropped"]
+            lines.append(
+                f"- familia={clean_untrusted_inline(family, 60)} · TDI={tdi} · "
+                f"intents={closed}/{info['total']} "
+                f"(DROPPED={info['dropped']}, OPEN={info['open']}) · "
+                f"FAILED_facts={failed}"
+            )
+
+    if (campaign / "CREDENTIALS.md").is_file():
+        try:
+            from credentials import summary_for_digest
+
+            credential_lines = summary_for_digest(campaign, limit=6)
+        except Exception:
+            credential_lines = []
+        if credential_lines:
+            lines += ["", "## CREDENCIALES (solo referencias, sin secretos)"]
+            lines.extend(credential_lines)
+            lines.append(
+                "- Los valores de credenciales están fuera del prompt en ficheros "
+                "con permisos 0600; no los escribas en FACTS.md, comandos ni POSTMORTEM."
+            )
+
+    tools_ok = False
+    present_tool_lines: list[str] = []
+    missing_tool_names: list[str] = []
+    priority_missing_hints: tuple[str, ...] = ()
+    try:
+        from tool_caps import PRIORITY_MISSING_HINTS, capabilities_summary, get_caps
+
+        caps = get_caps(campaign, refresh=False)
+        present_tool_lines, missing_tool_names = capabilities_summary(
+            caps, max_missing=max(len(caps), 6)
+        )
+        priority_missing_hints = PRIORITY_MISSING_HINTS
+        tools_ok = True
+    except Exception:
+        tools_ok = False
+    if tools_ok:
+        lines += ["", "## HERRAMIENTAS OPCIONALES INSTALADAS"]
+        lines.extend(present_tool_lines[:12])
+        priority_missing = [
+            name
+            for name in priority_missing_hints
+            if name in missing_tool_names
+        ]
+        lines.append(
+            "- No instaladas en este host (no intentes invocarlas sin instalar): "
+            + (", ".join(priority_missing) if priority_missing else "ninguna")
+        )
+
     lines += [
         "",
         "## DETALLE COMPLETO",
@@ -373,7 +574,15 @@ def build(campaign: Path) -> str:
         "- Tablero: `BOARD-privesc-linux.md` / `BOARD-privesc-windows.md` si la fase es F5/F6.",
         "- Playbooks: `_playbooks/`.",
     ]
-    return "\n".join(lines)
+    try:
+        max_chars = int(
+            os.environ.get("TALOS_DIGEST_MAX_CHARS", "24000") or "24000"
+        )
+    except ValueError:
+        max_chars = 24000
+    if max_chars <= 0:
+        max_chars = 24000
+    return enforce_digest_limit("\n".join(lines), max_chars)
 
 
 def main() -> int:

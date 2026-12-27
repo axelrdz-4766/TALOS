@@ -375,6 +375,16 @@ guardia anti-lockout por `(principal, service)` con
 (`logs/cred-attempts.json`), y `validate.py` valida la tabla cuando existe.
 No versionees `loot/secrets/` ni `CREDENTIALS.md` con secretos.
 
+El **digest de contexto** incluye memoria por activo (IDs de hechos vinculados
+que pueden estar fuera de la ventana reciente), TDI por familia en
+`## FAMILIAS: INTENTOS Y DIFICULTAD (TDI)`, credenciales solo por ID sin
+secretos, y la sección `## HERRAMIENTAS OPCIONALES INSTALADAS` alimentada por
+`scripts/tool_caps.py` (cacheado una vez por arranque en
+`logs/tool-caps.json`, refrescable con `tool_caps.py list --refresh`). El
+tamaño del digest está acotado por `TALOS_DIGEST_MAX_CHARS` (default 24000):
+al excederlo se recortan primero las secciones prescindibles y nunca se cortan
+la cabecera de estado, la intención OPEN ni el presupuesto.
+
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
 (`TALOS_NO_PROGRESS_WARN`) escribe `logs/STUCK_REVIEW.md` y la antepone al

@@ -14,6 +14,7 @@ sys.path.insert(0, str(SCRIPTS))
 from campaign_budget import append_iteration, write_budget  # noqa: E402
 from campaign_lib import (  # noqa: E402
     ASSET_COLUMNS,
+    CRED_COLUMNS,
     DEADEND_COLUMNS,
     FACT_COLUMNS,
     HYPOTHESIS_COLUMNS,
@@ -308,6 +309,270 @@ class DigestTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertNotIn("Racha sin VERIFIED productivo", proc.stdout)
+
+    def test_enforce_digest_limit_keeps_state_header(self) -> None:
+        from context_digest import enforce_digest_limit
+
+        big = (
+            "## STATE (cabecera)\n- STATUS: RUNNING\n\n"
+            "## RESUMEN POR ACTIVO (memoria de sesiones anteriores — IDs de hechos)\n"
+            + "\n".join(
+                f"- A-{index:03d} [service, CUBIERTO] valor · hechos: F-001"
+                for index in range(500)
+            )
+            + "\n\n## FAMILIAS: INTENTOS Y DIFICULTAD (TDI)\n"
+            + "\n".join(
+                f"- familia=fam-{index} · TDI=50 · intents=1/1 "
+                "(DROPPED=0, OPEN=1) · FAILED_facts=0"
+                for index in range(500)
+            )
+            + "\n\n## DETALLE COMPLETO\n- x"
+        )
+        self.assertGreater(len(big), 60000)
+        result = enforce_digest_limit(big, 1500)
+        self.assertLessEqual(len(result), 1500)
+        self.assertIn("## STATE (cabecera)", result)
+        self.assertIn("STATUS: RUNNING", result)
+
+    def test_asset_memory_keeps_old_fact_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            facts = [
+                ["F-099", "VERIFIED", "activo A-001 observado", "cmd", "notes/x", "2026-01-01", "—"]
+            ]
+            for index in range(1, 17):
+                facts.append(
+                    [
+                        f"F-{index:03d}",
+                        "VERIFIED",
+                        f"hecho {index}",
+                        "cmd",
+                        "notes/x",
+                        "2026-01-01",
+                        "—",
+                    ]
+                )
+            (campaign / "FACTS.md").write_text(
+                "# FACTS\n\n" + render_table(FACT_COLUMNS, facts) + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "ASSETS.md").write_text(
+                "# ASSETS\n\n"
+                + render_table(
+                    ASSET_COLUMNS,
+                    [
+                        [
+                            "A-001",
+                            "service",
+                            "http://10.0.0.5:80",
+                            "—",
+                            "F-099",
+                            "notes/x",
+                            "CUBIERTO",
+                            "F-099",
+                            "—",
+                        ]
+                    ],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("## RESUMEN POR ACTIVO", proc.stdout)
+            asset_line = next(
+                line for line in proc.stdout.splitlines() if line.startswith("- A-001 ")
+            )
+            self.assertIn("F-099", asset_line)
+
+    def test_tools_section_from_cached_caps(self) -> None:
+        import json
+        from datetime import datetime
+
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            logs = campaign / "logs"
+            logs.mkdir(exist_ok=True)
+            caps = {
+                "version": 1,
+                "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "tools": {
+                    "katana": {
+                        "available": True,
+                        "path": "/usr/bin/katana",
+                        "command": ["/usr/bin/katana"],
+                        "hint": "",
+                    },
+                    "ghidra": {
+                        "available": False,
+                        "path": None,
+                        "command": [],
+                        "hint": "",
+                    },
+                },
+            }
+            (logs / "tool-caps.json").write_text(
+                json.dumps(caps), encoding="utf-8"
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("## HERRAMIENTAS OPCIONALES INSTALADAS", proc.stdout)
+            self.assertIn("katana", proc.stdout)
+            missing_line = next(
+                line
+                for line in proc.stdout.splitlines()
+                if line.startswith("- No instaladas en este host")
+            )
+            self.assertIn("ghidra", missing_line)
+
+    def test_family_tdi_orders_difficult_first(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            intents = [
+                [
+                    "I-001",
+                    "DROPPED",
+                    "F-001",
+                    "a",
+                    "c",
+                    "e",
+                    "no",
+                    "x",
+                    "2026-01-01",
+                    "fam-mala",
+                ],
+                [
+                    "I-002",
+                    "DROPPED",
+                    "F-001",
+                    "a",
+                    "c",
+                    "e",
+                    "no",
+                    "x",
+                    "2026-01-01",
+                    "fam-mala",
+                ],
+                [
+                    "I-003",
+                    "OPEN",
+                    "F-001",
+                    "a",
+                    "c",
+                    "e",
+                    "no",
+                    "x",
+                    "2026-01-01",
+                    "fam-mala",
+                ],
+                [
+                    "I-004",
+                    "OPEN",
+                    "F-001",
+                    "a",
+                    "c",
+                    "e",
+                    "no",
+                    "x",
+                    "2026-01-01",
+                    "fam-buena",
+                ],
+            ]
+            facts = [
+                ["F-001", "VERIFIED", "target definido", "—", "TARGET.md", "2026-01-01", "—"],
+                ["F-101", "FAILED", "fallo uno", "cmd", "notes/x", "2026-01-01", "I-001"],
+                ["F-102", "FAILED", "fallo dos", "cmd", "notes/x", "2026-01-01", "I-001"],
+                ["F-103", "FAILED", "fallo tres", "cmd", "notes/x", "2026-01-01", "I-002"],
+            ]
+            (campaign / "INTENTS.md").write_text(
+                "# INTENTS\n\n" + render_table(INTENT_COLUMNS, intents) + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "FACTS.md").write_text(
+                "# FACTS\n\n" + render_table(FACT_COLUMNS, facts) + "\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("## FAMILIAS: INTENTOS Y DIFICULTAD (TDI)", proc.stdout)
+            bad = next(
+                line
+                for line in proc.stdout.splitlines()
+                if line.startswith("- familia=fam-mala")
+            )
+            good = next(
+                line
+                for line in proc.stdout.splitlines()
+                if line.startswith("- familia=fam-buena")
+            )
+            self.assertLess(proc.stdout.index(bad), proc.stdout.index(good))
+            self.assertIn("TDI=65", bad)
+            self.assertIn("TDI=20", good)
+            self.assertIn("FAILED_facts=3", bad)
+
+    def test_credentials_section_hides_secret_and_ref(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertNotIn("## CREDENCIALES", proc.stdout)
+            secret = "valor-secreto-de-prueba"
+            (campaign / "CREDENTIALS.md").write_text(
+                "# CREDENTIALS\n\n"
+                + render_table(
+                    CRED_COLUMNS,
+                    [
+                        [
+                            "C-001",
+                            "password",
+                            "alice",
+                            "loot/secrets/C-001",
+                            "F-001",
+                            "—",
+                            "A-001,A-002",
+                            "ACTIVA",
+                        ]
+                    ],
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("## CREDENCIALES (solo referencias, sin secretos)", proc.stdout)
+            self.assertIn("C-001 [password] principal=alice", proc.stdout)
+            self.assertIn("pend=2 servicios", proc.stdout)
+            self.assertNotIn(secret, proc.stdout)
+            self.assertNotIn("loot/secrets", proc.stdout)
 
 
 if __name__ == "__main__":
