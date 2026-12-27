@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ from campaign_lib import (  # noqa: E402
     read_table,
     render_table,
 )
+from state_integrity import snapshot as integrity_snapshot  # noqa: E402
 
 BATCH = SCRIPTS / "campaign_batch.py"
 
@@ -198,6 +200,169 @@ class CampaignBatchTests(unittest.TestCase):
         )
         self.assertEqual(failed.returncode, 1)
         self.assertFalse(json.loads(failed.stderr)["ok"])
+
+    def test_batch_with_assets_and_hypotheses(self) -> None:
+        asset_add = {
+            "op": "asset_add",
+            "tipo": "service",
+            "valor": "http://10.0.0.5:80",
+            "origen": "F-002",
+            "evidencia": "notes/x",
+            "hechos": "F-002",
+        }
+        hyp_add = {
+            "op": "hyp_add",
+            "activos": "A-001",
+            "fuentes": "F-002",
+            "hipotesis": "probar panel",
+            "prediccion": "200 con JSON",
+            "prioridad": 2,
+        }
+        ops = [
+            {"op": "state_set", "key": "NEXT", "value": "continuar"},
+            asset_add,
+            hyp_add,
+            {
+                "op": "deadend_add",
+                "primitiva": "scan",
+                "motivo": "sin hallazgos",
+                "fase": "F1",
+                "cambio": "otra ruta",
+                "familia": "fam",
+            },
+            {
+                "op": "hyp_set",
+                "hypothesis": "H-001",
+                "prioridad": 1,
+                "estado": "EN_PRUEBA",
+            },
+            {
+                "op": "asset_set",
+                "asset": "A-001",
+                "cobertura": "CUBIERTO",
+                "motivo": "revisado",
+            },
+            INTENT_ADD_OP,
+            FACT_OP,
+            {"op": "intent_done", "id": "I-001"},
+            {**FACT_OP, "hecho": "segundo hecho del batch"},
+        ]
+        results = apply_batch(self.campaign, {"version": 1, "ops": ops})
+        self.assertEqual(
+            results,
+            [
+                "F-002",
+                "F-003",
+                "D-001",
+                "I-001",
+                "I-002",
+                "A-001",
+                "H-001",
+                "H-001",
+                "A-001",
+                "NEXT",
+            ],
+        )
+        _ah, assets = read_table(self.campaign / "ASSETS.md")
+        self.assertEqual(assets[0][0], "A-001")
+        self.assertEqual(assets[0][6], "CUBIERTO")
+        _hh, hypotheses = read_table(self.campaign / "HYPOTHESES.md")
+        self.assertEqual(hypotheses[0][0], "H-001")
+        self.assertEqual(hypotheses[0][5], "1")
+        self.assertEqual(hypotheses[0][6], "EN_PRUEBA")
+        self.assertIn(
+            "NEXT: continuar",
+            (self.campaign / "STATE.md").read_text(encoding="utf-8"),
+        )
+        valid = subprocess.run(
+            [sys.executable, str(SCRIPTS / "validate.py"), str(self.campaign)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(valid.returncode, 0, valid.stderr + valid.stdout)
+
+    def test_rollback_restores_assets_hypotheses_and_manifest(self) -> None:
+        for name in ("ASSETS.md", "HYPOTHESES.md"):
+            shutil.copy2(
+                REPO / "framework" / "templates" / name, self.campaign / name
+            )
+        integrity_snapshot(self.campaign)
+        names = (
+            "FACTS.md",
+            "INTENTS.md",
+            "DEADENDS.md",
+            "STATE.md",
+            "ASSETS.md",
+            "HYPOTHESES.md",
+            "logs/state-manifest.json",
+        )
+        before = {name: (self.campaign / name).read_bytes() for name in names}
+        spec = {
+            "version": 1,
+            "ops": [
+                {
+                    "op": "asset_add",
+                    "tipo": "service",
+                    "valor": "http://10.0.0.5:80",
+                    "origen": "F-001",
+                    "evidencia": "notes/x",
+                    "hechos": "F-001",
+                },
+                {
+                    "op": "hyp_add",
+                    "activos": "A-001",
+                    "fuentes": "F-001",
+                    "hipotesis": "probar panel",
+                    "prediccion": "200 con JSON",
+                    "prioridad": 2,
+                },
+                {"op": "asset_set", "asset": "A-999", "cobertura": "CUBIERTO"},
+            ],
+        }
+        with self.assertRaises(BatchError):
+            apply_batch(self.campaign, spec)
+        for name in names:
+            actual = (
+                (self.campaign / name).read_bytes()
+                if (self.campaign / name).exists()
+                else None
+            )
+            self.assertEqual(actual, before[name], name)
+        self.assertNotIn(
+            "A-001", (self.campaign / "ASSETS.md").read_text(encoding="utf-8")
+        )
+        self.assertNotIn(
+            "H-001", (self.campaign / "HYPOTHESES.md").read_text(encoding="utf-8")
+        )
+
+    def test_asset_and_hypothesis_spec_validation(self) -> None:
+        base_asset = {
+            "op": "asset_add",
+            "tipo": "service",
+            "valor": "v",
+            "origen": "F-001",
+            "evidencia": "notes/x",
+            "hechos": "F-001",
+        }
+        base_hyp = {
+            "op": "hyp_add",
+            "activos": "A-001",
+            "fuentes": "F-001",
+            "hipotesis": "h",
+            "prediccion": "p",
+        }
+        invalid_ops = [
+            {**base_asset, "tipo": "nope"},
+            {**base_asset, "cobertura": "MALA"},
+            {"op": "asset_set", "asset": "A-001"},
+            {"op": "hyp_set", "hypothesis": "H-001"},
+            {**base_hyp, "prioridad": "alta"},
+            {**base_hyp, "prioridad": True},
+        ]
+        for op in invalid_ops:
+            with self.assertRaises(BatchError, msg=json.dumps(op)):
+                apply_batch(self.campaign, {"version": 1, "ops": [op]})
 
 
 if __name__ == "__main__":

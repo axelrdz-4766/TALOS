@@ -18,6 +18,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import campaign_state  # noqa: E402
+import recon_state  # noqa: E402
 from campaign_lib import write_text_atomic  # noqa: E402
 
 
@@ -31,9 +32,21 @@ OP_ORDER = {
     "intent_done": 2,
     "intent_drop": 2,
     "intent_add": 3,
-    "state_set": 4,
+    "asset_add": 4,
+    "asset_set": 4,
+    "hyp_add": 4,
+    "hyp_set": 4,
+    "state_set": 5,
 }
-TRACKED_FILES = ("FACTS.md", "INTENTS.md", "DEADENDS.md", "STATE.md")
+TRACKED_FILES = (
+    "FACTS.md",
+    "INTENTS.md",
+    "DEADENDS.md",
+    "STATE.md",
+    "ASSETS.md",
+    "HYPOTHESES.md",
+    "logs/state-manifest.json",
+)
 
 REQUIRED_FIELDS = {
     "fact_add": ("tag", "hecho", "artefacto", "padre"),
@@ -41,13 +54,55 @@ REQUIRED_FIELDS = {
     "intent_done": ("id",),
     "intent_drop": ("id",),
     "deadend_add": ("primitiva", "motivo", "fase", "cambio", "familia"),
+    "asset_add": ("tipo", "valor", "origen", "evidencia", "hechos"),
+    "asset_set": ("asset",),
+    "hyp_add": ("activos", "fuentes", "hipotesis", "prediccion"),
+    "hyp_set": ("hypothesis",),
     "state_set": ("key", "value"),
 }
 OPTIONAL_FIELDS = {
     "fact_add": ("comando", "ts"),
     "intent_add": ("gate", "creada"),
     "deadend_add": ("params_hash", "fecha"),
+    "asset_add": ("padre", "cobertura", "motivo"),
+    "asset_set": (
+        "tipo",
+        "valor",
+        "padre",
+        "origen",
+        "evidencia",
+        "cobertura",
+        "hechos",
+        "motivo",
+    ),
+    "hyp_add": ("prioridad", "estado"),
+    "hyp_set": (
+        "activos",
+        "fuentes",
+        "hipotesis",
+        "prediccion",
+        "prioridad",
+        "estado",
+    ),
 }
+ASSET_SETTABLE_FIELDS = (
+    "tipo",
+    "valor",
+    "padre",
+    "origen",
+    "evidencia",
+    "cobertura",
+    "hechos",
+    "motivo",
+)
+HYP_SETTABLE_FIELDS = (
+    "activos",
+    "fuentes",
+    "hipotesis",
+    "prediccion",
+    "prioridad",
+    "estado",
+)
 
 
 def _validate_spec(spec: Any) -> list[dict]:
@@ -90,10 +145,62 @@ def _validate_spec(spec: Any) -> list[dict]:
                     f"spec inválido: op {position} ({name}) campo {field} vacío o no string"
                 )
         for field in OPTIONAL_FIELDS.get(name, ()):
-            if field in op and not isinstance(op[field], str):
+            if field == "prioridad":
+                continue
+            if field in op:
+                value = op[field]
+                if value is None and name in {"asset_set", "hyp_set"}:
+                    continue
+                if not isinstance(value, str):
+                    raise BatchError(
+                        f"spec inválido: op {position} ({name}) campo {field} no string"
+                    )
+                if name in {"hyp_add", "hyp_set"} and field == "estado" and not value.strip():
+                    raise BatchError(
+                        f"spec inválido: op {position} ({name}) campo estado vacío"
+                    )
+        if "prioridad" in op and op["prioridad"] is not None:
+            value = op["prioridad"]
+            if isinstance(value, bool) or not isinstance(value, int):
                 raise BatchError(
-                    f"spec inválido: op {position} ({name}) campo {field} no string"
+                    f"spec inválido: op {position} ({name}) prioridad no entera"
                 )
+        if name == "asset_add":
+            if op["tipo"] not in recon_state.ASSET_TYPES:
+                raise BatchError(
+                    f"spec inválido: op {position} ({name}) tipo fuera de ASSET_TYPES"
+                )
+            cobertura = op.get("cobertura")
+            if cobertura is not None and cobertura not in recon_state.ASSET_COVERAGE:
+                raise BatchError(
+                    f"spec inválido: op {position} ({name}) cobertura inválida"
+                )
+        if name == "asset_set":
+            tipo = op.get("tipo")
+            if tipo is not None and tipo not in recon_state.ASSET_TYPES:
+                raise BatchError(
+                    f"spec inválido: op {position} ({name}) tipo fuera de ASSET_TYPES"
+                )
+            cobertura = op.get("cobertura")
+            if cobertura is not None and cobertura not in recon_state.ASSET_COVERAGE:
+                raise BatchError(
+                    f"spec inválido: op {position} ({name}) cobertura inválida"
+                )
+            if not any(
+                field in op and op[field] is not None
+                for field in ASSET_SETTABLE_FIELDS
+            ):
+                raise BatchError(
+                    f"spec inválido: op {position} (asset_set) sin campos para cambiar"
+                )
+        if name == "hyp_set" and not any(
+            field in op and op[field] is not None for field in HYP_SETTABLE_FIELDS
+        ):
+            raise BatchError(
+                f"spec inválido: op {position} (hyp_set) sin campos para cambiar"
+            )
+        if name in {"hyp_add", "hyp_set"} and "estado" in op and op["estado"] is not None:
+            op["estado"] = str(op["estado"]).strip().upper()
         validated.append(op)
     return validated
 
@@ -141,6 +248,55 @@ def _run_op(op: dict, campaign: Path) -> str:
             fecha=op.get("fecha", ""),
         )
         return campaign_state.deadend_add(ns, campaign)
+    if name == "asset_add":
+        ns = argparse.Namespace(
+            tipo=op["tipo"],
+            valor=op["valor"],
+            padre=op.get("padre") or "—",
+            origen=op["origen"],
+            evidencia=op["evidencia"],
+            cobertura=op.get("cobertura") or "SIN_PROBAR",
+            hechos=op["hechos"],
+            motivo=op.get("motivo") or "—",
+        )
+        return recon_state.asset_add(ns, campaign)
+    if name == "asset_set":
+        ns = argparse.Namespace(
+            asset=op["asset"],
+            tipo=op.get("tipo"),
+            valor=op.get("valor"),
+            padre=op.get("padre"),
+            origen=op.get("origen"),
+            evidencia=op.get("evidencia"),
+            cobertura=op.get("cobertura"),
+            hechos=op.get("hechos"),
+            motivo=op.get("motivo"),
+        )
+        return recon_state.asset_set(ns, campaign)
+    if name == "hyp_add":
+        prioridad = op.get("prioridad")
+        ns = argparse.Namespace(
+            activos=op["activos"],
+            fuentes=op["fuentes"],
+            hipotesis=op["hipotesis"],
+            prediccion=op["prediccion"],
+            prioridad=0 if prioridad is None else int(prioridad),
+            estado=str(op.get("estado") or "NUEVA").strip().upper(),
+        )
+        return recon_state.hypothesis_add(ns, campaign)
+    if name == "hyp_set":
+        prioridad = op.get("prioridad")
+        estado = op.get("estado")
+        ns = argparse.Namespace(
+            hypothesis=op["hypothesis"],
+            activos=op.get("activos"),
+            fuentes=op.get("fuentes"),
+            hipotesis=op.get("hipotesis"),
+            prediccion=op.get("prediccion"),
+            prioridad=None if prioridad is None else int(prioridad),
+            estado=None if estado is None else str(estado).strip().upper(),
+        )
+        return recon_state.hypothesis_set(ns, campaign)
     if name == "state_set":
         ns = argparse.Namespace(key=op["key"], value=[str(op["value"])])
         return campaign_state.state_set(ns, campaign)
@@ -165,6 +321,7 @@ def _restore(campaign: Path, originals: dict[str, str | None]) -> None:
         if original is None:
             path.unlink(missing_ok=True)
         else:
+            path.parent.mkdir(parents=True, exist_ok=True)
             write_text_atomic(path, original)
 
 
