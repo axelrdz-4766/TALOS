@@ -23,6 +23,10 @@ from campaign_lib import (  # noqa: E402
     ASSET_COLUMNS,
     ASSET_COVERAGE,
     ASSET_TYPES,
+    CRED_COLUMNS,
+    CRED_STATES,
+    CRED_TYPES,
+    CREDENTIALS_FILENAME,
     DEADEND_COLUMNS,
     FACT_COLUMNS,
     HYPOTHESIS_COLUMNS,
@@ -52,6 +56,7 @@ INTENT_ID_RE = re.compile(r"^I-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
 ASSET_ID_RE = re.compile(r"^A-\d+$")
 ASSET_RANGE_RE = re.compile(r"^(A-\d+)\.\.(A-\d+)$")
 HYPOTHESIS_ID_RE = re.compile(r"^H-\d+$")
+CRED_ID_RE = re.compile(r"^C-\d{3,}$")
 RANGE_RE = re.compile(r"^(F-\d+)\.\.(F-\d+)$")
 
 
@@ -376,6 +381,49 @@ def load(campaign: Path) -> dict:
                 "prioridad": prioridad,
                 "estado": estado_clean,
             }
+
+    # ---------------- CREDENTIALS ----------------
+    credentials_path = campaign / CREDENTIALS_FILENAME
+    if credentials_path.is_file():
+        try:
+            header, rows = read_table(credentials_path)
+        except TableError as exc:
+            errors.append(f"{CREDENTIALS_FILENAME}: {exc}")
+            header, rows = [], []
+        _rows(header, rows, CRED_COLUMNS, errors, CREDENTIALS_FILENAME)
+        seen_cred_ids: set[str] = set()
+        for n, cells in enumerate(rows, 1):
+            if len(cells) != len(CRED_COLUMNS):
+                errors.append(
+                    f"CREDENTIALS.md fila {n}: {len(cells)} columnas, se esperan "
+                    f"{len(CRED_COLUMNS)} (escapa los pipes internos como \\|)"
+                )
+                cells = (cells + [""] * len(CRED_COLUMNS))[: len(CRED_COLUMNS)]
+            cid, tipo, _principal, secreto_ref, _origen, _verif, _pend, estado = cells
+            if not CRED_ID_RE.match(cid):
+                errors.append(f"CREDENTIALS.md fila {n}: ID inválido '{cid}'")
+            if cid in seen_cred_ids:
+                errors.append(f"CREDENTIALS.md: ID duplicado {cid}")
+            seen_cred_ids.add(cid)
+            if tipo not in CRED_TYPES:
+                errors.append(
+                    f"CREDENTIALS.md {cid}: tipo inválido '{tipo}' "
+                    f"(permitidos: {sorted(CRED_TYPES)})"
+                )
+            if (
+                not secreto_ref.startswith("loot/secrets/C-")
+                or "/.." in secreto_ref
+                or ":" in secreto_ref
+            ):
+                errors.append(
+                    f"CREDENTIALS.md {cid}: secreto_ref inválido '{secreto_ref}' "
+                    "(esperado loot/secrets/C-###)"
+                )
+            if estado not in CRED_STATES:
+                errors.append(
+                    f"CREDENTIALS.md {cid}: estado inválido '{estado}' "
+                    f"(permitidos: {sorted(CRED_STATES)})"
+                )
 
     # ---------------- STATE / TARGET ----------------
     state = read_state(campaign / "STATE.md")

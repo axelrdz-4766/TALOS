@@ -50,6 +50,19 @@ LEGACY_ASSET_COLUMNS = [
 ]
 ASSET_COLUMNS = LEGACY_ASSET_COLUMNS + ["motivo"]
 HYPOTHESIS_COLUMNS = ["ID", "activos", "fuentes", "hipotesis", "prediccion", "prioridad", "estado"]
+CREDENTIALS_FILENAME = "CREDENTIALS.md"
+CRED_COLUMNS = [
+    "ID",
+    "tipo",
+    "principal",
+    "secreto_ref",
+    "origen",
+    "verificado_en",
+    "pendiente",
+    "estado",
+]
+CRED_TYPES = frozenset({"password", "hash", "ssh_key", "token", "cookie"})
+CRED_STATES = frozenset({"ACTIVA", "AGOTADA", "REVOCADA"})
 ASSET_TYPES = {
     "host",
     "port",

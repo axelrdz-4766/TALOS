@@ -362,6 +362,19 @@ liberar una entrada: `quarantine.py release <caja> <ruta> --operator-confirm`
 desde su terminal; el agente no puede editar `quarantine.json` ni invocar
 `release`.
 
+**Credenciales estructuradas:** `CREDENTIALS.md` es una tabla de referencias
+(`ID`, `tipo`, `principal`, `secreto_ref`, `origen`, `verificado_en`,
+`pendiente`, `estado`) que **nunca** contiene el secreto en claro. El valor
+vive en `loot/secrets/C-###` con permisos `0600` y el directorio con `0700`,
+escrito con `O_NOFOLLOW` (`scripts/credentials.py add --from-file ...` o
+`--stdin`, nunca por argv); `secreto_ref` se resuelve solo dentro de
+`loot/secrets/`. `record-result` mantiene la matriz credencial × servicio y
+`STATE.CREDS` se sincroniza con el número de filas. `can-try` aplica un
+guardia anti-lockout por `(principal, service)` con
+`TALOS_CRED_MIN_INTERVAL`, `TALOS_CRED_FAIL_PAUSE` y `TALOS_CRED_PAUSE_S`
+(`logs/cred-attempts.json`), y `validate.py` valida la tabla cuando existe.
+No versionees `loot/secrets/` ni `CREDENTIALS.md` con secretos.
+
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
 (`TALOS_NO_PROGRESS_WARN`) escribe `logs/STUCK_REVIEW.md` y la antepone al
