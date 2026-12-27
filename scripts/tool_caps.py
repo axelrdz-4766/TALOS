@@ -278,6 +278,7 @@ def get_caps(
     campaign: Path,
     refresh: bool = False,
     which: Callable[[str], str | None] | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> dict:
     path = Path(campaign) / "logs" / "tool-caps.json"
     if not refresh and path.is_file():
@@ -300,7 +301,7 @@ def get_caps(
                     return data["tools"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
-    tools = detect_tools(which=which)
+    tools = detect_tools(environ=environ, which=which)
     payload = {
         "version": 1,
         "ts": datetime.now().astimezone().isoformat(timespec="seconds"),

@@ -93,6 +93,23 @@ cualquier proveedor de Pi, incluidos los integrados como `deepseek`
 definidos, `run.sh` toma los defaults de `~/.pi/agent/settings.json` y, en su
 defecto, `deepseek`/`deepseek-flash`.
 
+### Herramientas opcionales (user-space)
+
+`scripts/install-tools.sh` instala herramientas opcionales sin root en
+`TALOS_TOOLS_HOME` (`~/.local/share/talos` por defecto) y enlaza los binarios
+en `~/.local/bin`. Packs: `core`, `re` (Ghidra), `browser` (Playwright),
+`jwt`, `web` (katana y httpx-pd), `pwn`, `crypto`, `nth`, `arjun` y `all`.
+Probá primero sin escribir nada con `--dry-run`:
+
+```bash
+./scripts/install-tools.sh --pack all --dry-run
+./scripts/install-tools.sh --pack re,browser
+python3 scripts/tools_doctor.py            # o --json
+```
+
+`tools_doctor.py` reporta requisitos core, herramientas presentes/ausentes,
+Landlock y avisos; las ausencias opcionales no hacen fallar el doctor.
+
 ## Modelo, proveedor y credenciales
 
 El harness no hardcodea modelo ni API key. La configuración vive en
