@@ -29,13 +29,19 @@ def _bwrap_cap_probe() -> bool:
     if not bwrap:
         return False
     try:
+        inner = (
+            "import sys; "
+            f"sys.path.insert(0, {str(SCRIPTS)!r}); "
+            "import egress_proxy; egress_proxy.bring_loopback_up()"
+        )
         proc = subprocess.run(
             [
                 bwrap, "--unshare-user", "--uid", "0", "--gid", "0",
                 "--cap-add", "CAP_NET_ADMIN", "--unshare-net", "--unshare-pid",
                 "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-                "--", sys.executable, "-c", "pass",
+                "--", sys.executable, "-c", inner,
             ],
+            cwd=str(REPO),
             capture_output=True,
             timeout=15,
         )
