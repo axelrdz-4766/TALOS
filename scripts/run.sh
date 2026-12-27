@@ -98,6 +98,7 @@ CONFIG_VARS+=(TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTIO
 CONFIG_VARS+=(TALOS_PROFILE TALOS_FS_POLICY TALOS_EXTRA_READ_ROOTS TALOS_LANDLOCK TALOS_DIGEST_MAX_CHARS TALOS_PROOF_RETEST TALOS_TARGET_HEALTH TALOS_TARGET_HEALTH_BACKOFF TALOS_GATE_REOPEN_MAX)
 CONFIG_VARS+=(TALOS_STAGNATION_MODEL TALOS_STAGNATION_PROVIDER TALOS_STAGNATION_AFTER TALOS_STAGNATION_COOLDOWN TALOS_STAGNATION_TIMEOUT TALOS_STAGNATION_MAX_CHARS TALOS_STAGNATION_SWAP)
 CONFIG_VARS+=(TALOS_MODEL_ALLOY TALOS_MODEL_ALLOY_SEED)
+CONFIG_VARS+=(TALOS_BRANCHES TALOS_BRANCH_MAX_ROUNDS TALOS_BRANCH_TIMEOUT TALOS_BRANCH_PARALLEL TALOS_BRANCH_MODEL)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -201,6 +202,11 @@ TALOS_STAGNATION_MAX_CHARS="${TALOS_STAGNATION_MAX_CHARS:-4000}"
 TALOS_STAGNATION_SWAP="${TALOS_STAGNATION_SWAP:-0}"
 TALOS_MODEL_ALLOY="${TALOS_MODEL_ALLOY:-}"
 TALOS_MODEL_ALLOY_SEED="${TALOS_MODEL_ALLOY_SEED:-}"
+TALOS_BRANCHES="${TALOS_BRANCHES:-1}"
+TALOS_BRANCH_MAX_ROUNDS="${TALOS_BRANCH_MAX_ROUNDS:-1}"
+TALOS_BRANCH_TIMEOUT="${TALOS_BRANCH_TIMEOUT:-600}"
+TALOS_BRANCH_PARALLEL="${TALOS_BRANCH_PARALLEL:-2}"
+TALOS_BRANCH_MODEL="${TALOS_BRANCH_MODEL:-}"
 TALOS_SCOPE_AUTOPROMOTE="${TALOS_SCOPE_AUTOPROMOTE:-off}"
 TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
 TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
@@ -231,6 +237,7 @@ export TALOS_ROOT_SVC_GATE
 export TALOS_PROOF_GATE TALOS_PROOF_RETEST TALOS_TARGET_HEALTH TALOS_TARGET_HEALTH_BACKOFF TALOS_GATE_REOPEN_MAX
 export TALOS_STAGNATION_MODEL TALOS_STAGNATION_PROVIDER TALOS_STAGNATION_AFTER TALOS_STAGNATION_COOLDOWN TALOS_STAGNATION_TIMEOUT TALOS_STAGNATION_MAX_CHARS TALOS_STAGNATION_SWAP
 export TALOS_MODEL_ALLOY TALOS_MODEL_ALLOY_SEED
+export TALOS_BRANCHES TALOS_BRANCH_MAX_ROUNDS TALOS_BRANCH_TIMEOUT TALOS_BRANCH_PARALLEL TALOS_BRANCH_MODEL
 export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_LANDLOCK
@@ -340,6 +347,7 @@ uso:
   run.sh --yolo <IP|slug>     modo autónomo: auto-aprueba gates con registro GATE_APROBADO
   run.sh --hint <texto> <caja> registra una pista humana y reanuda (ver talos hint)
   run.sh --aggressive N <IP|slug>   perfil de agresión 1-10 (default 5 = estándar; 10 = muy agresivo HTB)
+  run.sh --branches N <IP|slug>     fan-out paralelo acotado de hipótesis (1=off default; opt-in 2-4)
   run.sh --v1 --yolo --aggressive 5 <IP> [nombre]  perfil formal V1 (gates enforce + presupuesto obligatorio)
 
 Requiere Pi (pi-coding-agent) instalado y con proveedor configurado.
@@ -362,6 +370,8 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_STAGNATION_SWAP (0|1),
            TALOS_MODEL_ALLOY (prov:model=peso,...; vacío=off),
            TALOS_MODEL_ALLOY_SEED,
+           TALOS_BRANCHES (1=off|2-4), TALOS_BRANCH_MAX_ROUNDS, TALOS_BRANCH_TIMEOUT,
+           TALOS_BRANCH_PARALLEL, TALOS_BRANCH_MODEL,
            TALOS_SCOPE_AUTOPROMOTE (off|safe),
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN,
@@ -387,6 +397,7 @@ DRY_RUN=0
 TUI_MODE=0
 YOLO=0
 CLI_AGGRESSIVE=""
+CLI_BRANCHES=""
 HINT_TEXT=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -405,6 +416,12 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --aggressive=*) CLI_AGGRESSIVE="${1#*=}"; shift ;;
+    --branches)
+      [ $# -ge 2 ] || { echo "falta valor para --branches" >&2; exit 2; }
+      CLI_BRANCHES="$2"
+      shift 2
+      ;;
+    --branches=*) CLI_BRANCHES="${1#*=}"; shift ;;
     --v1) TALOS_PROFILE=v1; shift ;;
     -h|--h|--help) usage; exit 0 ;;
     --) shift; break ;;
@@ -431,6 +448,32 @@ export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_RECON_AUTO
 export TALOS_YOLO="$YOLO"
 unset _scope_autopromote_was_set _recon_auto_was_set
+
+if [ -n "$CLI_BRANCHES" ]; then
+  TALOS_BRANCHES="$CLI_BRANCHES"
+  export TALOS_BRANCHES
+fi
+case "$TALOS_BRANCHES" in
+  ''|*[!0-9]*) echo "ERROR: TALOS_BRANCHES debe ser entero 1-4." >&2; exit 2 ;;
+esac
+if [ "$TALOS_BRANCHES" -lt 1 ] || [ "$TALOS_BRANCHES" -gt 4 ]; then
+  echo "ERROR: TALOS_BRANCHES fuera de 1-4" >&2
+  exit 2
+fi
+case "$TALOS_BRANCH_MAX_ROUNDS" in
+  ''|*[!0-9]*) echo "ERROR: TALOS_BRANCH_MAX_ROUNDS debe ser entero 0-5." >&2; exit 2 ;;
+esac
+if [ "$TALOS_BRANCH_MAX_ROUNDS" -gt 5 ]; then
+  echo "ERROR: TALOS_BRANCH_MAX_ROUNDS fuera de 0-5" >&2
+  exit 2
+fi
+case "$TALOS_BRANCH_TIMEOUT" in
+  ''|*[!0-9]*) echo "ERROR: TALOS_BRANCH_TIMEOUT debe ser entero >0." >&2; exit 2 ;;
+esac
+if [ "$TALOS_BRANCH_TIMEOUT" -le 0 ]; then
+  echo "ERROR: TALOS_BRANCH_TIMEOUT debe ser >0" >&2
+  exit 2
+fi
 
 if [ "$TUI_MODE" -eq 0 ]; then
   talos_banner
@@ -688,6 +731,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "flags: --mode json --no-session --no-context-files --no-extensions --no-mcp --no-skills --tools bash,read,write,edit --system-prompt <AGENT.md> <prompt>"
   echo "campaña: $campaign"
   echo "aggressive=$TALOS_AGGRESSIVE family_fail_mode=$TALOS_FAMILY_FAIL_MODE family_exhaust_action=$TALOS_FAMILY_EXHAUST_ACTION noprog_exhaust_action=$TALOS_NOPROG_EXHAUST_ACTION max_tool_calls=$TALOS_MAX_TOOL_CALLS llm_idle_timeout=$TALOS_LLM_IDLE_TIMEOUT transient_retries=$TALOS_TRANSIENT_RETRIES"
+  echo "branches=$TALOS_BRANCHES branch_max_rounds=$TALOS_BRANCH_MAX_ROUNDS branch_timeout=$TALOS_BRANCH_TIMEOUT branch_parallel=$TALOS_BRANCH_PARALLEL"
   echo "profile=$TALOS_PROFILE"
   echo "dry-run: no se ejecutó Pi"
   exit 0
@@ -795,6 +839,50 @@ run_proof_gate() {
   return "$rc"
 }
 
+maybe_branch_burst() {
+  [ "${TALOS_BRANCHES:-1}" -gt 1 ] || return 0
+  [ "$DRY_RUN" -eq 0 ] || return 0
+  [ "${BRANCH_ROUNDS_DONE:-0}" -lt "${TALOS_BRANCH_MAX_ROUNDS:-1}" ] || return 0
+  local q_status q_phase
+  q_status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  case "${q_status:-}" in RUNNING*) ;; *) return 0 ;; esac
+  q_phase=$(grep -m1 '^PHASE:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  case "${q_phase:-}" in F2|F3|F4|F5|F6) ;; *) return 0 ;; esac
+  local br_model_args=() brc=0 run_json=""
+  if [ -n "${TALOS_BRANCH_MODEL:-}" ]; then
+    br_model_args+=(--model "$TALOS_BRANCH_MODEL")
+  fi
+  run_json=$(python3 "$REPO_ROOT/scripts/branch_runner.py" run \
+    --campaign "$campaign" --parallel "$TALOS_BRANCH_PARALLEL" \
+    --max-branches "$TALOS_BRANCHES" --timeout "$TALOS_BRANCH_TIMEOUT" \
+    --iteration "$i" "${br_model_args[@]}" 2>>"$LOG") || brc=$?
+  if [ "$brc" -ne 0 ]; then
+    log "RAMAS: branch_runner falló (rc=$brc); continúa el loop normal"
+    printf '%s | branches_error rc=%s\n' "$(date -Is)" "$brc" >> "$RUNMETA"
+    BRANCH_ROUNDS_DONE=$((BRANCH_ROUNDS_DONE + 1))
+    return 0
+  fi
+  local br_ran br_batch_dir
+  br_ran=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1] or "{}"); print("1" if d.get("ran") else "0")' "$run_json" 2>/dev/null || echo 0)
+  if [ "$br_ran" != "1" ]; then
+    return 0
+  fi
+  br_batch_dir=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1] or "{}"); print(d.get("batch_dir",""))' "$run_json" 2>/dev/null || true)
+  BRANCH_ROUNDS_DONE=$((BRANCH_ROUNDS_DONE + 1))
+  log "RAMAS: burst $BRANCH_ROUNDS_DONE batch=$(basename "${br_batch_dir:-—}")"
+  local merge_rc=0 imported=0
+  python3 "$REPO_ROOT/scripts/branch_merge.py" merge --campaign "$campaign" --batch-dir "$br_batch_dir" >>"$LOG" 2>&1 || merge_rc=$?
+  if [ "$merge_rc" -ne 0 ]; then
+    log "AVISO: merge de ramas falló/rollback (ver $LOG)"
+  fi
+  if [ -n "$br_batch_dir" ] && [ -f "$br_batch_dir/merge-report.json" ]; then
+    imported=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("imported_facts", 0))' "$br_batch_dir/merge-report.json" 2>/dev/null || echo 0)
+  fi
+  printf '%s | branches=%s batch=%s imported_facts=%s merge_rc=%s\n' \
+    "$(date -Is)" "$TALOS_BRANCHES" "$(basename "${br_batch_dir:-—}")" "$imported" "$merge_rc" >> "$RUNMETA"
+  return 0
+}
+
 block_no_progress() {
   local suffix="${1:-}"
   local blockers="SIN_PROGRESO: ${p_streak:-?} iteraciones sin hecho VERIFIED (fase ${p_phase:-—})"
@@ -823,6 +911,7 @@ case "${TALOS_TRANSIENT_RETRIES:-}" in
   ''|*[!0-9]*) TALOS_TRANSIENT_RETRIES=0 ;;
 esac
 rejects=0
+BRANCH_ROUNDS_DONE=0
 for ((i = 1; i <= MAX_ITERS; i++)); do
   [ -f "$campaign/STOP" ] && { log "STOP presente; fin."; break; }
   status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
@@ -855,6 +944,8 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       fi
       ;;
   esac
+
+  maybe_branch_burst || true
 
   budget_out=$(python3 "$REPO_ROOT/scripts/campaign_budget.py" check "$campaign" 2>>"$LOG")
   budget_rc=$?

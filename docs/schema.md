@@ -352,3 +352,8 @@ se publican sin pasar por la exportación redactada. Un hecho que los use cita
   `reasons`, `checked` y `ts` de la última sonda TCP/HTTP.
 - `logs/gate-reopen-state.json` (`version:1`, `by_key`) cuenta reaperturas
   estériles por firma de review y su último conteo de `VERIFIED`.
+- `logs/branches/<batch_id>/` guarda `plan.json`, `batch-summary.json`, una
+  carpeta `B-xx/` por rama aislando sus tablas/artefactos, y `merge-report.json`.
+- `branch_merge.py` importa solo hechos `VERIFIED` con artefactos locales
+  copiados a `notes/branches/<batch>/<rama>/...`, crea/cierra sus propias
+  intenciones canónicas, registra `DEADENDS` nuevos y nunca copia `STATUS`/`PHASE`.

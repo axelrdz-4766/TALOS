@@ -92,6 +92,19 @@ class TalosCliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("falta valor para --aggressive", proc.stderr)
 
+    def test_branches_help_dry_run_and_missing_value(self) -> None:
+        help_proc = self.run_talos("--help")
+        self.assertEqual(help_proc.returncode, 0, help_proc.stderr)
+        self.assertIn("--branches", help_proc.stdout)
+        proc = self.run_talos(
+            "--ip", "10.0.0.9", "--name", "boxbranches", "--branches", "2", "--dry-run"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertIn("branches=2", proc.stdout)
+        missing = self.run_talos("--branches")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("falta valor para --branches", missing.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

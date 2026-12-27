@@ -265,6 +265,26 @@ class V1PreflightTests(unittest.TestCase):
         self.assertFalse(resumed["fresh_start"])
         self.assertNotIn("TALOS_MODEL_ALLOY", resumed["config"])
 
+    def test_branches_fanout_rejected_in_v1_and_default_pass(self) -> None:
+        env = valid_env()
+        env["TALOS_BRANCHES"] = "2"
+        result = check_v1_config(self.campaign, env, repo_root=self.git_root)
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            any("TALOS_BRANCHES" in error for error in result["errors"])
+        )
+        default_env = valid_env()
+        default_env["TALOS_BRANCHES"] = "1"
+        ok = check_v1_config(self.campaign, default_env, repo_root=self.git_root)
+        self.assertTrue(ok["ok"], ok["errors"])
+        write_v1_marker(self.campaign, ok, default_env)
+        resumed = check_v1_config(
+            self.campaign, default_env, repo_root=self.git_root
+        )
+        self.assertTrue(resumed["ok"], resumed["errors"])
+        self.assertFalse(resumed["fresh_start"])
+        self.assertNotIn("TALOS_BRANCHES", resumed["config"])
+
 
 if __name__ == "__main__":
     unittest.main()

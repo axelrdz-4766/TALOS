@@ -14,6 +14,7 @@
 #   --dry-run            valida y muestra la configuración sin llamar a Pi
 #   --tui                abre Pi interactivo (manual, sin validador/gates)
 #   --aggressive N      perfil de agresión 1-10 (default 5; 10 = HTB muy agresivo)
+#   --branches N        fan-out paralelo de hipótesis (1=off; 2-4 opt-in)
 #   --v1                 perfil formal V1 (gates enforce + preflight)
 #   --model / --provider / --thinking / --max-iters / --timeout
 #
@@ -32,6 +33,7 @@ uso:
   talos --name <nombre> [--YOLO]           reanuda una caja existente
   talos --ip <IP> --name <nombre> --dry-run
   talos --ip <IP> --name <nombre> --YOLO --aggressive 8
+  talos --ip <IP> --name <nombre> --YOLO --branches 2   fan-out paralelo opt-in (2-4; 1=off default)
   talos --v1 --YOLO --ip <IP> --name <nombre>   corrida formal V1 sin pistas (exige presupuesto env)
   talos hint <caja> "<pista>"              registra una pista humana y reanuda
   talos scope list <caja>                  lista propuestas de vhosts
@@ -45,6 +47,7 @@ flags:
   --dry-run           valida y muestra la configuración sin llamar a Pi
   --tui               abre Pi en modo interactivo (manual, sin loop)
   --aggressive N     perfil de agresión 1-10 (default 5 = actual; 10 = máximo para HTB aislado; mantiene scope y seguridad local)
+  --branches N       fan-out paralelo acotado de hipótesis (1=off default; opt-in 2-4)
   --v1               perfil formal V1 (fuerza gates enforce y preflight; requiere --YOLO y presupuesto tokens/usd > 0)
   --model M           proveedor/modelo (default: harness.env)
   --provider P        proveedor de Pi
@@ -104,6 +107,12 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --aggressive=*) MODE_ARGS+=(--aggressive "${1#*=}"); shift ;;
+    --branches)
+      [ $# -ge 2 ] || { echo "falta valor para --branches" >&2; exit 2; }
+      MODE_ARGS+=(--branches "$2")
+      shift 2
+      ;;
+    --branches=*) MODE_ARGS+=(--branches "${1#*=}"); shift ;;
     --v1) MODE_ARGS+=(--v1); shift ;;
     --model) [ $# -ge 2 ] || exit 2; export PI_MODEL="$2"; shift 2 ;;
     --provider) [ $# -ge 2 ] || exit 2; export PI_PROVIDER="$2"; shift 2 ;;

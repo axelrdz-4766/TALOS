@@ -617,6 +617,14 @@ conserva el resto de la cadena como failover y `TALOS_STAGNATION_SWAP` tiene
 precedencia sobre el primer perfil del alloy. Alternar modelos penaliza el
 prompt caching: medí éxito y tokens en A/B antes de activarlo; V1 oficial lo
 rechaza.
+`--branches N` / `TALOS_BRANCHES` (default `1` = off; `2-4` opt-in) lanza
+hasta cuatro ramas Pi aisladas sobre hipótesis independientes en F2–F6; cada
+rama tiene sus propias tablas y procesos etiquetados (`TALOS_BRANCH_ID`) que
+se reapean al terminar. Solo `branch_merge.py` (serial, con lock y rollback
+byte a byte) importa hechos `VERIFIED` con artefactos locales y `DEADENDS`
+nuevos, creando intenciones canónicas reales y cerradas; nunca copia
+`STATUS`/`PHASE` de las ramas. Los tokens de rama se registran en serie en
+`spend.jsonl` (`role="branch"`). V1 oficial exige `TALOS_BRANCHES=1`.
 
 ## Contexto compacto por iteración
 

@@ -433,6 +433,12 @@ def run_batch(
         "prep_failed": prep_failed,
         "parallel": workers,
         "total_branch_tokens": total_tokens,
+        "iteration": int(iteration),
+        "canonical_target_sha256": (
+            hashlib.sha256((canonical / "TARGET.md").read_bytes()).hexdigest()
+            if (canonical / "TARGET.md").is_file()
+            else ""
+        ),
     }
     write_text_atomic(
         batch_dir / "batch-summary.json",

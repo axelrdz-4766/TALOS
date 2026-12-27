@@ -91,6 +91,9 @@ def check_v1_config(
         )
     if str(environ.get("TALOS_MODEL_ALLOY", "") or "").strip():
         errors.append("V1 oficial requiere modelo único (TALOS_MODEL_ALLOY vacío)")
+    branches_env = str(environ.get("TALOS_BRANCHES", "1") or "1").strip()
+    if branches_env != "1":
+        errors.append("V1 oficial requiere TALOS_BRANCHES=1 (sin fan-out paralelo)")
 
     fresh_start = not (campaign / "logs" / "v1-run.json").is_file()
     commit = ""
