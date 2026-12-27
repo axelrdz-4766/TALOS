@@ -708,6 +708,9 @@ disciplina del operador.
   `scripts/verify-evidence.sh`). Nombres de máquina/IPs/flags/credenciales se
   redactan mientras las máquinas estén activas; el mapeo queda privado.
 - [`docs/results.md`](docs/results.md): resumen medido de las campañas.
+- [`docs/benchmarks.md`](docs/benchmarks.md): protocolo A/B reproducible con
+  aislamiento de `HOME`, orden emparejado, McNemar exacto, IC bootstrap y
+  reporte determinista (`scripts/bench_suite.py`).
 - [`docs/architecture.md`](docs/architecture.md): detalle de componentes y flujo.
 - [`docs/schema.md`](docs/schema.md): formato exacto de cada archivo.
 - [`docs/lessons-learned.md`](docs/lessons-learned.md): defectos encontrados y

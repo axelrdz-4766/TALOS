@@ -69,6 +69,7 @@ def run_pi_once(
     timeout: int = 900,
     idle_timeout: int = 0,
     log_prefix: str = "role",
+    pi_bin: str | None = None,
 ) -> dict:
     campaign = Path(campaign).resolve()
     logs = campaign / "logs"
@@ -104,7 +105,7 @@ def run_pi_once(
         thinking,
         system_prompt_text,
         tools=tools,
-        pi_bin=os.environ.get("PI_BIN", "pi"),
+        pi_bin=pi_bin or os.environ.get("PI_BIN", "pi"),
     )
     with open(out_log, "wb") as out_handle:
         try:
