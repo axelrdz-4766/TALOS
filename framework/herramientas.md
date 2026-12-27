@@ -208,3 +208,26 @@ llevar `VER:`, `BASE:` o `CTRL:` según el activo.
 - Impacket de Arch puede no publicar entrypoints `impacket-*`; crear symlinks
   en un directorio del `PATH` si faltan.
 - Playbooks validados en `_playbooks/` (`recon.md`, `freepbx.md`, `printer-stack.md`, `edge-control-plane.md`, `packagekit.md`, `marimo.md`).
+
+## Biblioteca Python `tools/taloslab` (solo stdlib)
+
+Para probes en Python no reescribas HTTP, estado, codec y cripto: importá la
+biblioteca incluida (cada `http.request(record=True)` genera expediente E1):
+
+```python
+import os, sys
+sys.path.insert(0, os.path.join(os.environ["TALOS_ROOT"], "tools"))
+from taloslab import http, state, codec, crypto, probe, scope
+r = http.request("GET", "http://127.0.0.1/status", tag="status")
+print(r["status"], r["ok"], r["evidence_record"])
+```
+
+- `taloslab.http.request(..., raw=True, redact_body=True)` para logs redactados
+  sin HAR; `download_file` escribe artefactos `0644` sin bit exec.
+- `taloslab.state.apply(ops)` aplica un batch atómico completo (facts, intents,
+  assets e hipótesis).
+- `taloslab.scope.check_url/check_host` aplican la misma política de alcance.
+- `taloslab.codec`, `taloslab.crypto` y `taloslab.probe` son puros y testeados;
+  `probe` exige controles y artefactos existentes antes de `CONFIRMED`.
+- La documentación de firmas está en `tools/taloslab/README.md`; los scripts
+  en `notes/` son probes de acción normales (no exentos de cupo).

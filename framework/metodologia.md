@@ -649,6 +649,25 @@ MySQL come `\` en literales: usar `C:\\` o `/`.
    lo genera `scripts/analyze.py` a partir de métricas y logs de Pi.
 7. Se cierra la carpeta. La reexplotación es carpeta nueva.
 
+## Biblioteca stdlib taloslab para probes (P7b)
+
+Para pruebas en Python, el probe debería importar `tools/taloslab` antes que
+reescribir transporte, estado, codec o cripto:
+
+- `http.request` genera un expediente E1 verificable por defecto (`record=True`)
+  y aplica `scope.check_url` antes de tocar la red; `raw=True` sirve para
+  cabeceras/cookies sin volcar todo a HAR (con redacción de secretos).
+- `state.apply` cierra en una sola llamada un batch atómico de facts, intents,
+  activos e hipótesis (con rollback ante error).
+- `codec` y `crypto` (length-extension SHA-256/512) ya están probados: no se
+  reescriben en cada probe.
+- `probe.build_result` / `probe.write_result` imponen un veredicto
+  (`CONFIRMED`/`INCONCLUSIVE`/`REFUTED`) con controles y artefactos existentes.
+
+Esto reduce scripts repetitivos sin prohibir Python a medida: si una prueba
+necesita lógica propia, usala junto a la biblioteca y dejá el artefacto en
+disco.
+
 ## Diff v1 → v2
 | v1 | v2 |
 | --- | --- |

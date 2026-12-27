@@ -291,7 +291,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 - [x] **C-11** — Instalador portable sin root `install-tools.sh` y `tools_doctor.py`. Depende de: **C-10** (`tool_caps.py`).
 
 **Bloque C — Herramientas semánticas, síntesis y verificación de efectos**
-- [ ] **C-12** — Librería importable stdlib `tools/taloslab/` (scope, http E1, state, codec, crypto length-extension, contrato `probe`). Depende de: **C-08** (ops completas de batch para `taloslab.state`).
+- [x] **C-12** — Librería importable stdlib `tools/taloslab/` (scope, http E1, state, codec, crypto length-extension, contrato `probe`). Depende de: **C-08** (ops completas de batch para `taloslab.state`).
 - [ ] **C-13** — Decompilación headless cacheada `re_decompile.py` (Ghidra con chequeo de Java) y fallback rizin/`objdump`. Depende de: **C-10** (`tool_caps`), **C-11**.
 - [ ] **C-14** — `f6-inventory` v2 con `systemctl show` de seguridad y `== F6 CANDIDATES ==`. Sin dependencias nuevas (independiente dentro del orden lineal).
 - [ ] **C-15** — Navegador headless `browser_probe.py` (`map` y `xss-probe` con nonce interno y scope en subrecursos). Depende de: **C-10**, **C-11**, **C-12**.
