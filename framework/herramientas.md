@@ -274,6 +274,7 @@ print(r["status"], r["ok"], r["evidence_record"])
 | `landlock_exec.py` | self-test del sandbox de ficheros Landlock | `python3 "$TALOS_ROOT/scripts/landlock_exec.py" --self-test` |
 | `bench_suite.py` | benchmark A/B reproducible con HOME aislado | `python3 "$TALOS_ROOT/scripts/bench_suite.py" run --spec ~/benchmarks/spec.json --workdir ~/benchmarks/run-1` |
 | `jobs.py` | supervisor de túneles/listeners en segundo plano con limpieza segura | `python3 "$TALOS_ROOT/scripts/jobs.py" start --campaign "$PWD" --name <alias> --port <PUERTO> --keep -- <comando...>` |
+| `decoy_guard.py` | alertas anti-señuelo/fake wins desde E1 y hechos | `python3 "$TALOS_ROOT/scripts/decoy_guard.py" check --campaign "$PWD"` |
 
 `jobs.py start` es preferible a `&` manual para túneles/listeners: redirige
 salida a fichero, `stdin` a `/dev/null`, usa sesión propia y registra la

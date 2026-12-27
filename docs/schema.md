@@ -306,6 +306,11 @@ cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
   el modo local de la campaña para reanudaciones. La variable pública
   `TALOS_MODE` acepta `standard|ctf` (default `standard`) y nunca se activa en
   el ejemplo de `harness.env.example`.
+- `DECOY_ALERTS.json`: `version` (1), `checked_bundles`, `alerts` (máx. 12) y
+  `updated`; cada alerta lleva `kind` (`catch_all_200|generic_success_only|`
+  `tarpit_suspected|server_flap`), `severity`, `origin`, `evidence_ids`,
+  `fact_ids` y `summary` ya saneado. Lo escribe `decoy_guard.py`; el digest lo
+  lee sin recalcular.
 
 ## logs/jobs/<job_id>.json
 

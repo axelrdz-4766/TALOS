@@ -326,6 +326,58 @@ def evaluate(campaign: Path, mode: str | None = None) -> dict:
                 "(con artefacto verificado)"
             )
     if mode == "strict":
+        if str(os.environ.get("TALOS_DECOY_STRICT_BLOCK", "0") or "0").strip() == "1":
+            try:
+                import decoy_guard
+
+                decoy_res = decoy_guard.evaluate(campaign)
+                direct_kinds = {"catch_all_200", "generic_success_only"}
+                valid_ids = {fid for fid, _text in strict_valid}
+                for alert in decoy_res.get("alerts", []):
+                    if alert.get("kind") not in direct_kinds:
+                        continue
+                    for fid in alert.get("fact_ids", []):
+                        if fid in valid_ids:
+                            strict_valid[:] = [
+                                item for item in strict_valid if item[0] != fid
+                            ]
+                            valid_ids.discard(fid)
+                            blockers.append(
+                                f"strict anti-decoy {fid}: "
+                                + str(alert.get("summary", ""))[:200]
+                            )
+                    if alert.get("kind") == "catch_all_200":
+                        evidence_ids = set(alert.get("evidence_ids", []) or [])
+                        if not evidence_ids:
+                            continue
+                        kept = []
+                        for fid, text in strict_valid:
+                            fact = next(
+                                (
+                                    item
+                                    for item in proof_facts
+                                    if str(item.get("id", "")) == fid
+                                ),
+                                {},
+                            )
+                            raw_art = str(fact.get("artefacto", "") or "")
+                            haystack = raw_art + " " + str(fact.get("comando", "") or "")
+                            cited = set(re.findall(r"\bE-\d{3,}\b", haystack))
+                            for path in artifact_paths(campaign, raw_art):
+                                for part in path.parts:
+                                    if re.fullmatch(r"E-\d{3,}", part):
+                                        cited.add(part)
+                            if evidence_ids & cited:
+                                valid_ids.discard(fid)
+                                blockers.append(
+                                    f"strict anti-decoy {fid}: expediente E-### citado "
+                                    "forma parte de un grupo catch-all 200 sin diferencial"
+                                )
+                            else:
+                                kept.append((fid, text))
+                        strict_valid[:] = kept
+            except Exception:
+                warnings.append("decoy_guard strict check error")
         if (
             os.environ.get("TALOS_PROOF_RETEST", "0").strip() == "1"
             and plans_root

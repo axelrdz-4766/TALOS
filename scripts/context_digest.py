@@ -69,6 +69,7 @@ _PROTECTED_HEADINGS = (
     "## PRESUPUESTO DE CAMPAÑA",
     "## ÚLTIMO INTENTO INCOMPLETO",
     "## TÚNELES Y JOBS EN SEGUNDO PLANO",
+    "## ALERTAS ANTI-SEÑUELO / FAKE WINS",
 )
 
 
@@ -611,6 +612,31 @@ def build(campaign: Path) -> str:
                     f"- {job_id} · {name} · puertos=- · estado=activo · "
                     f"intent={intent_id} · keep={keep}"
                 )
+
+    try:
+        decoy_data = json.loads(
+            (campaign / "logs" / "DECOY_ALERTS.json").read_text(encoding="utf-8")
+        )
+        decoy_alerts = (
+            decoy_data.get("alerts", []) if isinstance(decoy_data, dict) else []
+        )
+        if not isinstance(decoy_alerts, list):
+            decoy_alerts = []
+    except Exception:
+        decoy_alerts = []
+    if decoy_alerts:
+        lines += ["", "## ALERTAS ANTI-SEÑUELO / FAKE WINS"]
+        for alert in decoy_alerts[:4]:
+            if not isinstance(alert, dict):
+                continue
+            severity = clean_untrusted_inline(str(alert.get("severity", "warn")), 20)
+            kind = clean_untrusted_inline(str(alert.get("kind", "")), 40)
+            summary = clean_untrusted_inline(str(alert.get("summary", "")), 220)
+            lines.append(f"- [{severity}] {kind}: {summary}")
+        if len(decoy_alerts) > 4:
+            lines.append(
+                f"(y {len(decoy_alerts) - 4} alertas más en logs/DECOY_ALERTS.json)"
+            )
 
     lines += [
         "",

@@ -688,6 +688,14 @@ consultar con `jobs.py list [--all]`, detener con `stop --job ID` o
 `run.sh`; `off` desactiva el hook y la limpieza (útil para conservar un túnel
 entre invocaciones). El supervisor nunca toca procesos ajenos a `jobs.py`.
 
+`decoy_guard.py` detecta respuestas catch-all 200, tarpits de latencia,
+cambios de cabecera `Server` y hechos de login con evidencia genérica; el hook
+de `run.sh` escribe `logs/DECOY_ALERTS.json` y el digest muestra
+`## ALERTAS ANTI-SEÑUELO / FAKE WINS` sin bloquear por defecto
+(`TALOS_DECOY_GUARD=warn`, `off` lo desactiva). El bloqueo de un `PROOF` citado
+requiere doble opt-in: `proof_gate` en `strict` y
+`TALOS_DECOY_STRICT_BLOCK=1`.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con
