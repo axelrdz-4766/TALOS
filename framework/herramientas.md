@@ -231,3 +231,17 @@ print(r["status"], r["ok"], r["evidence_record"])
   `probe` exige controles y artefactos existentes antes de `CONFIRMED`.
 - La documentación de firmas está en `tools/taloslab/README.md`; los scripts
   en `notes/` son probes de acción normales (no exentos de cupo).
+
+## Prueba de credenciales sin secretos en argv (`scripts/cred_test.py`)
+
+- `python3 scripts/cred_test.py test --campaign <caja> --id C-001 --service ssh://host:22`
+  lee el secreto de `loot/secrets/C-###` vía `SSH_ASKPASS` (o `-i` si es
+  `ssh_key`) y nunca lo pasa en `argv`; para HTTP usa `taloslab.http` en
+  proceso y exige `--expect-body REGEX` con control negativo sin credenciales.
+- `--service http://host:puerto/ruta --auth basic|form --expect-body REGEX`.
+- `sample --service URL --count N --seed S --expect-body REGEX` muestrea
+  credenciales `ACTIVA` de forma reproducible y reporta la tasa sobre la
+  muestra (no extrapola al corpus).
+- Códigos: `0` verificada, `1` rechazada o inconclusa, `2` argumento/credencial
+  inválida, `3` pausa anti-lockout, `4` fuera de alcance, `5` herramienta
+  ausente. Los resultados quedan sin secreto en `logs/cred-test.jsonl`.
