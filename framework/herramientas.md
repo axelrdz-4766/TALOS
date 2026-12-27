@@ -314,6 +314,16 @@ connect. Un socket directo o DNS fuera de scope falla; no sirve para listeners
 de reverse shell, ICMP ni `nmap -sS` (usá `jobs.py` o firewall de VM/nftables
 para eso). `serve` solo puede escuchar en `127.0.0.1` o socket Unix `0600`.
 
+**REPL Python persistente (`TALOS_PY_EXEC=1`, off por defecto):** escribí el
+snippet con `write` en `notes/snippet.py` y ejecutá:
+`python3 "$TALOS_ROOT/scripts/py_exec.py" eval --campaign "$PWD" --code-file notes/snippet.py --timeout-s 30`.
+Las variables y objetos viven entre llamadas; `session.get(url)`/`session.post`
+usan `taloslab.http` (scope + E1) y conservan cookies. Un `timeout` o crash
+reinicia el worker y la respuesta trae `state_reset: true` (las variables
+anteriores desaparecen). Códigos: `0` ok, `1` excepción Python, `3`
+deshabilitado, `10` timeout/reinicio. No es sandbox ni esquiva el cupo de
+acciones; para red usá `session`/`taloslab` y para túneles `jobs.py`.
+
 **Pack AD (sin Neo4j):** `bash "$TALOS_ROOT/scripts/install-tools.sh" --pack ad`
 instala `impacket`, `bloodhound`, `ldapdomaindump` y `certipy-ad` en venvs pipx
 separados; `all` no incluye `ad`. La colecta LDAP read-only se hace con

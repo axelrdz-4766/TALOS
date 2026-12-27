@@ -317,7 +317,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 - [ ] **C-31** — Reporte para el equipo defensor (`defense_report.py` + `talos defense`) cruzando telemetría real, ATT&CK, E1 y `docs/defensive-mapping.md`. Depende de: **C-06**, **C-12** (telemetría corregida y bundles E1).
 - [x] **C-32** — Pack AD sin Neo4j ni BloodHound CE (`ad_graph.py`, `ad_policy.py` y `install-tools.sh --pack ad` vía pipx aislado). Depende de: **C-08**, **C-09**, **C-10**, **C-11**, **C-16** (batch hipótesis/activos, credenciales, caps, instalador y `cred_test`).
 - [x] **C-33** — Proxy local de egress para hard scoping sin root en laboratorios (`egress_proxy.py`: SOCKS5/HTTP en socket Unix + forwarder en netns aislado de `bwrap`). Sin dependencias de archivos nuevas (usa `scripts/scope.py` ya existente; orden lineal).
-- [ ] **C-34** — Intérprete Python persistente opt-in (`py_exec.py`) por socket Unix con worker aislado sin pipes bloqueables, timeout con reinicio limpio y sesión con cookies E1. Depende de: **C-12**, **C-28** (`taloslab` y supervisor `jobs.py`).
+- [x] **C-34** — Intérprete Python persistente opt-in (`py_exec.py`) por socket Unix con worker aislado sin pipes bloqueables, timeout con reinicio limpio y sesión con cookies E1. Depende de: **C-12**, **C-28** (`taloslab` y supervisor `jobs.py`).
 
 > **Orden lineal válido sin pensar:** `C-01 → C-02 → … → C-26` cumple estrictamente todas las dependencias listadas arriba (comprobado: toda dependencia citada en `C-k` es un `C-j` con `j < k`).
 

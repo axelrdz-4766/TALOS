@@ -751,6 +751,20 @@ acepta `--bind 127.0.0.1` o un socket Unix `0600`; `nmap -sS`/ICMP/raw no
 pasan por proxy TCP y `proxychains4 -f "$TALOS_PROXYCHAINS_CONF" ... -sT` es
 la alternativa si está instalado.
 
+### REPL Python persistente opt-in (`TALOS_PY_EXEC=1`)
+
+Con `TALOS_PY_EXEC=1` (off por defecto, rechazado en V1 oficial)
+`scripts/py_exec.py eval --campaign <caja> --code-file notes/snippet.py
+--timeout-s 30` mantiene un worker Python vivo entre llamadas: `x=41` y luego
+`x+1` devuelve `42`, y `session.get(url)` conserva cookies entre llamadas
+generando expedientes E1. El worker no usa pipes de salida (StringIO acotado y
+`/dev/null`), un timeout mata su grupo y lo reinicia limpio devolviendo
+`state_reset: true`; códigos `0` ok, `1` excepción Python, `3` deshabilitado,
+`10` timeout/reinicio. **No es un sandbox**: corre con los permisos de tu
+usuario y no pasa por `bash-guard` interno; para red usá `session`/`taloslab`
+(valida scope en cada request) y para túneles `jobs.py`. El daemon es un job
+supervisado y se detiene al salir `run.sh` (y con `py_exec.py stop`).
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con

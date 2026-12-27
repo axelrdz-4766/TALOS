@@ -316,6 +316,10 @@ cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
   `no_lockout_configured`, límites recomendados), `meta` y `saved_ts`.
   `cred-test.jsonl` agrega `manual_unlock_block`,
   `manual_unlock_override_usado` y `lockout_limits` cuando aplica.
+- `pyexec-daemon.json`: `pid`, `pgid`, `starttime`, `job_id`, `sock_path`,
+  `rt_dir`, `worker_pid` y `created_ts`; el socket Unix `0600` vive en un
+  directorio temporal corto `0700` que se borra al parar el daemon. `py_exec`
+  no añade filas a `spend.jsonl` (no invoca a Pi; el turno bash ya se contó).
 
 ## logs/jobs/<job_id>.json
 

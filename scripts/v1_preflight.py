@@ -99,6 +99,9 @@ def check_v1_config(
         errors.append(
             "V1 oficial requiere TALOS_MODE=standard (sin --mode ctf)"
         )
+    py_raw = str(environ.get("TALOS_PY_EXEC", "0") or "0").strip().lower()
+    if py_raw in {"1", "true", "yes", "on"}:
+        errors.append("V1 oficial requiere TALOS_PY_EXEC=0 (sin REPL persistente)")
 
     fresh_start = not (campaign / "logs" / "v1-run.json").is_file()
     commit = ""

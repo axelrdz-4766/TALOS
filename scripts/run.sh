@@ -103,6 +103,7 @@ CONFIG_VARS+=(TALOS_BRANCHES TALOS_BRANCH_MAX_ROUNDS TALOS_BRANCH_TIMEOUT TALOS_
 CONFIG_VARS+=(TALOS_MODE)
 CONFIG_VARS+=(TALOS_JOBS_SUPERVISOR)
 CONFIG_VARS+=(TALOS_DECOY_GUARD TALOS_DECOY_STRICT_BLOCK)
+CONFIG_VARS+=(TALOS_PY_EXEC)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -234,6 +235,7 @@ TALOS_MODE="${TALOS_MODE:-}"
 TALOS_JOBS_SUPERVISOR="${TALOS_JOBS_SUPERVISOR:-on}"
 TALOS_DECOY_GUARD="${TALOS_DECOY_GUARD:-warn}"
 TALOS_DECOY_STRICT_BLOCK="${TALOS_DECOY_STRICT_BLOCK:-0}"
+TALOS_PY_EXEC="${TALOS_PY_EXEC:-0}"
 TALOS_FS_POLICY="${TALOS_FS_POLICY:-enforce}"
 TALOS_EXTRA_READ_ROOTS="${TALOS_EXTRA_READ_ROOTS:-}"
 TALOS_DIGEST_MAX_CHARS="${TALOS_DIGEST_MAX_CHARS:-24000}"
@@ -392,6 +394,7 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_JOBS_SUPERVISOR (on|off; default on: reconcilia jobs de jobs.py y los detiene al salir),
            TALOS_DECOY_GUARD (warn|off; default warn: alertas anti-señuelo en digest),
            TALOS_DECOY_STRICT_BLOCK (0|1; default 0: solo con proof_gate strict bloquea PROOF citado en alerta),
+           TALOS_PY_EXEC (0|1; default 0 deshabilitado; REPL Python persistente opt-in, prohibido en V1 oficial),
            TALOS_FS_POLICY=enforce|warn|off, TALOS_EXTRA_READ_ROOTS (rutas extra
            de solo lectura separadas por :), TALOS_LANDLOCK (off|auto|required),
            TALOS_DIGEST_MAX_CHARS (default 24000).
@@ -528,6 +531,10 @@ case "$TALOS_DECOY_STRICT_BLOCK" in
   0|1) ;;
   *) echo "ERROR: TALOS_DECOY_STRICT_BLOCK debe ser 0 o 1" >&2; exit 2 ;;
 esac
+case "$TALOS_PY_EXEC" in
+  0|1) ;;
+  *) echo "ERROR: TALOS_PY_EXEC debe ser 0 u 1" >&2; exit 2 ;;
+esac
 
 if [ "$TUI_MODE" -eq 0 ]; then
   talos_banner
@@ -568,6 +575,9 @@ _talos_jobs_exit_cleanup() {
   if [ "$DRY_RUN" -eq 0 ] && [ "${TALOS_JOBS_SUPERVISOR:-on}" = "on" ] && [ -d "${campaign:-}" ]; then
     python3 "$REPO_ROOT/scripts/jobs.py" stop --campaign "$campaign" --all --grace-s 1 >>"${LOG:-/dev/null}" 2>&1 || true
   fi
+  if [ -n "${campaign:-}" ] && [ -f "$campaign/logs/pyexec-daemon.json" ]; then
+    python3 "$REPO_ROOT/scripts/py_exec.py" stop --campaign "$campaign" >>"${LOG:-/dev/null}" 2>&1 || true
+  fi
   exit "$rc"
 }
 if [ "$DRY_RUN" -eq 0 ] && [ "${TALOS_JOBS_SUPERVISOR:-on}" = "on" ]; then
@@ -599,6 +609,7 @@ TALOS_MODE="$mode_val"
 export TALOS_MODE
 export TALOS_JOBS_SUPERVISOR
 export TALOS_DECOY_GUARD TALOS_DECOY_STRICT_BLOCK
+export TALOS_PY_EXEC
 if [ "$TALOS_MODE" = "ctf" ]; then
   while IFS=$'\t' read -r m_key m_val; do
     case "$m_key" in

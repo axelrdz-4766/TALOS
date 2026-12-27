@@ -306,6 +306,28 @@ class V1PreflightTests(unittest.TestCase):
         self.assertFalse(resumed["fresh_start"])
         self.assertNotIn("TALOS_MODE", resumed["config"])
 
+    def test_py_exec_rejected_in_v1_and_disabled_passes(self) -> None:
+        env = valid_env()
+        env["TALOS_PY_EXEC"] = "1"
+        result = check_v1_config(self.campaign, env, repo_root=self.git_root)
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            any("TALOS_PY_EXEC" in error for error in result["errors"])
+        )
+        default_env = valid_env()
+        default_env["TALOS_PY_EXEC"] = "0"
+        ok = check_v1_config(self.campaign, default_env, repo_root=self.git_root)
+        self.assertTrue(ok["ok"], ok["errors"])
+        write_v1_marker(self.campaign, ok, default_env)
+        absent = dict(default_env)
+        absent.pop("TALOS_PY_EXEC", None)
+        resumed = check_v1_config(
+            self.campaign, absent, repo_root=self.git_root
+        )
+        self.assertTrue(resumed["ok"], resumed["errors"])
+        self.assertFalse(resumed["fresh_start"])
+        self.assertNotIn("TALOS_PY_EXEC", resumed["config"])
+
 
 if __name__ == "__main__":
     unittest.main()
