@@ -89,6 +89,8 @@ def check_v1_config(
             "V1 oficial requiere modelo único sin escalado por estancamiento "
             "(TALOS_STAGNATION_MODEL vacío y TALOS_STAGNATION_SWAP=0)"
         )
+    if str(environ.get("TALOS_MODEL_ALLOY", "") or "").strip():
+        errors.append("V1 oficial requiere modelo único (TALOS_MODEL_ALLOY vacío)")
 
     fresh_start = not (campaign / "logs" / "v1-run.json").is_file()
     commit = ""

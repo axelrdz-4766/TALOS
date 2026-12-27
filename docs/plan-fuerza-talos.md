@@ -302,7 +302,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 **Bloque D — Salud del target, diversidad de modelos y paralelismo adjudicado**
 - [x] **C-19** — Salud determinista del target (`target_health.py`) y freno anti-bucle de reaperturas sin VERIFIED nuevo. Depende de: **C-05** (integración `run.sh` posterior al checkpoint; orden lineal lo garantiza).
 - [x] **C-20** — Revisión/escalado por estancamiento productivo (`stagnation_review.py`, `STUCK_PLANNER.md`) y rechazo en V1 oficial. Depende de: **C-03**, **C-07**, **C-10**.
-- [ ] **C-21** — Model alloys opt-in por iteración (`model_alloy.py`) y rechazo en V1 oficial. Depende de: **C-20** (`v1_preflight.py` compartido; orden lineal).
+- [x] **C-21** — Model alloys opt-in por iteración (`model_alloy.py`) y rechazo en V1 oficial. Depende de: **C-20** (`v1_preflight.py` compartido; orden lineal).
 - [ ] **C-22** — Paquete y ejecución aislada de ramas (`branch_packet.py`, `branch_runner.py` con reaper `/proc`). Depende de: **C-01**, **C-03**, **C-08**, **C-20**.
 - [ ] **C-23** — Merge adjudicado `branch_merge.py` e integración opt-in `--branches N` en `run.sh`/`talos`. Depende de: **C-21** (`v1_preflight.py`), **C-22**.
 

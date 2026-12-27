@@ -97,6 +97,7 @@ CONFIG_VARS=(PI_BIN PI_PROVIDER PI_MODEL PI_THINKING PI_FALLBACKS TALOS_LLM_CHAI
 CONFIG_VARS+=(TALOS_AGGRESSIVE TALOS_FAMILY_FAIL_MODE TALOS_FAMILY_EXHAUST_ACTION TALOS_NOPROG_EXHAUST_ACTION TALOS_HYPOTHESIS_MAX_AGE TALOS_LLM_IDLE_TIMEOUT TALOS_TRANSIENT_RETRIES TALOS_PIVOT_MAX)
 CONFIG_VARS+=(TALOS_PROFILE TALOS_FS_POLICY TALOS_EXTRA_READ_ROOTS TALOS_LANDLOCK TALOS_DIGEST_MAX_CHARS TALOS_PROOF_RETEST TALOS_TARGET_HEALTH TALOS_TARGET_HEALTH_BACKOFF TALOS_GATE_REOPEN_MAX)
 CONFIG_VARS+=(TALOS_STAGNATION_MODEL TALOS_STAGNATION_PROVIDER TALOS_STAGNATION_AFTER TALOS_STAGNATION_COOLDOWN TALOS_STAGNATION_TIMEOUT TALOS_STAGNATION_MAX_CHARS TALOS_STAGNATION_SWAP)
+CONFIG_VARS+=(TALOS_MODEL_ALLOY TALOS_MODEL_ALLOY_SEED)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -198,6 +199,8 @@ TALOS_STAGNATION_COOLDOWN="${TALOS_STAGNATION_COOLDOWN:-2}"
 TALOS_STAGNATION_TIMEOUT="${TALOS_STAGNATION_TIMEOUT:-300}"
 TALOS_STAGNATION_MAX_CHARS="${TALOS_STAGNATION_MAX_CHARS:-4000}"
 TALOS_STAGNATION_SWAP="${TALOS_STAGNATION_SWAP:-0}"
+TALOS_MODEL_ALLOY="${TALOS_MODEL_ALLOY:-}"
+TALOS_MODEL_ALLOY_SEED="${TALOS_MODEL_ALLOY_SEED:-}"
 TALOS_SCOPE_AUTOPROMOTE="${TALOS_SCOPE_AUTOPROMOTE:-off}"
 TALOS_BASH_SANDBOX="${TALOS_BASH_SANDBOX:-off}"
 TALOS_SANDBOX_NET="${TALOS_SANDBOX_NET:-share}"
@@ -227,6 +230,7 @@ export TALOS_RECON_AUTO TALOS_RECON_AUTO_RPS TALOS_RECON_AUTO_TIMEOUT TALOS_RECO
 export TALOS_ROOT_SVC_GATE
 export TALOS_PROOF_GATE TALOS_PROOF_RETEST TALOS_TARGET_HEALTH TALOS_TARGET_HEALTH_BACKOFF TALOS_GATE_REOPEN_MAX
 export TALOS_STAGNATION_MODEL TALOS_STAGNATION_PROVIDER TALOS_STAGNATION_AFTER TALOS_STAGNATION_COOLDOWN TALOS_STAGNATION_TIMEOUT TALOS_STAGNATION_MAX_CHARS TALOS_STAGNATION_SWAP
+export TALOS_MODEL_ALLOY TALOS_MODEL_ALLOY_SEED
 export TALOS_SCOPE_AUTOPROMOTE
 export TALOS_BASH_SANDBOX TALOS_SANDBOX_NET
 export TALOS_LANDLOCK
@@ -356,6 +360,8 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_STAGNATION_AFTER, TALOS_STAGNATION_COOLDOWN,
            TALOS_STAGNATION_TIMEOUT, TALOS_STAGNATION_MAX_CHARS,
            TALOS_STAGNATION_SWAP (0|1),
+           TALOS_MODEL_ALLOY (prov:model=peso,...; vacío=off),
+           TALOS_MODEL_ALLOY_SEED,
            TALOS_SCOPE_AUTOPROMOTE (off|safe),
            TALOS_BASH_SANDBOX (off|bwrap), TALOS_SANDBOX_NET (share|none),
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN,
@@ -1180,6 +1186,27 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
   worker_role=""
   [ "$PLANNER_WORKER_ENABLED" -eq 1 ] && worker_role="worker"
   ATTEMPT_CHAIN=("${LLM_CHAIN[@]}")
+  if [ -n "${TALOS_MODEL_ALLOY:-}" ]; then
+    alloy_rc=0
+    alloy_tsv=$(python3 "$REPO_ROOT/scripts/model_alloy.py" chain \
+      --campaign "$campaign" --iteration "$i" \
+      --default-provider "$PI_PROVIDER" --default-model "$PI_MODEL" \
+      2>>"$LOG") || alloy_rc=$?
+    if [ "$alloy_rc" -ne 0 ] || [ -z "$alloy_tsv" ]; then
+      echo "ERROR: TALOS_MODEL_ALLOY inválido (ver $LOG)" >&2
+      exit 2
+    fi
+    ATTEMPT_CHAIN=()
+    while IFS=$'\t' read -r _alloy_ap _alloy_am; do
+      [ -n "${_alloy_ap:-}" ] && [ -n "${_alloy_am:-}" ] && ATTEMPT_CHAIN+=("${_alloy_ap}"$'\t'"${_alloy_am}")
+    done <<< "$alloy_tsv"
+    if [ "${#ATTEMPT_CHAIN[@]}" -eq 0 ]; then
+      echo "ERROR: alloy sin perfiles válidos" >&2
+      exit 2
+    fi
+    log "ALLOY: iter $i primer perfil=${ATTEMPT_CHAIN[0]}"
+    unset alloy_rc alloy_tsv _alloy_ap _alloy_am
+  fi
   if [ -f "$campaign/logs/stagnation-next-model.json" ]; then
     swap_out=$(python3 "$REPO_ROOT/scripts/stagnation_review.py" take-swap --campaign "$campaign" 2>>"$LOG" || true)
     if [ -n "$swap_out" ]; then
@@ -1187,7 +1214,7 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
       swap_model="${swap_out#*$'\t'}"
       swap_pair="${swap_provider}"$'\t'"${swap_model}"
       new_chain=("$swap_pair")
-      for pair in "${LLM_CHAIN[@]}"; do
+      for pair in "${ATTEMPT_CHAIN[@]}"; do
         [ "$pair" = "$swap_pair" ] && continue
         new_chain+=("$pair")
       done

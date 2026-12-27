@@ -608,6 +608,15 @@ iteraciones sin avance, con cooldown `TALOS_STAGNATION_COOLDOWN` (2), timeout
 `TALOS_STAGNATION_TIMEOUT` (300) y tope `TALOS_STAGNATION_MAX_CHARS` (4000);
 `TALOS_STAGNATION_SWAP=1` rota el modelo primario del siguiente worker una
 sola vez. `TALOS_STAGNATION_PROVIDER` opcional; V1 oficial lo rechaza.
+`TALOS_MODEL_ALLOY` (vacío por defecto = off) mezcla modelos de **familias
+distintas y capacidad comparable** entre iteraciones, por ejemplo
+`prov-a:modelo-x=1,prov-b:modelo-y=1` (usar el mismo modelo/variante no aporta
+diversidad real). La elección se persiste con `TALOS_MODEL_ALLOY_SEED` en
+`logs/model-alloy.json` (reproducible en reanudaciones), el perfil elegido
+conserva el resto de la cadena como failover y `TALOS_STAGNATION_SWAP` tiene
+precedencia sobre el primer perfil del alloy. Alternar modelos penaliza el
+prompt caching: medí éxito y tokens en A/B antes de activarlo; V1 oficial lo
+rechaza.
 
 ## Contexto compacto por iteración
 
