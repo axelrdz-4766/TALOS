@@ -276,6 +276,7 @@ print(r["status"], r["ok"], r["evidence_record"])
 | `jobs.py` | supervisor de túneles/listeners en segundo plano con limpieza segura | `python3 "$TALOS_ROOT/scripts/jobs.py" start --campaign "$PWD" --name <alias> --port <PUERTO> --keep -- <comando...>` |
 | `decoy_guard.py` | alertas anti-señuelo/fake wins desde E1 y hechos | `python3 "$TALOS_ROOT/scripts/decoy_guard.py" check --campaign "$PWD"` |
 | `skill_forge.py` | curaduría shadow de lecciones de playbook sin tocar runtime | `python3 "$TALOS_ROOT/scripts/skill_forge.py" extract --campaign "$PWD"` |
+| `defense_report.py` | reporte defensivo privado: ATT&CK, bloqueos, HTTP y Sigma | `python3 "$TALOS_ROOT/scripts/defense_report.py" generate --campaign "$PWD"` |
 
 `jobs.py start` es preferible a `&` manual para túneles/listeners: redirige
 salida a fichero, `stdin` a `/dev/null`, usa sesión propia y registra la
@@ -295,6 +296,12 @@ compartida; `status` resume los estados; `evaluate --lesson <ID> --cases
 playbooks reales; `export --lesson <ID> --cases <cases.json>` solo funciona
 con `validated-shadow` y escribe `READY-<ID>.md` saneado para revisión humana.
 La promoción real a `framework/playbooks/` siempre es un commit manual.
+
+`talos defense <caja>` (o `defense_report.py generate --campaign <caja>`)
+escribe `DEFENSE_REPORT.md` y `notes/defense/sigma-suggestions.yml` en la
+campaña. Es solo lectura sobre tablas/logs, redacta secretos y no corre solo:
+útil para que un defensor revise técnicas observadas, bloqueos del guard,
+ruido HTTP, reglas Sigma de referencia y límites de lectura.
 
 **Higiene al analizar artefactos descargados del target:** ejecutá los scripts
 Python locales de análisis con `python3 -I script.py` para evitar que módulos

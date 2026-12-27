@@ -123,6 +123,24 @@ class TalosCliTests(unittest.TestCase):
         self.assertEqual(missing.returncode, 2)
         self.assertIn("falta valor para --mode", missing.stderr)
 
+    def test_defense_subcommand_propagates_campaign(self) -> None:
+        campaign = self.campaigns / "defslug"
+        campaign.mkdir()
+        stub = self.repo / "scripts" / "defense_report.py"
+        stub.write_text(
+            "#!/usr/bin/env python3\nimport sys\nprint(' '.join(sys.argv[1:]))\n",
+            encoding="utf-8",
+        )
+        proc = self.run_talos("defense", "defslug")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        args = proc.stdout.split()
+        self.assertIn("generate", args)
+        self.assertIn("--campaign", args)
+        self.assertEqual(args[args.index("--campaign") + 1], str(campaign))
+        missing = self.run_talos("defense")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("uso: talos defense", missing.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

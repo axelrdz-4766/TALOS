@@ -19,6 +19,7 @@
 | `scripts/target_health.py` / `gate_reopen_guard.py` | salud determinista del target y corte de reaperturas estériles |
 | `scripts/playbook_index.py` | sugerencias de playbooks por tags y evidencia VERIFIED |
 | `scripts/proof_check.py` / `re_decompile.py` / `browser_probe.py` / `clean_room.py` | verificadores semánticos, decompilación Ghidra, sondeo web y retest aislado |
+| `scripts/defense_report.py` | reporte defensivo privado de solo lectura (ATT&CK, señales, Sigma) sobre logs/evidencia; se invoca con `talos defense` |
 | `scripts/campaign_budget.py` | ledger de gasto (`logs/spend.jsonl`) y presupuesto acumulado de campaña |
 | `scripts/validate.py` | única implementación de las reglas estructurales |
 | `scripts/new-target.sh` | crea carpeta, enlaza framework y rellena TARGET/STATE |

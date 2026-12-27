@@ -706,6 +706,15 @@ cuarentena. El flujo es `extract` → `status` → `evaluate` con un set de caso
 congelado (`cases.json`) → `export` de un `READY-*.md` saneado; la promoción a
 un playbook real siempre la hace una persona en un commit manual aparte.
 
+### Reporte defensivo (`talos defense`)
+
+`talos defense <caja>` genera un reporte privado `DEFENSE_REPORT.md` y
+`notes/defense/sigma-suggestions.yml` a partir de la actividad real:
+técnicas ATT&CK® de referencia, bloqueos del guard, pico HTTP/60 s y ratio 404
+sobre expedientes E1, reglas Sigma experimentales y correlaciones KQL. Se
+apoya en el catálogo de señales de [`docs/defensive-mapping.md`](docs/defensive-mapping.md)
+y nunca modifica tablas de la campaña ni se ejecuta solo al cerrar V1.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con
