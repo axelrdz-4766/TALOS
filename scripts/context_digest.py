@@ -68,6 +68,7 @@ _PROTECTED_HEADINGS = (
     "## INTENCIÓN(ES) OPEN",
     "## PRESUPUESTO DE CAMPAÑA",
     "## ÚLTIMO INTENTO INCOMPLETO",
+    "## TÚNELES Y JOBS EN SEGUNDO PLANO",
 )
 
 
@@ -581,6 +582,35 @@ def build(campaign: Path) -> str:
                 f"tags={','.join(str(tag) for tag in item.get('tags', []))} · "
                 f"evidencia: {','.join(str(fid) for fid in item.get('facts', []))}"
             )
+
+    try:
+        import jobs
+
+        active_jobs = jobs.list_jobs(campaign, active_only=True, healthcheck=True)
+    except Exception:
+        active_jobs = []
+    if active_jobs:
+        lines += ["", "## TÚNELES Y JOBS EN SEGUNDO PLANO"]
+        for item in active_jobs[:4]:
+            job_id = clean_untrusted_inline(str(item.get("job_id", "")), 40)
+            name = clean_untrusted_inline(str(item.get("name", "")), 40)
+            ports = [int(p) for p in item.get("ports", []) if str(p).isdigit()]
+            ports_up = [int(p) for p in item.get("ports_up", []) if str(p).isdigit()]
+            intent_id = clean_untrusted_inline(str(item.get("intent_id", "") or "-"), 40)
+            keep = 1 if item.get("keep") else 0
+            if ports:
+                listening = (
+                    ",".join(str(p) for p in ports_up) if ports_up else "arrancando"
+                )
+                lines.append(
+                    f"- {job_id} · {name} · puertos={','.join(str(p) for p in ports)} · "
+                    f"escuchando={listening} · intent={intent_id} · keep={keep}"
+                )
+            else:
+                lines.append(
+                    f"- {job_id} · {name} · puertos=- · estado=activo · "
+                    f"intent={intent_id} · keep={keep}"
+                )
 
     lines += [
         "",

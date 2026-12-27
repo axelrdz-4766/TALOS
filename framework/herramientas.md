@@ -273,6 +273,16 @@ print(r["status"], r["ok"], r["evidence_record"])
 | `install-tools.sh` / `tools_doctor.py` | instalar packs de herramientas y diagnosticar el host | `bash "$TALOS_ROOT/scripts/install-tools.sh" --pack re --dry-run` · `python3 "$TALOS_ROOT/scripts/tools_doctor.py"` |
 | `landlock_exec.py` | self-test del sandbox de ficheros Landlock | `python3 "$TALOS_ROOT/scripts/landlock_exec.py" --self-test` |
 | `bench_suite.py` | benchmark A/B reproducible con HOME aislado | `python3 "$TALOS_ROOT/scripts/bench_suite.py" run --spec ~/benchmarks/spec.json --workdir ~/benchmarks/run-1` |
+| `jobs.py` | supervisor de túneles/listeners en segundo plano con limpieza segura | `python3 "$TALOS_ROOT/scripts/jobs.py" start --campaign "$PWD" --name <alias> --port <PUERTO> --keep -- <comando...>` |
+
+`jobs.py start` es preferible a `&` manual para túneles/listeners: redirige
+salida a fichero, `stdin` a `/dev/null`, usa sesión propia y registra la
+identidad `/proc` (`starttime` + `TALOS_JOB_ID`) en `logs/jobs/`. `jobs.py
+list --campaign "$PWD"` muestra activos y puertos; `stop --job <ID>` o `stop
+--all` los detiene; `reconcile` cierra los no-`keep` con intención cerrada o
+TTL vencido. Al salir de `run.sh`, `TALOS_JOBS_SUPERVISOR=on` (default)
+detiene los jobs registrados sin cambiar el exit code; `off` lo deja manual.
+Nunca se tocan procesos no registrados por `jobs.py`.
 
 **Higiene al analizar artefactos descargados del target:** ejecutá los scripts
 Python locales de análisis con `python3 -I script.py` para evitar que módulos

@@ -307,6 +307,16 @@ cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
   `TALOS_MODE` acepta `standard|ctf` (default `standard`) y nunca se activa en
   el ejemplo de `harness.env.example`.
 
+## logs/jobs/<job_id>.json
+
+Registro escrito solo por `scripts/jobs.py` (bajo `logs/jobs/.registry.lock`):
+`version` (1), `job_id`, `name` (sanitizado), `argv`, `pid`, `pgid`,
+`starttime` (campo 22 de `/proc/<pid>/stat`), `intent_id`, `keep`, `ports`,
+`created_ts`, `deadline_ts`, `stopped_ts`, `stop_reason`, `status`
+(`starting|running|stopped|exited`) y `healthy`. La salida de cada job va a
+`logs/jobs/<job_id>.log`; `job_live_pids` exige coincidencia de `starttime` y
+tag `TALOS_JOB_ID` antes de señalar un grupo/proceso.
+
 ## logs/tool-policy.log
 
 Una línea por decisión de la política de `bash-guard.ts`:

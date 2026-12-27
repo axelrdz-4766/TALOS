@@ -674,6 +674,20 @@ nuevos, creando intenciones canónicas reales y cerradas; nunca copia
 `STATUS`/`PHASE` de las ramas. Los tokens de rama se registran en serie en
 `spend.jsonl` (`role="branch"`). V1 oficial exige `TALOS_BRANCHES=1`.
 
+### Jobs y túneles en segundo plano
+
+Para túneles, listeners o `socat`/`chisel`/`http.server` persistentes usá
+`python3 scripts/jobs.py start --campaign "$PWD" --name <alias> --port
+<PUERTO> --keep -- <comando...>` en vez de `&` a mano: la salida va a fichero,
+`stdin` a `/dev/null`, el proceso arranca en su propia sesión y se registra con
+identidad `/proc` (`starttime` + `TALOS_JOB_ID`) bajo `logs/jobs/`. Podés
+consultar con `jobs.py list [--all]`, detener con `stop --job ID` o
+`stop --all`, y `reconcile` cierra jobs no-`keep` cuando su intención quedó
+`DONE`/`DROPPED` o expiró su TTL. `TALOS_JOBS_SUPERVISOR=on` (default) corre
+`reconcile` entre iteraciones y detiene todos los jobs registrados al salir de
+`run.sh`; `off` desactiva el hook y la limpieza (útil para conservar un túnel
+entre invocaciones). El supervisor nunca toca procesos ajenos a `jobs.py`.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con

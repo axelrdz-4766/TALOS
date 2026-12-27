@@ -101,6 +101,7 @@ CONFIG_VARS+=(TALOS_STAGNATION_MODEL TALOS_STAGNATION_PROVIDER TALOS_STAGNATION_
 CONFIG_VARS+=(TALOS_MODEL_ALLOY TALOS_MODEL_ALLOY_SEED)
 CONFIG_VARS+=(TALOS_BRANCHES TALOS_BRANCH_MAX_ROUNDS TALOS_BRANCH_TIMEOUT TALOS_BRANCH_PARALLEL TALOS_BRANCH_MODEL)
 CONFIG_VARS+=(TALOS_MODE)
+CONFIG_VARS+=(TALOS_JOBS_SUPERVISOR)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -229,6 +230,7 @@ TALOS_TRANSIENT_RETRIES="${TALOS_TRANSIENT_RETRIES:-0}"
 TALOS_PIVOT_MAX="${TALOS_PIVOT_MAX:-3}"
 TALOS_PROFILE="${TALOS_PROFILE:-standard}"
 TALOS_MODE="${TALOS_MODE:-}"
+TALOS_JOBS_SUPERVISOR="${TALOS_JOBS_SUPERVISOR:-on}"
 TALOS_FS_POLICY="${TALOS_FS_POLICY:-enforce}"
 TALOS_EXTRA_READ_ROOTS="${TALOS_EXTRA_READ_ROOTS:-}"
 TALOS_DIGEST_MAX_CHARS="${TALOS_DIGEST_MAX_CHARS:-24000}"
@@ -384,6 +386,7 @@ Variables: PI_PROVIDER, PI_MODEL, PI_THINKING, PI_BIN, MAX_ITERS, ITER_TIMEOUT,
            TALOS_PLANNER_WORKER (0|1), TALOS_PLANNER_CHAIN, TALOS_WORKER_CHAIN,
            TALOS_AGGRESSIVE (1-10; default 5).
            TALOS_MODE (standard|ctf; default standard),
+           TALOS_JOBS_SUPERVISOR (on|off; default on: reconcilia jobs de jobs.py y los detiene al salir),
            TALOS_FS_POLICY=enforce|warn|off, TALOS_EXTRA_READ_ROOTS (rutas extra
            de solo lectura separadas por :), TALOS_LANDLOCK (off|auto|required),
            TALOS_DIGEST_MAX_CHARS (default 24000).
@@ -508,6 +511,10 @@ if [ "$TALOS_BRANCH_TIMEOUT" -le 0 ]; then
   echo "ERROR: TALOS_BRANCH_TIMEOUT debe ser >0" >&2
   exit 2
 fi
+case "$TALOS_JOBS_SUPERVISOR" in
+  on|off) ;;
+  *) echo "ERROR: TALOS_JOBS_SUPERVISOR debe ser on u off" >&2; exit 2 ;;
+esac
 
 if [ "$TUI_MODE" -eq 0 ]; then
   talos_banner
@@ -538,6 +545,22 @@ fi
 
 export TALOS_QUARANTINE_FILE="$campaign/logs/quarantine.json"
 
+# trap EXIT del supervisor de jobs (C-28)
+_talos_jobs_exit_cleanup() {
+  local rc=$?
+  if [ "${_talos_exit_ran:-0}" = "1" ]; then
+    return "$rc"
+  fi
+  _talos_exit_ran=1
+  if [ "$DRY_RUN" -eq 0 ] && [ "${TALOS_JOBS_SUPERVISOR:-on}" = "on" ] && [ -d "${campaign:-}" ]; then
+    python3 "$REPO_ROOT/scripts/jobs.py" stop --campaign "$campaign" --all --grace-s 1 >>"${LOG:-/dev/null}" 2>&1 || true
+  fi
+  exit "$rc"
+}
+if [ "$DRY_RUN" -eq 0 ] && [ "${TALOS_JOBS_SUPERVISOR:-on}" = "on" ]; then
+  trap '_talos_jobs_exit_cleanup' EXIT
+fi
+
 mode_resolve_args=(resolve --campaign "$campaign")
 if [ -n "$CLI_MODE" ]; then
   mode_resolve_args+=(--cli-mode "$CLI_MODE")
@@ -561,6 +584,7 @@ case "$mode_val" in
 esac
 TALOS_MODE="$mode_val"
 export TALOS_MODE
+export TALOS_JOBS_SUPERVISOR
 if [ "$TALOS_MODE" = "ctf" ]; then
   while IFS=$'\t' read -r m_key m_val; do
     case "$m_key" in
@@ -1614,6 +1638,11 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
           ;;
       esac
     fi
+  fi
+
+  if [ "${TALOS_JOBS_SUPERVISOR:-on}" = "on" ] && [ "$DRY_RUN" -eq 0 ]; then
+    python3 "$REPO_ROOT/scripts/jobs.py" reconcile --campaign "$campaign" >>"$LOG" 2>&1 || \
+      log "AVISO: falló reconcile de jobs (sigue el loop)"
   fi
 
   pre_gate_status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
