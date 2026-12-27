@@ -93,6 +93,8 @@ const EXTRA_READ_ROOTS_RAW = process.env.TALOS_EXTRA_READ_ROOTS ?? "";
 const TALOS_ROOT_DIR = (process.env.TALOS_ROOT ?? "").trim();
 const DLP_GUARD =
   (process.env.TALOS_DLP_GUARD ?? "enforce").trim().toLowerCase() !== "off";
+const QUARANTINE_GUARD =
+  (process.env.TALOS_QUARANTINE_GUARD ?? "1").trim() !== "0";
 const POLICY_LOG = resolve(process.cwd(), "logs", "tool-policy.log");
 let startedAt = Date.now();
 
@@ -457,12 +459,73 @@ const isPathAllowedForTool = (
   return true;
 };
 
-const isProtectedControlFile = (rawPath: string): boolean => {
-  if (!rawPath) return false;
+const protectedControlMessage = (rawPath: string): string | null => {
+  if (!rawPath) return null;
   const lexical = resolve(process.cwd(), rawPath);
   const resolved = resolveCandidate(rawPath);
-  const hintsPath = resolve(resolveCandidate("."), "HINTS.md");
-  return lexical === hintsPath || resolved === hintsPath;
+  const cwdRoot = resolveCandidate(".");
+  const hintsPath = resolve(cwdRoot, "HINTS.md");
+  if (lexical === hintsPath || resolved === hintsPath) {
+    return (
+      "Las pistas humanas solo las registra el operador con 'talos hint' o " +
+      "scripts/hint.py; no edites HINTS.md."
+    );
+  }
+  const quarantinePath = resolve(cwdRoot, "logs", "quarantine.json");
+  if (lexical === quarantinePath || resolved === quarantinePath) {
+    return (
+      "Bloqueado por cuarentena compartida: logs/quarantine.json solo lo modifica " +
+      "el operador humano o el script de cuarentena; no lo edites ni lo borres."
+    );
+  }
+  return null;
+};
+
+const isProtectedControlFile = (rawPath: string): boolean =>
+  protectedControlMessage(rawPath) !== null;
+
+type QuarantineEntry = {
+  sha256?: string;
+  paths?: unknown;
+  reason?: string;
+  source?: string;
+  ts?: string;
+};
+
+const quarantineFilePath = (): string =>
+  process.env.TALOS_QUARANTINE_FILE
+    ? resolve(process.env.TALOS_QUARANTINE_FILE)
+    : resolve(process.cwd(), "logs", "quarantine.json");
+
+let quarantineCache: {
+  mtimeMs: number;
+  size: number;
+  entries: QuarantineEntry[];
+} | null = null;
+
+const loadQuarantineEntries = (): QuarantineEntry[] => {
+  const path = quarantineFilePath();
+  try {
+    const stat = statSync(path);
+    if (
+      quarantineCache &&
+      quarantineCache.mtimeMs === stat.mtimeMs &&
+      quarantineCache.size === stat.size
+    ) {
+      return quarantineCache.entries;
+    }
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as {
+      entries?: unknown;
+    };
+    const entries = Array.isArray(parsed?.entries)
+      ? (parsed.entries as QuarantineEntry[])
+      : [];
+    quarantineCache = { mtimeMs: stat.mtimeMs, size: stat.size, entries };
+    return entries;
+  } catch {
+    quarantineCache = null;
+    return [];
+  }
 };
 
 const SENSITIVE_READ_TOOLS = new Set([
@@ -1000,7 +1063,13 @@ export default function (pi: ExtensionAPI) {
 
   const logPolicy = (
     decision: "WARN" | "BLOCK" | "ALLOW",
-    rule: "destructive" | "scope" | "fs-policy" | "hint-guard" | "dlp",
+    rule:
+      | "destructive"
+      | "scope"
+      | "fs-policy"
+      | "hint-guard"
+      | "dlp"
+      | "quarantine",
     command: string,
     detail: string
   ): void => {
@@ -1023,6 +1092,82 @@ export default function (pi: ExtensionAPI) {
     const isAction = ACTION_TOOLS.has(event.toolName) && !isStateBash;
     const elapsed = (Date.now() - startedAt) / 1000;
     const remaining = ITER_TIMEOUT - elapsed;
+
+    if (QUARANTINE_GUARD) {
+      const entries = loadQuarantineEntries();
+      const blockQuarantine = (reason: string) => {
+        logPolicy("BLOCK", "quarantine", "[quarantine]", "artefacto en cuarentena");
+        return blockReason(
+          "Bloqueado por cuarentena compartida: artefacto marcado como sospechoso " +
+            `para toda la campaña (${reason}). No lo ejecutes ni lo cargues; usa otra vía.`
+        );
+      };
+      if (isToolCallEventType("bash", event)) {
+        const command = String(event.input.command ?? "");
+        for (const entry of entries) {
+          const reason = String(entry.reason ?? "marcado sin motivo");
+          const paths = Array.isArray(entry.paths)
+            ? (entry.paths as unknown[])
+            : [];
+          for (const raw of paths) {
+            if (typeof raw !== "string" || raw.length < 8) continue;
+            const abs = resolve(raw);
+            if (command.includes(abs) || command.includes(raw)) {
+              return blockQuarantine(reason);
+            }
+          }
+        }
+        if (command.includes("quarantine.py") && /\brelease\b/.test(command)) {
+          logPolicy(
+            "BLOCK",
+            "quarantine",
+            "[quarantine]",
+            "release desde el agente"
+          );
+          return blockReason(
+            "Solo el operador humano puede liberar cuarentena (ejecutá " +
+              "quarantine.py release desde tu terminal, no desde el agente)."
+          );
+        }
+        for (const segment of splitShellSegments(command)) {
+          if (!segment.includes("quarantine.json")) continue;
+          const tokens = stripWrappers(shellWords(segment));
+          const first = tokens.length ? baseName(tokens[0]).toLowerCase() : "";
+          if (["rm", "mv", "tee", "truncate", "dd"].includes(first)) {
+            logPolicy(
+              "BLOCK",
+              "quarantine",
+              "[quarantine]",
+              "modificación de quarantine.json"
+            );
+            return blockReason(
+              "Bloqueado por cuarentena compartida: logs/quarantine.json solo lo " +
+                "modifica el operador humano o el script de cuarentena; no lo borres " +
+                "ni lo edites."
+            );
+          }
+        }
+      } else if (
+        isToolCallEventType("read", event) ||
+        isToolCallEventType("write", event) ||
+        isToolCallEventType("edit", event)
+      ) {
+        const targetPath = resolve(process.cwd(), String(event.input.path ?? ""));
+        for (const entry of entries) {
+          const reason = String(entry.reason ?? "marcado sin motivo");
+          const paths = Array.isArray(entry.paths)
+            ? (entry.paths as unknown[])
+            : [];
+          for (const raw of paths) {
+            if (typeof raw !== "string" || !raw) continue;
+            const abs = resolve(raw);
+            if (targetPath === abs || targetPath.startsWith(abs + "/")) {
+              return blockQuarantine(reason);
+            }
+          }
+        }
+      }
+    }
 
     if (isAction && remaining <= TOOL_RESERVE) {
       return blockReason(
@@ -1120,17 +1265,26 @@ export default function (pi: ExtensionAPI) {
             "TALOS_FS_POLICY=warn no la bloqueó; en enforce se bloquea."
         );
       }
-      if (FS_POLICY !== "off" && isProtectedControlFile(rawPath)) {
-        const message =
-          "Las pistas humanas solo las registra el operador con 'talos hint' o " +
-          "scripts/hint.py; no edites HINTS.md.";
+      const controlMessage =
+        FS_POLICY !== "off" ? protectedControlMessage(rawPath) : null;
+      if (controlMessage) {
         const loggedTarget = `${event.toolName} ${rawPath}`.slice(0, 120);
         if (FS_POLICY === "enforce") {
-          logPolicy("BLOCK", "fs-policy", loggedTarget, "edición directa de HINTS.md");
-          return blockReason(message);
+          logPolicy(
+            "BLOCK",
+            "fs-policy",
+            loggedTarget,
+            "edición directa de archivo de control"
+          );
+          return blockReason(controlMessage);
         }
-        logPolicy("WARN", "fs-policy", loggedTarget, "edición directa de HINTS.md");
-        addPolicyWarning(event.toolCallId, `[TALOS POLICY] ${message}`);
+        logPolicy(
+          "WARN",
+          "fs-policy",
+          loggedTarget,
+          "edición directa de archivo de control"
+        );
+        addPolicyWarning(event.toolCallId, `[TALOS POLICY] ${controlMessage}`);
       }
       const targetPath = resolve(process.cwd(), "TARGET.md");
       if (rawPath && resolve(process.cwd(), rawPath) === targetPath) {
@@ -1402,6 +1556,8 @@ export const __testing = {
   isPathAllowedForTool,
   isSensitiveBashSegment,
   isProtectedControlFile,
+  quarantineFilePath,
+  loadQuarantineEntries,
   collectSecrets,
   secretForms,
   findFormLeak,

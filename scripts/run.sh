@@ -429,6 +429,8 @@ if [ -n "$HINT_TEXT" ]; then
   exec python3 "$REPO_ROOT/scripts/hint.py" "$campaign" "$HINT_TEXT"
 fi
 
+export TALOS_QUARANTINE_FILE="$campaign/logs/quarantine.json"
+
 PROFILE_ARGS=(resolve --campaign "$campaign")
 if [ -n "$CLI_AGGRESSIVE" ]; then
   PROFILE_ARGS+=(--cli-level "$CLI_AGGRESSIVE")
@@ -566,6 +568,14 @@ if [ "$DRY_RUN" -eq 0 ]; then
   epoch_out=$(python3 "$REPO_ROOT/scripts/target_epoch.py" ensure "$campaign" 2>>"$LOG" || true)
   if [ -n "$epoch_out" ] && [ "$epoch_out" != "OK" ]; then
     log "TARGET: $epoch_out"
+  fi
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+  HARNESS_MANIFEST="$campaign/logs/harness-code-manifest-$$.json"
+  if ! python3 "$REPO_ROOT/scripts/harness_integrity.py" init --repo "$REPO_ROOT" --out "$HARNESS_MANIFEST" >>"$LOG" 2>&1; then
+    echo "ERROR: no se pudo generar el manifiesto de integridad del harness (ver $LOG)" >&2
+    exit 1
   fi
 fi
 
@@ -1021,6 +1031,15 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
         --failover-reason "$preason" >>"$LOG" 2>&1 || \
         log "AVISO: no se pudo registrar el gasto del planner (intento $planner_attempt)"
 
+      p_integrity_rc=0
+      p_integrity_msg=$(python3 "$REPO_ROOT/scripts/harness_integrity.py" verify --repo "$REPO_ROOT" --manifest "$HARNESS_MANIFEST" 2>&1) || p_integrity_rc=$?
+      if [ "$p_integrity_rc" -ne 0 ]; then
+        log "INTEGRIDAD_HARNESS: $p_integrity_msg"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "INTEGRIDAD_HARNESS"
+        exit 1
+      fi
+
       if [ -n "$preason" ] && [ "$planner_attempt" -lt "$planner_attempt_total" ]; then
         next_pair="${PLANNER_CHAIN[$planner_attempt]}"
         next_provider="${next_pair%%$'\t'*}"
@@ -1128,6 +1147,15 @@ for ((i = 1; i <= MAX_ITERS; i++)); do
         --attempt "$attempt" --attempt-total "$attempt_total" \
         --failover-reason "$reason" --role "$worker_role" >>"$LOG" 2>&1 || \
         log "AVISO: no se pudo registrar el gasto de la iteración $i (intento $attempt)"
+
+      integrity_rc=0
+      integrity_msg=$(python3 "$REPO_ROOT/scripts/harness_integrity.py" verify --repo "$REPO_ROOT" --manifest "$HARNESS_MANIFEST" 2>&1) || integrity_rc=$?
+      if [ "$integrity_rc" -ne 0 ]; then
+        log "INTEGRIDAD_HARNESS: $integrity_msg"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "BLOCKED"
+        python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS "INTEGRIDAD_HARNESS"
+        exit 1
+      fi
 
       if [ -n "$reason" ] && [ "$attempt" -lt "$attempt_total" ]; then
         next_pair="${LLM_CHAIN[$attempt]}"

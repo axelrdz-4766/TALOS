@@ -348,6 +348,20 @@ vigilar otro archivo `KEY=valor`. `scripts/check-sanitized.sh` agrega además
 el escaneo `secret-assign-literal` contra asignaciones literales de keys en el
 repositorio.
 
+**Integridad del harness y cuarentena compartida:** antes del loop `run.sh`
+toma un manifiesto SHA-256 de `scripts/`, `tools/`, `framework/extensions/`,
+`framework/AGENT.md`, `framework/metodologia.md` y `PROMPT.md` en
+`logs/harness-code-manifest-<pid>.json`, y lo reverifica después de cada
+llamada a Pi; si algo cambió, marca `STATUS: BLOCKED` con `INTEGRIDAD_HARNESS`
+y corta el run. Un artefacto sospechoso se marca con
+`python3 scripts/quarantine.py mark <caja> <ruta> --reason "..."` (o
+`quarantine.py check|list`); `bash-guard` lee `logs/quarantine.json` en cada
+tool-call y bloquea su ejecución/lectura/escritura para toda la campaña
+(`TALOS_QUARANTINE_FILE`, `TALOS_QUARANTINE_GUARD`). Solo el operador puede
+liberar una entrada: `quarantine.py release <caja> <ruta> --operator-confirm`
+desde su terminal; el agente no puede editar `quarantine.json` ni invocar
+`release`.
+
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
 (`TALOS_NO_PROGRESS_WARN`) escribe `logs/STUCK_REVIEW.md` y la antepone al

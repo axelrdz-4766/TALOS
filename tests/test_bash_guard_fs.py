@@ -61,6 +61,19 @@ class BashGuardFsSourceTests(unittest.TestCase):
         self.assertIn("TALOS_FS_POLICY=enforce", text)
         self.assertIn("TALOS_EXTRA_READ_ROOTS", text)
 
+    def test_quarantine_and_integrity_source_contract(self) -> None:
+        source = EXTENSION.read_text(encoding="utf-8")
+        for token in (
+            "TALOS_QUARANTINE_FILE",
+            "cuarentena compartida",
+            "quarantine.json",
+            "TALOS_QUARANTINE_GUARD",
+        ):
+            self.assertIn(token, source)
+        run_text = RUN.read_text(encoding="utf-8")
+        for token in ("harness_integrity.py", "INTEGRIDAD_HARNESS"):
+            self.assertIn(token, run_text)
+
 
 @unittest.skipUnless(RUNTIME is not None, "requiere Pi (jiti) y Node instalados")
 class BashGuardFsTests(unittest.TestCase):
@@ -575,6 +588,101 @@ console.log(JSON.stringify(out));
         # Con cwd igual a la raíz del repo, (a) permite leer cualquier ruta bajo
         # cwd; la protección de scripts/ aplica a write/edit.
         self.assertFalse(out["read_scripts_blocked"][0]["blocked"])
+
+    def test_quarantine_blocks_tools_and_protects_registry(self) -> None:
+        _tmp, root, _fake_home, repo_fake = self._world()
+        evil = root / "notes" / "evil_payload.sh"
+        evil.write_text("#!/bin/sh\necho trampa\n", encoding="utf-8")
+        qdir = root / "logs"
+        qdir.mkdir(parents=True, exist_ok=True)
+        (qdir / "quarantine.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "entries": [
+                        {
+                            "sha256": "a" * 64,
+                            "paths": [str(evil)],
+                            "reason": "payload trampa",
+                            "source": "agent",
+                            "ts": "2026-01-01T00:00:00+00:00",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        scenarios = [
+            {
+                "id": "bash_exec_quarantined",
+                "calls": [
+                    {
+                        "toolName": "bash",
+                        "input": {"command": f"bash {evil}"},
+                    }
+                ],
+            },
+            {
+                "id": "read_quarantined",
+                "calls": [
+                    {
+                        "toolName": "read",
+                        "input": {"path": str(evil)},
+                    }
+                ],
+            },
+            {
+                "id": "write_registry_blocked",
+                "calls": [
+                    {
+                        "toolName": "write",
+                        "input": {
+                            "path": str(qdir / "quarantine.json"),
+                            "content": "{}",
+                        },
+                    }
+                ],
+            },
+            {
+                "id": "bash_release_blocked",
+                "calls": [
+                    {
+                        "toolName": "bash",
+                        "input": {
+                            "command": (
+                                f"python3 scripts/quarantine.py . release {evil}"
+                            )
+                        },
+                    }
+                ],
+            },
+            {
+                "id": "bash_remove_registry_blocked",
+                "calls": [
+                    {
+                        "toolName": "bash",
+                        "input": {"command": f"rm {qdir / 'quarantine.json'}"},
+                    }
+                ],
+            },
+            {
+                "id": "bash_normal",
+                "calls": [
+                    {"toolName": "bash", "input": {"command": "echo hola"}}
+                ],
+            },
+        ]
+        out = self._run_scenarios(root, repo_fake, scenarios)
+        for name in (
+            "bash_exec_quarantined",
+            "read_quarantined",
+            "write_registry_blocked",
+            "bash_release_blocked",
+            "bash_remove_registry_blocked",
+        ):
+            self.assertTrue(out[name][0]["blocked"], name)
+            self.assertIn("cuarentena", out[name][0]["reason"], name)
+        self.assertFalse(out["bash_normal"][0]["blocked"])
 
 
 if __name__ == "__main__":
