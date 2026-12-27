@@ -329,6 +329,15 @@ header no se tratan como egress. Cada decisión queda en `logs/tool-policy.log`
 con timestamp, decisión, regla, modo y comando. El modelo recibe los avisos como
 `[TALOS POLICY]` fuera de la frontera de salida no confiable.
 
+La **política de archivos** (`TALOS_FS_POLICY=enforce` por defecto, `warn` solo
+avisa y `off` la desactiva) restringe `read`/`write`/`edit` a la carpeta de la
+campaña: `framework/` y `tools/` del harness se pueden leer pero no escribir,
+`scripts/` y el código del harness no se editan desde el agente, `HINTS.md` y
+las líneas de scope de `TARGET.md` solo las cambia el operador, y en `bash` se
+bloquean `hint.py` y la lectura local directa de secretos del host
+(`harness.env`, `~/.ssh`, `~/.aws`, `~/.pi/agent/auth.json`, `/etc/shadow`).
+`TALOS_EXTRA_READ_ROOTS` acepta rutas extra de solo lectura separadas por `:`.
+
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
 (`TALOS_NO_PROGRESS_WARN`) escribe `logs/STUCK_REVIEW.md` y la antepone al

@@ -34,11 +34,20 @@
  *   TALOS_YOLO              1=permite aprobar scope desde el agente (modo YOLO);
  *                           write/edit de VHOSTS/ALLOWED_HOSTS en TARGET.md
  *                           siempre se bloquea y se usa scripts/scope.py
+ *   TALOS_FS_POLICY         enforce (default), warn u off: restringe read/write
+ *                           de herramientas a la campaña y archivos de control
+ *   TALOS_EXTRA_READ_ROOTS  rutas extra de solo lectura separadas por ":"
  */
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
 import { isIP } from "node:net";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import {
   isBashToolResult,
   isToolCallEventType,
@@ -75,6 +84,12 @@ const SANDBOX_WRAPPER =
   process.env.TALOS_SANDBOX_WRAPPER ||
   resolve(process.env.TALOS_ROOT ?? process.cwd(), "tools", "sandbox-exec");
 const YOLO = (process.env.TALOS_YOLO ?? "0").trim() === "1";
+const FS_POLICY_RAW = (process.env.TALOS_FS_POLICY ?? "enforce").trim().toLowerCase();
+const FS_POLICY: "enforce" | "warn" | "off" =
+  FS_POLICY_RAW === "warn" || FS_POLICY_RAW === "off" ? FS_POLICY_RAW : "enforce";
+const ALLOW_HINT_CMD = (process.env.TALOS_ALLOW_HINT_CMD ?? "").trim() === "1";
+const EXTRA_READ_ROOTS_RAW = process.env.TALOS_EXTRA_READ_ROOTS ?? "";
+const TALOS_ROOT_DIR = (process.env.TALOS_ROOT ?? "").trim();
 const POLICY_LOG = resolve(process.cwd(), "logs", "tool-policy.log");
 let startedAt = Date.now();
 
@@ -325,6 +340,163 @@ const stripWrappers = (tokens: string[]): string[] => {
     if (cmd === "timeout" && i < tokens.length) i += 1;
   }
   return tokens.slice(i);
+};
+
+const isUnder = (child: string, parent: string): boolean => {
+  const rel = relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+
+const resolveCandidate = (rawPath: string): string => {
+  const absolute = resolve(process.cwd(), rawPath);
+  try {
+    if (existsSync(absolute)) return realpathSync(absolute);
+  } catch {
+    // Continúa con la resolución del ancestro existente.
+  }
+  try {
+    let current = absolute;
+    const tail: string[] = [];
+    while (!existsSync(current)) {
+      const parent = dirname(current);
+      if (parent === current) break;
+      tail.unshift(basename(current));
+      current = parent;
+    }
+    if (existsSync(current)) {
+      return resolve(realpathSync(current), ...tail);
+    }
+  } catch {
+    // Cae a la ruta lexical.
+  }
+  return absolute;
+};
+
+const harnessRoot = (): string | null => {
+  if (!TALOS_ROOT_DIR) return null;
+  try {
+    return realpathSync(resolve(TALOS_ROOT_DIR));
+  } catch {
+    return resolve(TALOS_ROOT_DIR);
+  }
+};
+
+const extraReadRoots = (): string[] =>
+  EXTRA_READ_ROOTS_RAW.split(":")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => resolveCandidate(entry));
+
+const wordlistRoots = (): string[] => {
+  const raw = (process.env.WORDLISTS ?? "").trim();
+  if (!raw) return [];
+  return raw
+    .split(":")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => resolveCandidate(entry));
+};
+
+const SENSITIVE_PATH_SUBSTRINGS = [
+  ".ssh/id_",
+  ".ssh/authorized_keys",
+  ".pi/agent/auth.json",
+  ".aws/credentials",
+  "/etc/shadow",
+  "/etc/gshadow",
+];
+
+const isSensitivePath = (candidate: string): boolean => {
+  if (!candidate) return false;
+  if (basename(candidate) === "harness.env") return true;
+  if (candidate.includes("/.pi/agent/") && basename(candidate) === "auth.json") {
+    return true;
+  }
+  if (
+    candidate.includes("/.ssh/") ||
+    candidate.includes("/.gnupg/") ||
+    candidate.includes("/.aws/")
+  ) {
+    return true;
+  }
+  return candidate === "/etc/shadow" || candidate === "/etc/gshadow";
+};
+
+const isPathAllowedForTool = (
+  tool: "read" | "write" | "edit",
+  rawPath: string
+): boolean => {
+  const value = rawPath || ".";
+  const absolute = resolve(process.cwd(), value);
+  const candidate = resolveCandidate(value);
+  const cwdReal = resolveCandidate(".");
+  if (tool === "read") {
+    if (isSensitivePath(absolute) || isSensitivePath(candidate)) return false;
+    const roots = [cwdReal, ...extraReadRoots(), ...wordlistRoots()];
+    const root = harnessRoot();
+    if (root) {
+      roots.push(
+        resolveCandidate(resolve(root, "framework")),
+        resolveCandidate(resolve(root, "tools"))
+      );
+    }
+    return roots.some((rootPath) => isUnder(candidate, rootPath));
+  }
+  if (!isUnder(candidate, cwdReal)) return false;
+  const root = harnessRoot();
+  if (root) {
+    for (const protectedDir of ["scripts", "tools", "framework"]) {
+      if (isUnder(candidate, resolveCandidate(resolve(root, protectedDir)))) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
+const isProtectedControlFile = (rawPath: string): boolean => {
+  if (!rawPath) return false;
+  const lexical = resolve(process.cwd(), rawPath);
+  const resolved = resolveCandidate(rawPath);
+  const hintsPath = resolve(resolveCandidate("."), "HINTS.md");
+  return lexical === hintsPath || resolved === hintsPath;
+};
+
+const SENSITIVE_READ_TOOLS = new Set([
+  "cat",
+  "less",
+  "more",
+  "head",
+  "tail",
+  "strings",
+  "base64",
+  "xxd",
+  "dd",
+  "cp",
+  "mv",
+]);
+
+const isSensitiveBashSegment = (segment: string): boolean => {
+  const tokens = stripWrappers(shellWords(segment));
+  if (tokens.length === 0) return false;
+  const first = baseName(tokens[0]).toLowerCase();
+  if (!SENSITIVE_READ_TOOLS.has(first)) return false;
+  return tokens.slice(1).some((token) => {
+    if (token.startsWith("-")) return false;
+    return (
+      SENSITIVE_PATH_SUBSTRINGS.some((needle) => token.includes(needle)) ||
+      token.endsWith("harness.env") ||
+      token.includes("/harness.env")
+    );
+  });
+};
+
+const invokesHintHelper = (command: string): boolean => {
+  for (const segment of splitShellSegments(command)) {
+    const tokens = stripWrappers(shellWords(segment));
+    if (tokens.some((token) => baseName(token) === "hint.py")) return true;
+  }
+  return false;
 };
 
 const isStateOnlyBash = (command: string): boolean => {
@@ -696,7 +868,7 @@ export default function (pi: ExtensionAPI) {
 
   const logPolicy = (
     decision: "WARN" | "BLOCK" | "ALLOW",
-    rule: "destructive" | "scope",
+    rule: "destructive" | "scope" | "fs-policy" | "hint-guard",
     command: string,
     detail: string
   ): void => {
@@ -736,11 +908,63 @@ export default function (pi: ExtensionAPI) {
       );
     }
 
+    if (FS_POLICY !== "off" && isToolCallEventType("read", event)) {
+      const rawPath = String(event.input.path ?? "");
+      if (!isPathAllowedForTool("read", rawPath)) {
+        const detail = "ruta fuera de política";
+        const loggedPath = rawPath.slice(0, 120);
+        if (FS_POLICY === "enforce") {
+          logPolicy("BLOCK", "fs-policy", loggedPath, detail);
+          return blockReason(
+            "Bloqueado por TALOS (política de archivos): ruta de lectura fuera de campaña " +
+              "o archivo local sensible. Leé solo dentro de la campaña; usá las CLI de " +
+              "scripts para estado."
+          );
+        }
+        logPolicy("WARN", "fs-policy", loggedPath, detail);
+        addPolicyWarning(
+          event.toolCallId,
+          `[TALOS POLICY] Lectura fuera de campaña o de archivo local sensible (${loggedPath}). ` +
+            "TALOS_FS_POLICY=warn no la bloqueó; en enforce se bloquea."
+        );
+      }
+    }
+
     if (
       isToolCallEventType("write", event) ||
       isToolCallEventType("edit", event)
     ) {
       const rawPath = String(event.input.path ?? "");
+      if (FS_POLICY !== "off" && !isPathAllowedForTool("write", rawPath)) {
+        const detail = "escritura fuera de política";
+        const loggedTarget = `${event.toolName} ${rawPath}`.slice(0, 120);
+        if (FS_POLICY === "enforce") {
+          logPolicy("BLOCK", "fs-policy", loggedTarget, detail);
+          return blockReason(
+            "Bloqueado por TALOS (política de archivos): escritura fuera de la campaña o " +
+              "sobre código/prompts del harness. Escribí solo dentro de la campaña; los " +
+              "directorios scripts/, tools/ y framework/ del harness no se editan durante el run."
+          );
+        }
+        logPolicy("WARN", "fs-policy", loggedTarget, detail);
+        addPolicyWarning(
+          event.toolCallId,
+          `[TALOS POLICY] Escritura fuera de la campaña o sobre el harness (${loggedTarget}). ` +
+            "TALOS_FS_POLICY=warn no la bloqueó; en enforce se bloquea."
+        );
+      }
+      if (FS_POLICY !== "off" && isProtectedControlFile(rawPath)) {
+        const message =
+          "Las pistas humanas solo las registra el operador con 'talos hint' o " +
+          "scripts/hint.py; no edites HINTS.md.";
+        const loggedTarget = `${event.toolName} ${rawPath}`.slice(0, 120);
+        if (FS_POLICY === "enforce") {
+          logPolicy("BLOCK", "fs-policy", loggedTarget, "edición directa de HINTS.md");
+          return blockReason(message);
+        }
+        logPolicy("WARN", "fs-policy", loggedTarget, "edición directa de HINTS.md");
+        addPolicyWarning(event.toolCallId, `[TALOS POLICY] ${message}`);
+      }
       const targetPath = resolve(process.cwd(), "TARGET.md");
       if (rawPath && resolve(process.cwd(), rawPath) === targetPath) {
         let touchesScope = false;
@@ -793,6 +1017,44 @@ export default function (pi: ExtensionAPI) {
             "Pedile al humano que use `scope.py --campaign <caja> approve <ID>` " +
             "o corré de nuevo con --yolo si la política safe aplica."
         );
+      }
+
+      if (FS_POLICY !== "off") {
+        if (!ALLOW_HINT_CMD && invokesHintHelper(command)) {
+          const detail = "hint.py invocado por agente";
+          if (FS_POLICY === "enforce") {
+            logPolicy("BLOCK", "hint-guard", command, detail);
+            return blockReason(
+              "No ejecutes hint.py: las pistas humanas las registra el operador."
+            );
+          }
+          logPolicy("WARN", "hint-guard", command, detail);
+          addPolicyWarning(
+            event.toolCallId,
+            "[TALOS POLICY] hint.py invocado por el agente: las pistas humanas solo las " +
+              "registra el operador. TALOS_FS_POLICY=warn no lo bloqueó."
+          );
+        }
+        const sensitiveSegment = splitShellSegments(command).find((segment) =>
+          isSensitiveBashSegment(segment)
+        );
+        if (sensitiveSegment) {
+          const detail = "lectura local de archivo sensible";
+          if (FS_POLICY === "enforce") {
+            logPolicy("BLOCK", "fs-policy", command, detail);
+            return blockReason(
+              "Bloqueado por TALOS (política de archivos): lectura local de un archivo " +
+                "sensible del host (ssh/cloud/credenciales). No leas esos archivos; usá la " +
+                "vía de la campaña o pedile al operador que los configure."
+            );
+          }
+          logPolicy("WARN", "fs-policy", command, detail);
+          addPolicyWarning(
+            event.toolCallId,
+            "[TALOS POLICY] Lectura local de archivo sensible detectada. " +
+              "TALOS_FS_POLICY=warn no la bloqueó; en enforce se bloquea."
+          );
+        }
       }
 
       if (ROOT_FIND.test(command) || ROOT_GREP.test(command)) {
@@ -968,3 +1230,9 @@ export default function (pi: ExtensionAPI) {
     }
   });
 }
+
+export const __testing = {
+  isPathAllowedForTool,
+  isSensitiveBashSegment,
+  isProtectedControlFile,
+};
