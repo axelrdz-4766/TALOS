@@ -45,6 +45,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  statSync,
 } from "node:fs";
 import { isIP } from "node:net";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
@@ -90,6 +91,8 @@ const FS_POLICY: "enforce" | "warn" | "off" =
 const ALLOW_HINT_CMD = (process.env.TALOS_ALLOW_HINT_CMD ?? "").trim() === "1";
 const EXTRA_READ_ROOTS_RAW = process.env.TALOS_EXTRA_READ_ROOTS ?? "";
 const TALOS_ROOT_DIR = (process.env.TALOS_ROOT ?? "").trim();
+const DLP_GUARD =
+  (process.env.TALOS_DLP_GUARD ?? "enforce").trim().toLowerCase() !== "off";
 const POLICY_LOG = resolve(process.cwd(), "logs", "tool-policy.log");
 let startedAt = Date.now();
 
@@ -499,6 +502,135 @@ const invokesHintHelper = (command: string): boolean => {
   return false;
 };
 
+type SecretEntry = { label: string; value: string };
+
+const SECRET_ENV_SUFFIXES = [
+  "API_KEY",
+  "API_TOKEN",
+  "ACCESS_TOKEN",
+  "AUTH_TOKEN",
+  "SECRET_KEY",
+];
+
+const isEnvSecretName = (name: string): boolean =>
+  name === "TOKEN" ||
+  name === "PASSWORD" ||
+  SECRET_ENV_SUFFIXES.some((suffix) => name.endsWith(suffix));
+
+const isFileSecretName = (name: string): boolean =>
+  isEnvSecretName(name) ||
+  name.includes("SECRET") ||
+  name.includes("TOKEN") ||
+  name.includes("PASSWORD");
+
+const cleanEnvFileValue = (raw: string): string => {
+  let value = raw.trim();
+  const first = value[0];
+  if (first === "'" || first === '"') {
+    const end = value.lastIndexOf(first);
+    value = end > 0 ? value.slice(1, end) : value.slice(1);
+  } else {
+    const hash = value.indexOf("#");
+    if (hash >= 0) value = value.slice(0, hash);
+  }
+  return value.trim();
+};
+
+const readSecretsFile = (path: string, sourceSuffix: string): SecretEntry[] => {
+  const found: SecretEntry[] = [];
+  try {
+    if (!path || !existsSync(path) || !statSync(path).isFile()) return found;
+    const text = readFileSync(path, "utf8");
+    for (const line of text.split(/\r?\n/)) {
+      const match = line.match(/^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)=(.*)$/);
+      if (!match) continue;
+      const name = match[1];
+      if (!isFileSecretName(name)) continue;
+      const value = cleanEnvFileValue(match[2]);
+      if (value.length >= 12) {
+        found.push({ label: `${name}${sourceSuffix}`, value });
+      }
+    }
+  } catch {
+    // Un archivo ilegible no rompe la carga del guard.
+  }
+  return found;
+};
+
+const collectSecrets = (
+  env: Record<string, string | undefined>,
+  harnessEnvPath: string,
+  extraFile?: string
+): SecretEntry[] => {
+  const out: SecretEntry[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, value: string): void => {
+    const trimmed = value.trim();
+    if (trimmed.length < 12 || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    out.push({ label, value: trimmed });
+  };
+  for (const name of Object.keys(env).sort()) {
+    if (!isEnvSecretName(name)) continue;
+    const value = env[name];
+    if (typeof value !== "string") continue;
+    add(name, value);
+  }
+  for (const entry of readSecretsFile(harnessEnvPath, " (harness.env)")) {
+    add(entry.label, entry.value);
+  }
+  if (extraFile) {
+    for (const entry of readSecretsFile(extraFile, ` (${basename(extraFile)})`)) {
+      add(entry.label, entry.value);
+    }
+  }
+  return out;
+};
+
+const secretForms = (value: string): string[] => {
+  if (value.length < 12) return [];
+  const trivial = new Set([
+    "abcdefghijkl",
+    "000000000000",
+    "111111111111",
+    "example-key-1234",
+  ]);
+  if (trivial.has(value) || new Set(value).size <= 3) return [];
+  const base64 = Buffer.from(value, "utf8").toString("base64");
+  const hex = Buffer.from(value, "utf8").toString("hex");
+  const forms = new Set<string>();
+  for (const form of [value, base64, base64.replace(/=+$/, ""), hex]) {
+    if (form.length >= 12) forms.add(form);
+  }
+  return [...forms];
+};
+
+const findFormLeak = (
+  text: string,
+  forms: Array<{ label: string; form: string }>
+): string | null => {
+  for (const entry of forms) {
+    if (entry.form && text.includes(entry.form)) return entry.label;
+  }
+  return null;
+};
+
+const findSecretLeak = (text: string, secrets: SecretEntry[]): string | null => {
+  const forms = secrets.flatMap((secret) =>
+    secretForms(secret.value).map((form) => ({ label: secret.label, form }))
+  );
+  return findFormLeak(text, forms);
+};
+
+const DLP_SECRETS = collectSecrets(
+  process.env,
+  resolve(process.env.TALOS_ROOT ?? "", "harness.env"),
+  process.env.TALOS_DLP_EXTRA_SECRETS_FILE
+);
+const DLP_FORMS = DLP_SECRETS.flatMap((secret) =>
+  secretForms(secret.value).map((form) => ({ label: secret.label, form }))
+);
+
 const isStateOnlyBash = (command: string): boolean => {
   try {
     if (!command || command.includes("`") || command.includes("$(")) return false;
@@ -868,7 +1000,7 @@ export default function (pi: ExtensionAPI) {
 
   const logPolicy = (
     decision: "WARN" | "BLOCK" | "ALLOW",
-    rule: "destructive" | "scope" | "fs-policy" | "hint-guard",
+    rule: "destructive" | "scope" | "fs-policy" | "hint-guard" | "dlp",
     command: string,
     detail: string
   ): void => {
@@ -906,6 +1038,41 @@ export default function (pi: ExtensionAPI) {
           "No abras otra línea de investigación: actualizá FACTS/INTENTS/STATE con write/edit " +
           "y emití el bloque final.",
       );
+    }
+
+    if (DLP_GUARD) {
+      let dlpText = "";
+      if (isToolCallEventType("bash", event)) {
+        dlpText = String(event.input.command ?? "");
+      } else if (isToolCallEventType("write", event)) {
+        dlpText = String(event.input.content ?? "");
+      } else if (isToolCallEventType("edit", event)) {
+        const parts: string[] = [];
+        for (const edit of event.input.edits ?? []) {
+          parts.push(String(edit.newText ?? ""), String(edit.oldText ?? ""));
+        }
+        parts.push(
+          String(event.input.newText ?? ""),
+          String(event.input.oldText ?? "")
+        );
+        dlpText = parts.join("\n");
+      }
+      if (dlpText) {
+        const leakLabel = findFormLeak(dlpText, DLP_FORMS);
+        if (leakLabel) {
+          logPolicy(
+            "BLOCK",
+            "dlp",
+            "[DLP redacted]",
+            `credencial local ${leakLabel}`
+          );
+          return blockReason(
+            "Bloqueado por protección DLP: la acción contiene material de credencial " +
+              `local (${leakLabel}) o una codificación suya (base64/hex). No copies claves ` +
+              "locales en comandos ni archivos."
+          );
+        }
+      }
     }
 
     if (FS_POLICY !== "off" && isToolCallEventType("read", event)) {
@@ -1235,4 +1402,8 @@ export const __testing = {
   isPathAllowedForTool,
   isSensitiveBashSegment,
   isProtectedControlFile,
+  collectSecrets,
+  secretForms,
+  findFormLeak,
+  findSecretLeak,
 };

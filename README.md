@@ -338,6 +338,16 @@ bloquean `hint.py` y la lectura local directa de secretos del host
 (`harness.env`, `~/.ssh`, `~/.aws`, `~/.pi/agent/auth.json`, `/etc/shadow`).
 `TALOS_EXTRA_READ_ROOTS` acepta rutas extra de solo lectura separadas por `:`.
 
+El **DLP local** (`TALOS_DLP_GUARD=enforce` por defecto, `off` lo desactiva)
+bloquea comandos `bash` y contenidos de `write`/`edit` que incluyan el valor
+de una credencial del entorno o de `harness.env` (sufijos `API_KEY`,
+`API_TOKEN`, `ACCESS_TOKEN`, `AUTH_TOKEN`, `SECRET_KEY`, o `TOKEN`/`PASSWORD`),
+o su codificación base64/hex. El registro redacta el comando y el motivo solo
+nombra la variable, nunca el valor. `TALOS_DLP_EXTRA_SECRETS_FILE` permite
+vigilar otro archivo `KEY=valor`. `scripts/check-sanitized.sh` agrega además
+el escaneo `secret-assign-literal` contra asignaciones literales de keys en el
+repositorio.
+
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
 (`TALOS_NO_PROGRESS_WARN`) escribe `logs/STUCK_REVIEW.md` y la antepone al
