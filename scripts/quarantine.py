@@ -30,10 +30,16 @@ def _logs_dir(campaign: Path) -> Path:
 
 
 def _quarantine_path(campaign: Path) -> Path:
+    override = os.environ.get("TALOS_QUARANTINE_FILE", "").strip()
+    if override:
+        return Path(override)
     return _logs_dir(campaign) / QUARANTINE_FILENAME
 
 
 def _lock_path(campaign: Path) -> Path:
+    override = os.environ.get("TALOS_QUARANTINE_FILE", "").strip()
+    if override:
+        return Path(override + ".lock")
     return _logs_dir(campaign) / LOCK_FILENAME
 
 
@@ -101,6 +107,7 @@ def mark_quarantine(
     logs = _logs_dir(campaign)
     logs.mkdir(parents=True, exist_ok=True)
     qpath = _quarantine_path(campaign)
+    _lock_path(campaign).parent.mkdir(parents=True, exist_ok=True)
     with open(_lock_path(campaign), "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
@@ -143,6 +150,7 @@ def release_quarantine(campaign: Path, target: Path) -> bool:
     logs = _logs_dir(campaign)
     logs.mkdir(parents=True, exist_ok=True)
     qpath = _quarantine_path(campaign)
+    _lock_path(campaign).parent.mkdir(parents=True, exist_ok=True)
     with open(_lock_path(campaign), "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:

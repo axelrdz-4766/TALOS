@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
@@ -341,6 +342,20 @@ class QuarantineTests(unittest.TestCase):
         self.assertTrue(release_quarantine(self.campaign, self.payload))
         self.assertEqual(load_quarantine(self.campaign), [])
         self.assertFalse(release_quarantine(self.campaign, self.payload))
+
+    def test_quarantine_file_env_override_for_branches(self) -> None:
+        branch = self.root / "branch"
+        branch.mkdir()
+        canonical_q = self.campaign / "logs" / "quarantine.json"
+        with mock.patch.dict(
+            os.environ, {"TALOS_QUARANTINE_FILE": str(canonical_q)}, clear=False
+        ):
+            mark_quarantine(branch, self.payload, "compartida")
+            self.assertEqual(len(load_quarantine(self.campaign)), 1)
+            self.assertEqual(len(load_quarantine(branch)), 1)
+        self.assertTrue(canonical_q.is_file())
+        self.assertFalse((branch / "logs" / "quarantine.json").exists())
+        self.assertTrue(Path(str(canonical_q) + ".lock").exists())
 
 
 if __name__ == "__main__":
