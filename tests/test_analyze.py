@@ -155,6 +155,61 @@ class AnalyzeTests(unittest.TestCase):
         self.assertEqual(len(data["assets"]), 2)
         self.assertEqual(len(data["hypotheses"]), 1)
 
+    def _campaign_with_roles(self, roles: list[str]) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        campaign = Path(tmp.name) / "box"
+        make_campaign(campaign)
+        write_budget(campaign, max_tokens=100000, max_usd=0, warn_pct=80)
+        for index, role in enumerate(roles, 1):
+            append_iteration(
+                campaign,
+                iteration=index,
+                summary={
+                    "input_tokens": 100,
+                    "output_tokens": 50,
+                    "cache_read_tokens": 0,
+                    "cache_write_tokens": 0,
+                    "cost_usd": 0.1,
+                    "rc": 0,
+                    "timed_out": False,
+                    "tool_calls": 1,
+                    "seconds": 1,
+                },
+                rejected=False,
+                provider="test",
+                model="model",
+                raw_file=f"pi-test-iter{index}.jsonl",
+                role=role,
+            )
+        return campaign
+
+    def test_gasto_por_rol_includes_branch_and_stagnation(self) -> None:
+        campaign = self._campaign_with_roles(
+            ["worker", "branch", "planner", "stagnation_review"]
+        )
+        text, _data = build_analysis(campaign)
+        line = next(
+            row for row in text.splitlines() if row.startswith("- Gasto por rol:")
+        )
+        for role in ("planner", "worker", "branch", "stagnation_review"):
+            self.assertIn(f"{role}=", line)
+        self.assertLess(line.index("planner="), line.index("worker="))
+        self.assertLess(line.index("worker="), line.index("branch="))
+        self.assertLess(line.index("branch="), line.index("stagnation_review="))
+
+    def test_gasto_por_rol_keeps_planner_then_worker_order(self) -> None:
+        campaign = self._campaign_with_roles(["worker", "planner"])
+        text, _data = build_analysis(campaign)
+        line = next(
+            row for row in text.splitlines() if row.startswith("- Gasto por rol:")
+        )
+        self.assertIn("planner=1 intento(s), 150 tokens, $0.1000", line)
+        self.assertIn("worker=1 intento(s), 150 tokens, $0.1000", line)
+        self.assertLess(line.index("planner="), line.index("worker="))
+        self.assertNotIn("branch=", line)
+        self.assertNotIn("stagnation_review=", line)
+
 
 class AnalyzeReconTests(unittest.TestCase):
     def test_recon_section_has_types_time_cost_and_queues(self) -> None:

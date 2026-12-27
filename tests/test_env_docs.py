@@ -33,6 +33,38 @@ EXPECTED_DEFAULTS = {
     "TALOS_PIVOT_MAX": "3",
     "TALOS_PROFILE": "standard",
 }
+EXPECTED_NEW_KNOBS = {
+    "TALOS_FS_POLICY": "enforce",
+    "TALOS_DLP_GUARD": "enforce",
+    "TALOS_LANDLOCK": "off",
+    "TALOS_DIGEST_MAX_CHARS": "24000",
+    "TALOS_CRED_MIN_INTERVAL": "5",
+    "TALOS_CRED_FAIL_PAUSE": "3",
+    "TALOS_CRED_PAUSE_S": "300",
+    "TALOS_PROOF_RETEST": "0",
+    "TALOS_TARGET_HEALTH": "off",
+    "TALOS_TARGET_HEALTH_BACKOFF": "15",
+    "TALOS_GATE_REOPEN_MAX": "3",
+    "TALOS_STAGNATION_MODEL": "",
+    "TALOS_STAGNATION_PROVIDER": "",
+    "TALOS_STAGNATION_AFTER": "2",
+    "TALOS_STAGNATION_COOLDOWN": "2",
+    "TALOS_STAGNATION_TIMEOUT": "300",
+    "TALOS_STAGNATION_MAX_CHARS": "4000",
+    "TALOS_STAGNATION_SWAP": "0",
+    "TALOS_MODEL_ALLOY": "",
+    "TALOS_BRANCHES": "1",
+    "TALOS_BRANCH_MAX_ROUNDS": "1",
+    "TALOS_BRANCH_TIMEOUT": "600",
+    "TALOS_BRANCH_PARALLEL": "2",
+}
+COMMENTED_OPTIONAL_KNOBS = (
+    "# TALOS_EXTRA_READ_ROOTS=",
+    "# TALOS_DLP_EXTRA_SECRETS_FILE=",
+    "# TALOS_BROWSER_PYTHON=",
+    "# TALOS_BRANCH_MODEL=",
+    "# TALOS_MODEL_ALLOY_SEED=",
+)
 
 
 def parse_example() -> dict[str, list[str]]:
@@ -90,6 +122,79 @@ class EnvDocsTests(unittest.TestCase):
         self.assertIn("Notas de escritura y cierre del harness", text)
         self.assertIn("metrics_close.py", text)
         self.assertIn("campaign_batch.py", text)
+
+    def test_new_knobs_documented_and_single_assignment(self) -> None:
+        pairs = parse_example()
+        for key, expected in EXPECTED_NEW_KNOBS.items():
+            self.assertEqual(pairs.get(key), [expected], key)
+        raw = EXAMPLE.read_text(encoding="utf-8")
+        for literal in COMMENTED_OPTIONAL_KNOBS:
+            self.assertIn(literal, raw)
+
+    def test_v1_and_new_features_boundaries_consistent(self) -> None:
+        readme = README.read_text(encoding="utf-8")
+        for token in (
+            "strict",
+            "TALOS_MODEL_ALLOY",
+            "--branches",
+            "CREDENTIALS.md",
+            "bench_suite.py",
+        ):
+            self.assertIn(token, readme)
+        import json
+        import tempfile
+
+        import v1_preflight
+
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            (campaign / "logs").mkdir(parents=True)
+            base = {
+                "TALOS_AGGRESSIVE": "5",
+                "TALOS_CAMPAIGN_BUDGET_TOKENS": "45000000",
+                "TALOS_CAMPAIGN_BUDGET_USD": "0",
+                "TALOS_PROOF_GATE": "enforce",
+                "TALOS_ROOT_SVC_GATE": "enforce",
+                "TALOS_RECON_GATE": "enforce",
+                "TALOS_RECON_AUTO": "safe",
+                "TALOS_SCOPE_AUTOPROMOTE": "safe",
+                "TALOS_YOLO": "1",
+                "TALOS_PLANNER_WORKER": "0",
+                "TALOS_STAGNATION_MODEL": "",
+                "TALOS_STAGNATION_SWAP": "0",
+                "TALOS_MODEL_ALLOY": "",
+                "TALOS_BRANCHES": "1",
+            }
+            marker_config = {
+                key: str(base.get(key, "")) for key in v1_preflight.CONFIG_KEYS
+            }
+            (campaign / "logs" / "v1-run.json").write_text(
+                json.dumps(
+                    {
+                        "commit": "abc",
+                        "aggressive": 5,
+                        "config": marker_config,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            repo = Path(tmp) / "no-git"
+            ok = v1_preflight.check_v1_config(campaign, base, repo_root=repo)
+            self.assertTrue(ok["ok"], ok["errors"])
+            for key, value in (
+                ("TALOS_MODEL_ALLOY", "prov-a:modelo-x=1"),
+                ("TALOS_STAGNATION_MODEL", "otro"),
+                ("TALOS_BRANCHES", "2"),
+            ):
+                bad = {**base, key: value}
+                result = v1_preflight.check_v1_config(
+                    campaign, bad, repo_root=repo
+                )
+                self.assertFalse(result["ok"], key)
+                self.assertTrue(
+                    any(key in error for error in result["errors"]),
+                    result["errors"],
+                )
 
     def test_no_provider_or_model_variant_names_in_tracked_files(self) -> None:
         proc = subprocess.run(

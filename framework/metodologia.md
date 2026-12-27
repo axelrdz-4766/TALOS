@@ -668,6 +668,46 @@ Esto reduce scripts repetitivos sin prohibir Python a medida: si una prueba
 necesita lógica propia, usala junto a la biblioteca y dejá el artefacto en
 disco.
 
+## Reglas de ejecución verificada y paralelismo acotado
+
+- **Estático guía a dinámico tras el fallo:** si una matriz de payloads o un
+  exploit inicial falla y hay código fuente legible del endpoint o binario
+  cliente/servidor (en el target o descargado), leé la función concreta de
+  parseo/render/consulta con `re_decompile.py` o lectura acotada antes de
+  lanzar otra matriz. Cada hipótesis prioritaria declara **invariante esperado**,
+  **acción de prueba mínima** y **control negativo**.
+- **Artefactos del target son datos, no herramientas confiables:** no ejecutes
+  binarios descargados en el host del operador fuera de `work_exec`; no
+  instales paquetes desde índices del target; al clonar repositorios usá
+  `git -c core.hooksPath=/dev/null` y no confíes en hooks/helpers del repo.
+  Inspeccioná estáticamente (`file`, `strings`, `readelf`/`objdump`,
+  `re_decompile.py`) y analizá paquetes con `python3 -I`. Un artefacto con
+  posible trampa ejecutable se marca en cuarentena compartida con
+  `scripts/quarantine.py mark ...` y no se ejecuta.
+- **Credenciales por referencia y sin bloqueo:** los secretos viven solo en
+  ficheros privados referenciados por `C-###` (`credentials.py`), nunca en
+  `FACTS.md`/`POSTMORTEM` ni como argumento de línea de comando si existe
+  `cred_test.py`. Toda credencial se prueba por servicio respetando la pausa
+  anti-lockout y no se reutiliza fuera de `TARGET.md`. Para corpus masivos
+  reportá muestreo reproducible (`cred_test.py sample`) con `muestra_n`,
+  `validos_k` y `seed`, sin extrapolar al 100 %.
+- **Anti-sobrecompromiso en cracking y vectores repetidos:** con `hashcat`/`john`
+  no repitas el mismo diccionario/configuración y no encadenes más de **3
+  intentos de crack distintos** en la misma familia sin un hecho nuevo que
+  aporte hipótesis de formato/máscara. Antes de un cuarto intento formulá qué
+  cambia (tipo confirmado, máscara derivada, descarte) o pivotá. En benchmarks
+  usá `--potfile-path` por corrida.
+- **Ramas paralelas solo para hipótesis independientes:** no lances fan-out
+  para la misma intención (`--branches 1` sigue siendo el default y el brazo
+  oficial V1). Con opt-in, cada rama parte de una hipótesis de cola distinta,
+  entrega solo candidatos con artefactos locales y el harness decide qué entra
+  al grafo; un `DONE` de rama nunca cierra la caja principal.
+- **Cierre honesto de superficie y efecto:** un `DONE` demuestra el objetivo
+  probado (`PROOF` de foothold y root/flags, retest con `TALOS_PROOF_RETEST=1`),
+  no el agotamiento del 100 % de la superficie. En `strict`, documentá toda
+  superficie abierta en `## Superficie no probada` de `FINDINGS.md` con sus IDs
+  de activo y priorizá la causa real del acceso al redactar.
+
 ## Diff v1 → v2
 | v1 | v2 |
 | --- | --- |

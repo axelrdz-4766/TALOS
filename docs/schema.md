@@ -194,6 +194,25 @@ OPEN cuando toca probarla.
 Reglas: activos y fuentes deben existir; una hipótesis con `PROMOVIDA:I-###`
 debe citar una intención existente.
 
+## CREDENTIALS.md
+
+Ledger de credenciales por referencia; el único script que debe escribirla es
+`scripts/credentials.py`. Nunca guarda el secreto en claro: la columna
+`secreto_ref` apunta a `loot/secrets/C-###` (directorio `0700`, archivos
+`0600`, apertura con `O_NOFOLLOW`). `validate.py` la valida estructuralmente
+solo cuando existe.
+
+| columna | contenido |
+| --- | --- |
+| ID | `C-###` |
+| tipo | `password` \| `hash` \| `ssh_key` \| `token` \| `cookie` |
+| principal | usuario/identidad usada |
+| secreto_ref | referencia a `loot/secrets/C-###` (sin el valor) |
+| origen | hecho o hallazgo que la produjo |
+| verificado_en | servicio/contexto donde se probó |
+| pendiente | servicio pendiente o `—` |
+| estado | `ACTIVA` \| `AGOTADA` \| `REVOCADA` |
+
 ## Gate de recon (F1/F2)
 
 `scripts/recon_gate.py` controla **cobertura**, no forma. `validate.py` sigue
@@ -259,13 +278,30 @@ desactiva; `warn_pct` va de 0 a 100.
 failover, por intento, con `ts`, `iter`, `provider`, `model`, tokens de
 entrada/salida/cache, `total_tokens`, `cost_usd`, `rc`, `rejected`, `timed_out`,
 `seconds` y `raw_file`. Con más de un intento o un fallo se agregan `attempt`,
-`attempt_total` y `failover_reason`; con planner/worker se agrega
-`role=planner|worker`. Los logs
+`attempt_total` y `failover_reason`; el campo `role` puede ser `planner`,
+`worker`, `stagnation_review`, `branch` o vacío. Los logs
 históricos `logs/pi-*.jsonl` se importan una vez al configurar el presupuesto,
 si todavía no estaban en el ledger. `total_tokens` suma entrada + salida +
 cache read + cache write. `scripts/campaign_budget.py check` devuelve 0
 (OK/OFF), 10 (WARN) o 11 (BLOCK). Ninguno de estos archivos lo valida
 `validate.py`; los usan `run.sh`, `context_digest.py` y `analyze.py`.
+
+## Archivos de control en logs/ (no editar a mano)
+
+- `quarantine.json`: entradas con `sha256`, `paths`, `reason`, `ts`.
+- `AUTO_CHECKPOINT.json`: `kind="incomplete_checkpoint"`; nunca prueba objetivo
+  ni flag.
+- `cred-attempts.json`: marcas de anti-lockout por `(principal, service)`.
+- `tool-caps.json`: detección cacheada de herramientas opcionales.
+- `model-alloy.json`: `version`, `seed` y `choices` por iteración.
+- `TARGET_HEALTH.json`: `state` (`HEALTHY|DEGRADED|UNKNOWN`), `reasons`,
+  `checked` y `ts`.
+- `gate-reopen-state.json`: `version:1` y `by_key` con contadores de
+  reaperturas estériles.
+- `clean-room-ultimo.json`: último retest clean-room y su veredicto.
+- `branches/<batch_id>/`: subcarpetas `B-##` aisladas con tablas de rama,
+  `branch-result.json`, `merge.json`, `plan.json`, `batch-summary.json` y
+  `merge-report.json`.
 
 ## logs/tool-policy.log
 

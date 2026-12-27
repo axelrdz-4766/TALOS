@@ -257,3 +257,27 @@ print(r["status"], r["ok"], r["evidence_record"])
   exige dos pruebas contra dos baselines idénticos que no contengan el literal.
 - Cada petición queda como expediente E1; el resumen JSON en `notes/verify/`
   se re-verifica desde los bodies en disco con `verify_summary_file`.
+
+## Herramientas integradas del harness (referencia rápida)
+
+| Herramienta | Para qué | Comando mínimo |
+| --- | --- | --- |
+| `taloslab` | Code Mode opt-in sin MCP: Python en proceso que invoca scripts del harness y registra acciones | `python3 "$TALOS_ROOT/tools/taloslab/..."` (o `taloslab` instalado) |
+| `proof_check.py` | verificación semántica `ssti`/`timing`/`lfi` con control negativo | `python3 "$TALOS_ROOT/scripts/proof_check.py" lfi --campaign . --url http://<IP>/ --param p --value ../../etc/passwd --baseline-value noexiste --expect-contains root:x:0:0:` |
+| `re_decompile.py` | decompilación acotada con Ghidra y salida estructurada | `python3 "$TALOS_ROOT/scripts/re_decompile.py" --campaign . --file notes/binario` |
+| `browser_probe.py` | mapa HTTP y prueba XSS con artefactos E1 | `python3 "$TALOS_ROOT/scripts/browser_probe.py" map --campaign . --url http://<IP>/` |
+| `cred_test.py` | probar credenciales por referencia sin exponer secretos | `python3 "$TALOS_ROOT/scripts/cred_test.py" test --campaign . --cred C-001 --service ssh://<IP>:22` |
+| `clean_room.py` | retest aislado con control negativo | `python3 "$TALOS_ROOT/scripts/clean_room.py" run --campaign . --spec notes/verify/spec.clean-room.json` |
+| `credentials.py` | alta/consulta de referencias y guardia anti-lockout | `python3 "$TALOS_ROOT/scripts/credentials.py" add --campaign . --from-file notes/secreto.txt --tipo password --principal usuario` |
+| `quarantine.py` | marcar/consultar artefactos sospechosos compartidos | `python3 "$TALOS_ROOT/scripts/quarantine.py" mark . notes/artefacto --reason "binario no confiable"` |
+| `install-tools.sh` / `tools_doctor.py` | instalar packs de herramientas y diagnosticar el host | `bash "$TALOS_ROOT/scripts/install-tools.sh" --pack re --dry-run` · `python3 "$TALOS_ROOT/scripts/tools_doctor.py"` |
+| `landlock_exec.py` | self-test del sandbox de ficheros Landlock | `python3 "$TALOS_ROOT/scripts/landlock_exec.py" --self-test` |
+| `bench_suite.py` | benchmark A/B reproducible con HOME aislado | `python3 "$TALOS_ROOT/scripts/bench_suite.py" run --spec ~/benchmarks/spec.json --workdir ~/benchmarks/run-1` |
+
+**Higiene al analizar artefactos descargados del target:** ejecutá los scripts
+Python locales de análisis con `python3 -I script.py` para evitar que módulos
+del directorio del artefacto secuestren los imports. Para `nuclei` recordá la
+allowlist explícita `-t`, `-duc`, `-rl` bajo y `-etags`; no inventes una flag
+`-safe`. Los binarios del target se inspeccionan estáticamente (`file`,
+`strings`, `readelf`/`objdump`) y nunca se ejecutan fuera de `work_exec` sin un
+sandbox externo.

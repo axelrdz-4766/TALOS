@@ -613,7 +613,10 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         ]
         roles = budget["totals"].get("by_role", {})
         role_parts = []
-        for role in ("planner", "worker"):
+        ordered_roles = [
+            role for role in ("planner", "worker") if role in roles
+        ] + sorted(role for role in roles if role not in ("planner", "worker"))
+        for role in ordered_roles:
             values = roles.get(role)
             if values:
                 role_parts.append(

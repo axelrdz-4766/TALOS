@@ -361,6 +361,12 @@ bloquean `hint.py` y la lectura local directa de secretos del host
 (`harness.env`, `~/.ssh`, `~/.aws`, `~/.pi/agent/auth.json`, `/etc/shadow`).
 `TALOS_EXTRA_READ_ROOTS` acepta rutas extra de solo lectura separadas por `:`.
 
+Las cuatro capas del guard son: política de rutas (`TALOS_FS_POLICY=enforce`),
+DLP de credenciales (`TALOS_DLP_GUARD=enforce`), cuarentena compartida
+(`TALOS_QUARANTINE_FILE`, `TALOS_QUARANTINE_GUARD=1`) y Landlock opcional
+(`TALOS_LANDLOCK=off|auto|required`, filesystem sin red; `EXEC` negado en
+`notes`/`loot` salvo `work_exec`).
+
 El **DLP local** (`TALOS_DLP_GUARD=enforce` por defecto, `off` lo desactiva)
 bloquea comandos `bash` y contenidos de `write`/`edit` que incluyan el valor
 de una credencial del entorno o de `harness.env` (sufijos `API_KEY`,
@@ -385,7 +391,9 @@ liberar una entrada: `quarantine.py release <caja> <ruta> --operator-confirm`
 desde su terminal; el agente no puede editar `quarantine.json` ni invocar
 `release`.
 
-**Credenciales estructuradas:** `CREDENTIALS.md` es una tabla de referencias
+### Ledger de credenciales y prueba segura
+
+`CREDENTIALS.md` es una tabla de referencias
 (`ID`, `tipo`, `principal`, `secreto_ref`, `origen`, `verificado_en`,
 `pendiente`, `estado`) que **nunca** contiene el secreto en claro. El valor
 vive en `loot/secrets/C-###` con permisos `0600` y el directorio con `0700`,
@@ -398,6 +406,14 @@ guardia anti-lockout por `(principal, service)` con
 (`logs/cred-attempts.json`), y `validate.py` valida la tabla cuando existe.
 No versionees `loot/secrets/` ni `CREDENTIALS.md` con secretos.
 
+`scripts/cred_test.py` prueba credenciales de forma segura: SSH sin password en
+argv mediante `askpass` y sin ssh-agent del host, HTTP con control negativo y
+redacción de logs (`logs/cred-test.jsonl`), y pausa anti-lockout
+(`TALOS_CRED_*`). El subcomando `sample` toma una muestra reproducible
+(`muestra_n`/`validos_k`/`seed`) sin extrapolar al 100 % del corpus. El
+`scripts/credentials.py can-try` centraliza el guardia por
+`(principal, service)`.
+
 El **digest de contexto** incluye memoria por activo (IDs de hechos vinculados
 que pueden estar fuera de la ventana reciente), TDI por familia en
 `## FAMILIAS: INTENTOS Y DIFICULTAD (TDI)`, credenciales solo por ID sin
@@ -407,6 +423,10 @@ secretos, y la sección `## HERRAMIENTAS OPCIONALES INSTALADAS` alimentada por
 tamaño del digest está acotado por `TALOS_DIGEST_MAX_CHARS` (default 24000):
 al excederlo se recortan primero las secciones prescindibles y nunca se cortan
 la cabecera de estado, la intención OPEN ni el presupuesto.
+El digest v2 incluye también playbooks sugeridos por evidencia
+(`## PLAYBOOKS SUGERIDOS POR EVIDENCIA`) y un checkpoint del último intento
+incompleto (`logs/AUTO_CHECKPOINT.json`), etiquetado como no verificado: nunca
+prueba objetivo ni flag.
 
 Además, el loop mantiene una racha de iteraciones aceptadas sin ningún hecho
 VERIFIED nuevo (los rechazos de validación no cuentan). A las 4
@@ -608,6 +628,8 @@ iteraciones sin avance, con cooldown `TALOS_STAGNATION_COOLDOWN` (2), timeout
 `TALOS_STAGNATION_TIMEOUT` (300) y tope `TALOS_STAGNATION_MAX_CHARS` (4000);
 `TALOS_STAGNATION_SWAP=1` rota el modelo primario del siguiente worker una
 sola vez. `TALOS_STAGNATION_PROVIDER` opcional; V1 oficial lo rechaza.
+### Diversidad de modelos opt-in
+
 `TALOS_MODEL_ALLOY` (vacío por defecto = off) mezcla modelos de **familias
 distintas y capacidad comparable** entre iteraciones, por ejemplo
 `prov-a:modelo-x=1,prov-b:modelo-y=1` (usar el mismo modelo/variante no aporta
@@ -617,6 +639,9 @@ conserva el resto de la cadena como failover y `TALOS_STAGNATION_SWAP` tiene
 precedencia sobre el primer perfil del alloy. Alternar modelos penaliza el
 prompt caching: medí éxito y tokens en A/B antes de activarlo; V1 oficial lo
 rechaza.
+
+### Ramas paralelas opt-in (--branches N)
+
 `--branches N` / `TALOS_BRANCHES` (default `1` = off; `2-4` opt-in) lanza
 hasta cuatro ramas Pi aisladas sobre hipótesis independientes en F2–F6; cada
 rama tiene sus propias tablas y procesos etiquetados (`TALOS_BRANCH_ID`) que

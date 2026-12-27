@@ -10,6 +10,15 @@
 | `framework/templates/` | estado inicial de una caja (FACTS, INTENTS, STATE, ...) |
 | `framework/playbooks/` | recetas validadas por producto |
 | `scripts/run.sh` | orquestador: valida, lanza Pi, mide, para en gate/error |
+| `scripts/taloslab` / `tools/taloslab/` | Code Mode opt-in sin MCP: Python en proceso que llama scripts del harness y registro de acciones |
+| `scripts/branch_packet.py` / `branch_runner.py` | preparación y ejecución aislada de ramas con reaper por etiqueta |
+| `scripts/branch_merge.py` | merge serial adjudicado bajo lock, con remapeo y rollback byte a byte |
+| `scripts/model_alloy.py` / `stagnation_review.py` | diversidad de modelos y revisión por estancamiento opt-in |
+| `scripts/bench_suite.py` | runner A/B reproducible con HOME aislado y reporte determinista |
+| `scripts/credentials.py` / `cred_test.py` | ledger de credenciales por referencia y prueba segura anti-lockout |
+| `scripts/target_health.py` / `gate_reopen_guard.py` | salud determinista del target y corte de reaperturas estériles |
+| `scripts/playbook_index.py` | sugerencias de playbooks por tags y evidencia VERIFIED |
+| `scripts/proof_check.py` / `re_decompile.py` / `browser_probe.py` / `clean_room.py` | verificadores semánticos, decompilación Ghidra, sondeo web y retest aislado |
 | `scripts/campaign_budget.py` | ledger de gasto (`logs/spend.jsonl`) y presupuesto acumulado de campaña |
 | `scripts/validate.py` | única implementación de las reglas estructurales |
 | `scripts/new-target.sh` | crea carpeta, enlaza framework y rellena TARGET/STATE |
@@ -49,6 +58,18 @@
 | `scripts/check-sanitized.sh` | escaneo de secretos antes de publicar |
 | `scripts/verify-evidence.sh` | verifica los `MANIFEST.sha256` |
 
+**Filosofía y límites:** TALOS no usa PostgreSQL, ni UI web obligatoria, ni MCP,
+ni contenedores Docker obligatorios; el núcleo es stdlib y archivos Markdown.
+La decisión se apoya en evidencia medida: las consolas de agentes expuestas
+fueron un fallo repetido (Check Point/FBI), los estados sin verificación
+produce alucinaciones operativas (GTG-1002/Check Point), la pizarra compartida
+mejora la coordinación pero con coste alto de tokens (CSI), y el ramp-up de
+subagentes consume presupuesto antes de llegar al target (XBOW). Por eso el
+estado canónico sigue siendo un blackboard de archivos: un único escritor
+serial (`campaign_batch.py`/`campaign_state.py`), `flock`, `validate.py` y
+`state_integrity.py`; las ramas aisladas solo aportan candidatos al merge
+adjudicado.
+
 ## Flujo de una iteración
 
 1. `run.sh` comprueba Pi, el proveedor y herramientas básicas; crea la caja si no
@@ -80,6 +101,12 @@
    a `logs/`. Además envuelve los resultados de `bash`/`read` con marcadores
    `TALOS_UNTRUSTED_DATA` y un nonce por proceso, para que el contenido del
    target se trate como dato y no como instrucciones.
+
+   Entre `run.sh` y `pi_runner.py` hay hooks finos a scripts Python que no
+   llaman a Pi: digest de contexto v2, salud del target, playbook index,
+   cuarentena/integridad, gates de recon/F6/PROOF, presupuesto, auto-checkpoint
+   y protección de reaperturas. La defensa del guard se divide en cuatro
+   capas: política de rutas, DLP, cuarentena compartida y Landlock opcional.
 4. El runner antepone al prompt un `# DIGEST DE ESTADO` compacto
    (`scripts/context_digest.py`). El agente lo usa como fuente primaria, lee
    archivos/secciones solo si falta un dato, ejecuta **una** intención OPEN y
