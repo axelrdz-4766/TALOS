@@ -319,3 +319,10 @@ se publican sin pasar por la exportación redactada. Un hecho que los use cita
   rollback completo si una operación falla.
 - `campaign_state.py state set STATUS DONE` valida `close_check` antes de
   persistir el cierre; un `DONE` con documentación incompleta se rechaza.
+- `analyze.py` separa las llamadas `bash`/`read` en ejecutadas, bloqueadas por
+  el guard y exentas de estado; `effective_action_calls` es la métrica de
+  acción real y `state_only_calls` las bash de estado exentas.
+- La columna `llamadas` de `metrics.md` proviene del summary de `pi_runner` e
+  incluye intentos bloqueados; `ANALYSIS.md` ya descuenta bloqueos y exentas.
+- `logs/pi-*.jsonl` asocia cada `tool_execution_start` con su `end` por
+  `toolCallId`; un `end` bloqueado por el guard no suma tiempo ni errores.

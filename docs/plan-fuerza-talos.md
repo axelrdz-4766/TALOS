@@ -281,7 +281,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 - [x] **C-03** — Integridad del código del harness durante el run y cuarentena sincrónica compartida. Depende de: **C-01**.
 - [x] **C-04** — Sandbox de ficheros Landlock sin root (`off|auto|required`) con `EXEC` negado a artefactos de loot. Sin dependencias nuevas.
 - [x] **C-05** — Auto-checkpoint determinista de iteraciones incompletas y escape anti-spoofing en digest. Sin dependencias nuevas.
-- [ ] **C-06** — Telemetría real en `analyze.py`: ejecutados vs bloqueados vs exentos de estado. Depende de: **C-05** (`campaign_lib.py` compartido).
+- [x] **C-06** — Telemetría real en `analyze.py`: ejecutados vs bloqueados vs exentos de estado. Depende de: **C-05** (`campaign_lib.py` compartido).
 
 **Bloque B — Progreso productivo, estado completo, credenciales y memoria**
 - [ ] **C-07** — Progreso productivo (`productive_streak`), anti-tormenta 404 y racha por fase en `progress_guard.py`. Depende de: **C-05** (`context_digest.py` compartido).

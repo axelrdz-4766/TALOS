@@ -23,7 +23,12 @@ from statistics import mean, median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign_budget import status as budget_status  # noqa: E402
-from campaign_lib import HINT_COLUMNS, read_table  # noqa: E402
+from campaign_lib import (  # noqa: E402
+    HINT_COLUMNS,
+    is_state_only_bash,
+    is_tool_guard_block,
+    read_table,
+)
 import metrics_close  # noqa: E402
 from validate import load, stats  # noqa: E402
 
@@ -88,8 +93,20 @@ def read_metrics(campaign: Path) -> list[dict]:
     return out
 
 
+def _new_tool_stats() -> dict:
+    return {
+        "calls": 0,
+        "starts": 0,
+        "blocked": 0,
+        "state_only": 0,
+        "seconds": 0.0,
+        "errors": 0,
+        "max": 0.0,
+    }
+
+
 def scan_raw(campaign: Path) -> dict:
-    tools: dict[str, dict] = defaultdict(lambda: {"calls": 0, "seconds": 0.0, "errors": 0, "max": 0.0})
+    tools: dict[str, dict] = defaultdict(_new_tool_stats)
     tokens = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "cost": 0.0}
     errors: list[str] = []
     files = sorted((campaign / "logs").glob("pi-*.jsonl"))
@@ -100,33 +117,29 @@ def scan_raw(campaign: Path) -> dict:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
-        file_calls = 0
-        file_action_calls = 0
+        events: list[dict] = []
         for line in lines:
             try:
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if not isinstance(ev, dict):
-                continue
+            if isinstance(ev, dict):
+                events.append(ev)
+        starts: list[tuple[str | None, str, str]] = []
+        ends: dict[str, dict] = {}
+        for ev in events:
             etype = ev.get("type")
             if etype == "tool_execution_start":
+                cid = ev.get("toolCallId")
+                cid_key = cid if isinstance(cid, str) and cid else None
                 name = str(ev.get("toolName", "?"))
-                tools[name]["calls"] += 1
-                file_calls += 1
-                if name in {"bash", "read"}:
-                    file_action_calls += 1
+                args = ev.get("args")
+                command = str(args.get("command") or "") if isinstance(args, dict) else ""
+                starts.append((cid_key, name, command))
             elif etype == "tool_execution_end":
-                name = str(ev.get("toolName", "?"))
-                dur = ev.get("durationMs")
-                sec = float(dur) / 1000.0 if isinstance(dur, (int, float)) else 0.0
-                item = tools[name]
-                item["seconds"] += sec
-                item["max"] = max(item["max"], sec)
-                if sec > slowest[1]:
-                    slowest = (name, sec, path.name)
-                if ev.get("isError"):
-                    item["errors"] += 1
+                cid = ev.get("toolCallId")
+                if isinstance(cid, str) and cid:
+                    ends[cid] = ev
             elif etype == "message_end":
                 msg = ev.get("message") or {}
                 if msg.get("role") == "assistant":
@@ -140,9 +153,50 @@ def scan_raw(campaign: Path) -> dict:
                     cost = usage.get("cost")
                     if isinstance(cost, dict):
                         tokens["cost"] += float(cost.get("total") or 0)
+        file_starts = 0
+        file_blocked = 0
+        file_actions = 0
+        file_state_only = 0
+        for cid_key, name, command in starts:
+            file_starts += 1
+            item = tools[name]
+            item["starts"] += 1
+            end = ends.get(cid_key) if cid_key else None
+            if end is not None and is_tool_guard_block(name, end):
+                item["blocked"] += 1
+                file_blocked += 1
+                continue
+            is_state = False
+            if name == "bash":
+                is_state = is_state_only_bash(command)
+                if is_state:
+                    item["state_only"] += 1
+                    file_state_only += 1
+            if name == "bash" and not is_state:
+                file_actions += 1
+            elif name == "read":
+                file_actions += 1
+            if end is not None:
+                dur = end.get("durationMs")
+                sec = float(dur) / 1000.0 if isinstance(dur, (int, float)) else 0.0
+                item["seconds"] += sec
+                item["max"] = max(item["max"], sec)
+                if sec > slowest[1]:
+                    slowest = (name, sec, path.name)
+                if end.get("isError"):
+                    item["errors"] += 1
         per_iteration.append(
-            {"file": path.name, "calls": file_calls, "action_calls": file_action_calls}
+            {
+                "file": path.name,
+                "calls": file_starts - file_blocked,
+                "action_calls": file_actions,
+                "effective_action_calls": file_actions,
+                "blocked_calls": file_blocked,
+                "state_only_calls": file_state_only,
+            }
         )
+    for item in tools.values():
+        item["calls"] = int(item["starts"]) - int(item["blocked"])
     return {"files": [p.name for p in files], "tools": dict(tools), "tokens": tokens,
             "errors": errors, "slowest": slowest, "per_iteration": per_iteration}
 
@@ -478,7 +532,10 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
     zero_pct = (zero_sec / executed_sec * 100.0) if executed_sec else 0.0
     rejected_pct = (len(rejected_rows) / len(metrics) * 100.0) if metrics else 0.0
 
-    action_counts = [int(item.get("action_calls", 0)) for item in raw.get("per_iteration", [])]
+    action_counts = [
+        int(item.get("effective_action_calls", 0))
+        for item in raw.get("per_iteration", [])
+    ]
     call_stats = {
         "iterations": len(action_counts),
         "mean": mean(action_counts) if action_counts else 0.0,
@@ -689,11 +746,36 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
             lines.append(
                 f"| {name} | {t['calls']} | {t['seconds']:.1f} | {t['max']:.1f} | {t['errors']} |"
             )
+        total_blocked = sum(int(t.get("blocked", 0)) for t in raw["tools"].values())
+        blocked_breakdown = ", ".join(
+            f"{name}={int(t.get('blocked', 0))}"
+            for name, t in sorted(raw["tools"].items())
+            if int(t.get("blocked", 0)) > 0
+        )
+        blocked_line = (
+            f"- Llamadas bloqueadas por el guard (no ejecutadas): {total_blocked}"
+        )
+        if blocked_breakdown:
+            blocked_line += f" ({blocked_breakdown})"
+        lines.append(blocked_line)
+        state_only_total = sum(
+            int(t.get("state_only", 0)) for t in raw["tools"].values()
+        )
+        lines.append(
+            "- Bash de estado exentas ejecutadas (no consumen cupo de acción): "
+            f"{state_only_total}"
+        )
+        lines.append(
+            "Nota: la columna 'llamadas' de metrics.md proviene del summary de pi_runner "
+            "(incluye intentos bloqueados); las cifras de arriba ya descuentan bloqueos "
+            "del guard y exentas."
+        )
         name, sec, fname = raw["slowest"]
         lines += ["", f"Tool individual más lenta: **{name}** {sec:.1f}s ({fname})"]
         if call_stats["iterations"]:
             lines.append(
-                f"Llamadas de acción (bash/read) por iteración: media {call_stats['mean']:.1f} · "
+                f"Llamadas de acción efectivas (bash/read ejecutadas, sin exentas de estado) "
+                f"por iteración: media {call_stats['mean']:.1f} · "
                 f"mediana {call_stats['median']:.0f} · máximo {call_stats['max']} · "
                 f">12: {call_stats['over_12']} · >16: {call_stats['over_16']}"
             )

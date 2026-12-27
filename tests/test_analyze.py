@@ -2,6 +2,7 @@
 """Tests for active-time and rejection accounting in analyze.py."""
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -410,6 +411,155 @@ class ScanRunWindowsTests(unittest.TestCase):
         self.assertEqual(runs["runs"], 2)
         self.assertEqual(runs["active_seconds"], 3000.0)
         self.assertEqual(runs["wall_seconds"], 3000.0)
+
+    def test_guard_blocks_state_only_and_effective_actions(self) -> None:
+        from analyze import scan_raw
+
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            events = [
+                {
+                    "type": "tool_execution_start",
+                    "toolCallId": "c1",
+                    "toolName": "bash",
+                    "args": {"command": "echo uno"},
+                },
+                {
+                    "type": "tool_execution_end",
+                    "toolCallId": "c1",
+                    "toolName": "bash",
+                    "isError": False,
+                    "durationMs": 100,
+                    "result": {"content": [{"type": "text", "text": "ok"}]},
+                },
+                {
+                    "type": "tool_execution_start",
+                    "toolCallId": "c2",
+                    "toolName": "bash",
+                    "args": {
+                        "command": "python3 campaign_batch.py apply --file notes/ops.json"
+                    },
+                },
+                {
+                    "type": "tool_execution_end",
+                    "toolCallId": "c2",
+                    "toolName": "bash",
+                    "isError": False,
+                    "durationMs": 200,
+                    "result": {"content": [{"type": "text", "text": "ok"}]},
+                },
+                {
+                    "type": "tool_execution_start",
+                    "toolCallId": "c3",
+                    "toolName": "bash",
+                    "args": {"command": "echo tres"},
+                },
+                {
+                    "type": "tool_execution_end",
+                    "toolCallId": "c3",
+                    "toolName": "bash",
+                    "isError": False,
+                    "durationMs": 300,
+                    "result": {"content": [{"type": "text", "text": "ok"}]},
+                },
+                {
+                    "type": "tool_execution_start",
+                    "toolCallId": "c4",
+                    "toolName": "bash",
+                    "args": {"command": "curl http://10.0.0.5/"},
+                },
+                {
+                    "type": "tool_execution_end",
+                    "toolCallId": "c4",
+                    "toolName": "bash",
+                    "isError": True,
+                    "durationMs": None,
+                    "result": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "Presupuesto de acción agotado (16/16 llamadas bash/read)",
+                            }
+                        ]
+                    },
+                },
+                {
+                    "type": "tool_execution_start",
+                    "toolCallId": "c5",
+                    "toolName": "bash",
+                    "args": {"command": "sleep 1"},
+                },
+                {
+                    "type": "tool_execution_start",
+                    "toolCallId": "r1",
+                    "toolName": "read",
+                    "args": {"path": "notes/a.txt"},
+                },
+                {
+                    "type": "tool_execution_end",
+                    "toolCallId": "r1",
+                    "toolName": "read",
+                    "isError": False,
+                    "durationMs": 50,
+                    "result": {"content": [{"type": "text", "text": "hola"}]},
+                },
+                {
+                    "type": "tool_execution_start",
+                    "toolCallId": "r2",
+                    "toolName": "read",
+                    "args": {"path": "../outside.txt"},
+                },
+                {
+                    "type": "tool_execution_end",
+                    "toolCallId": "r2",
+                    "toolName": "read",
+                    "isError": True,
+                    "durationMs": None,
+                    "result": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "Scope bloqueado: hosts=dark.example",
+                            }
+                        ]
+                    },
+                },
+            ]
+            (campaign / "logs" / "pi-20260101-iter1.jsonl").write_text(
+                "\n".join(json.dumps(event) for event in events) + "\n",
+                encoding="utf-8",
+            )
+            raw = scan_raw(campaign)
+            self.assertEqual(raw["tools"]["bash"]["starts"], 5)
+            self.assertEqual(raw["tools"]["bash"]["blocked"], 1)
+            self.assertEqual(raw["tools"]["bash"]["calls"], 4)
+            self.assertEqual(raw["tools"]["bash"]["state_only"], 1)
+            self.assertEqual(raw["tools"]["bash"]["errors"], 0)
+            self.assertEqual(raw["tools"]["read"]["starts"], 2)
+            self.assertEqual(raw["tools"]["read"]["blocked"], 1)
+            self.assertEqual(raw["tools"]["read"]["calls"], 1)
+            item = raw["per_iteration"][0]
+            self.assertEqual(item["effective_action_calls"], 4)
+            self.assertEqual(item["action_calls"], 4)
+            self.assertEqual(item["state_only_calls"], 1)
+            self.assertEqual(item["blocked_calls"], 2)
+            self.assertEqual(item["calls"], 5)
+            text, data = build_analysis(campaign)
+            self.assertIn(
+                "Llamadas bloqueadas por el guard (no ejecutadas): 2", text
+            )
+            self.assertIn(
+                "Bash de estado exentas ejecutadas (no consumen cupo de acción): 1",
+                text,
+            )
+            self.assertIn(
+                "Llamadas de acción efectivas (bash/read ejecutadas, sin exentas de estado)",
+                text,
+            )
+            self.assertIn("| bash | 4 |", text)
+            self.assertIn("| read | 1 |", text)
+            self.assertEqual(data["call_stats"]["max"], 4)
 
 
 if __name__ == "__main__":

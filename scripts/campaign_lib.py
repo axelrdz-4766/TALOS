@@ -7,7 +7,9 @@ tables are split on pipes and how cells are escaped.
 """
 from __future__ import annotations
 
+import re
 import unicodedata
+from collections.abc import Mapping
 from pathlib import Path
 
 FACT_COLUMNS = ["ID", "tag", "hecho", "comando", "artefacto", "ts", "padre"]
@@ -316,3 +318,181 @@ def result_plain_text(result_obj: object) -> str:
 def is_guard_block_result(result_obj: object) -> bool:
     text = result_plain_text(result_obj)
     return any(marker in text for marker in GUARD_BLOCK_MARKERS)
+
+
+STATE_SCRIPT_BASENAMES = frozenset(
+    {
+        "campaign_state.py",
+        "recon_state.py",
+        "validate.py",
+        "close_check.py",
+        "campaign_batch.py",
+    }
+)
+STATE_PYTHON_BASENAMES = frozenset({"python3", "python"})
+BASH_WRAPPERS = frozenset(
+    {
+        "sudo",
+        "doas",
+        "env",
+        "timeout",
+        "nice",
+        "nohup",
+        "stdbuf",
+        "command",
+        "exec",
+        "time",
+    }
+)
+BASH_WRAPPER_VALUE_FLAGS: dict[str, frozenset[str]] = {
+    "sudo": frozenset(
+        {
+            "-u",
+            "-g",
+            "-C",
+            "-D",
+            "-h",
+            "-p",
+            "-r",
+            "-t",
+            "-U",
+            "--user",
+            "--group",
+            "--chdir",
+            "--host",
+            "--prompt",
+            "--role",
+            "--type",
+            "--other-user",
+        }
+    ),
+    "doas": frozenset({"-u", "-C"}),
+    "env": frozenset({"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}),
+    "timeout": frozenset({"-s", "--signal", "-k", "--kill-after"}),
+    "nice": frozenset({"-n", "--adjustment"}),
+    "stdbuf": frozenset({"-i", "--input", "-o", "--output", "-e", "--error"}),
+}
+
+
+def _bash_basename(token: str) -> str:
+    return token.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def bash_words(segment: str) -> list[str]:
+    words: list[str] = []
+    current = ""
+    quote: str | None = None
+    escaped = False
+    for ch in segment:
+        if escaped:
+            current += ch
+            escaped = False
+            continue
+        if ch == "\\" and quote != "'":
+            escaped = True
+            continue
+        if quote:
+            if ch == quote:
+                quote = None
+            else:
+                current += ch
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            continue
+        if ch in (" ", "\t", "\r", "\n"):
+            if current:
+                words.append(current)
+                current = ""
+            continue
+        current += ch
+    if current:
+        words.append(current)
+    return words
+
+
+def split_bash_segments(command: str) -> list[str]:
+    segments: list[str] = []
+    current = ""
+    quote: str | None = None
+    escaped = False
+    for ch in command:
+        if escaped:
+            current += ch
+            escaped = False
+            continue
+        if ch == "\\" and quote != "'":
+            current += ch
+            escaped = True
+            continue
+        if quote:
+            current += ch
+            if ch == quote:
+                quote = None
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            current += ch
+            continue
+        if ch in (";", "|", "&", "\n"):
+            if current.strip():
+                segments.append(current)
+            current = ""
+            continue
+        current += ch
+    if current.strip():
+        segments.append(current)
+    return segments
+
+
+def strip_bash_wrappers(tokens: list[str]) -> list[str]:
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", token):
+            index += 1
+            continue
+        cmd = _bash_basename(token).lower()
+        if cmd not in BASH_WRAPPERS:
+            break
+        index += 1
+        while index < len(tokens) and tokens[index].startswith("-"):
+            flag = tokens[index]
+            index += 1
+            flags = BASH_WRAPPER_VALUE_FLAGS.get(cmd)
+            if flags and flag in flags and index < len(tokens):
+                index += 1
+        if cmd == "timeout" and index < len(tokens):
+            index += 1
+    return tokens[index:]
+
+
+def is_state_only_bash(command: str) -> bool:
+    try:
+        if not command or "`" in command or "$(" in command:
+            return False
+        segments = split_bash_segments(command)
+        if not segments:
+            return False
+        for segment in segments:
+            tokens = strip_bash_wrappers(bash_words(segment))
+            if len(tokens) < 2:
+                return False
+            interp = _bash_basename(tokens[0]).lower()
+            if interp not in STATE_PYTHON_BASENAMES:
+                return False
+            script = _bash_basename(tokens[1])
+            if script not in STATE_SCRIPT_BASENAMES:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def is_tool_guard_block(tool_name: str, end_event: Mapping | None) -> bool:
+    del tool_name
+    if not isinstance(end_event, Mapping):
+        return False
+    if not bool(end_event.get("isError")):
+        return False
+    return is_guard_block_result(end_event.get("result"))
