@@ -110,6 +110,12 @@ python3 scripts/tools_doctor.py            # o --json
 `tools_doctor.py` reporta requisitos core, herramientas presentes/ausentes,
 Landlock y avisos; las ausencias opcionales no hacen fallar el doctor.
 
+`scripts/browser_probe.py` mapea SPAs (`map`) y prueba XSS ejecutando JS real
+en Chromium (`xss-probe`, oráculo por diálogo real o variable `window` con
+nonce interno). Usa el intérprete de `TALOS_BROWSER_PYTHON` o el venv de
+`--pack browser`; bloquea subrecursos a hosts fuera de `TARGET.md` (por
+ejemplo CDNs externos) y devuelve JSON acotado con la evidencia en disco.
+
 ## Modelo, proveedor y credenciales
 
 El harness no hardcodea modelo ni API key. La configuración vive en
