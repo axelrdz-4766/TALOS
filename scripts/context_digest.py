@@ -106,6 +106,25 @@ def build(campaign: Path) -> str:
     ):
         lines.append(f"- Nivel agresión del harness: {aggressive['level']}/10")
 
+    progress_path = campaign / "logs" / "progress.json"
+    try:
+        progress = json.loads(progress_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        progress = None
+    if isinstance(progress, dict):
+        try:
+            productive_streak = int(progress.get("productive_streak", 0) or 0)
+            phase_streak = int(progress.get("phase_streak", 0) or 0)
+        except (TypeError, ValueError):
+            productive_streak = 0
+            phase_streak = 0
+        if productive_streak > 0:
+            lines.append(
+                "- Racha sin VERIFIED productivo: "
+                f"{productive_streak} global · {phase_streak} en fase actual "
+                "(barridos 404/sin diferencial no cuentan)"
+            )
+
     try:
         budget = budget_status(campaign)
     except Exception:

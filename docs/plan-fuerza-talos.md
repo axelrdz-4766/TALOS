@@ -284,7 +284,7 @@ Marcar cada contrato al completarse (commit+push+CI `success` verificados) cambi
 - [x] **C-06** — Telemetría real en `analyze.py`: ejecutados vs bloqueados vs exentos de estado. Depende de: **C-05** (`campaign_lib.py` compartido).
 
 **Bloque B — Progreso productivo, estado completo, credenciales y memoria**
-- [ ] **C-07** — Progreso productivo (`productive_streak`), anti-tormenta 404 y racha por fase en `progress_guard.py`. Depende de: **C-05** (`context_digest.py` compartido).
+- [x] **C-07** — Progreso productivo (`productive_streak`), anti-tormenta 404 y racha por fase en `progress_guard.py`. Depende de: **C-05** (`context_digest.py` compartido).
 - [ ] **C-08** — `campaign_batch.py` cubre `asset_*` y `hyp_*` con rollback completo. Depende de: **C-06** (orden lineal tras toques en `campaign_lib`).
 - [ ] **C-09** — Ledger estructurado de credenciales `CREDENTIALS.md` + secretos 0600 `O_NOFOLLOW` + anti-lockout. Depende de: **C-08**.
 - [ ] **C-10** — `tool_caps.py` y digest v2 (capacidades por activo, contadores por familia, TDI simple, credenciales por ID, tools presentes y presupuesto de caracteres). Depende de: **C-07**, **C-09**.

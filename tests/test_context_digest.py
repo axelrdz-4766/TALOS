@@ -269,6 +269,46 @@ class DigestTests(unittest.TestCase):
             (SCRIPTS / "context_digest.py").read_text(encoding="utf-8"),
         )
 
+    def test_productive_streak_line_in_digest(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            logs = campaign / "logs"
+            logs.mkdir(exist_ok=True)
+            (logs / "progress.json").write_text(
+                json.dumps(
+                    {
+                        "streak": 0,
+                        "productive_streak": 3,
+                        "phase_streak": 2,
+                        "phase": "F2",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn(
+                "Racha sin VERIFIED productivo: 3 global · 2 en fase actual",
+                proc.stdout,
+            )
+            (logs / "progress.json").unlink()
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertNotIn("Racha sin VERIFIED productivo", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

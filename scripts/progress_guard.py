@@ -23,12 +23,89 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from campaign_lib import read_table  # noqa: E402
+
 PROGRESS_FILE = Path("logs/progress.json")
 STUCK_FILE = Path("logs/STUCK_REVIEW.md")
+
+NEGATIVE_SWEEP_RE = re.compile(
+    r"(?:\b\d+\s+(?:paths?|rutas|endpoints?)\s+404\b|"
+    r"\bsin\s+diferencial\b|\bmd5\s+constante\b)",
+    re.I,
+)
+
+
+def is_negative_sweep_fact(hecho: str) -> bool:
+    return bool(NEGATIVE_SWEEP_RE.search(hecho or ""))
+
+
+def _col_idx(header: list[str], name: str) -> int:
+    wanted = name.strip().lower()
+    for index, column in enumerate(header):
+        if str(column).strip().lower() == wanted:
+            return index
+    return -1
+
+
+def _read_table_safe(path: Path) -> tuple[list[str], list[list[str]]]:
+    try:
+        return read_table(path)
+    except Exception:
+        return [], []
+
+
+def compute_productive_progress(
+    campaign: Path, phase: str, previous_seen_ids: list[str]
+) -> tuple[int, int, list[str]]:
+    try:
+        fact_header, fact_rows = _read_table_safe(Path(campaign) / "FACTS.md")
+        intent_header, intent_rows = _read_table_safe(Path(campaign) / "INTENTS.md")
+        tag_idx = _col_idx(fact_header, "tag")
+        hecho_idx = _col_idx(fact_header, "hecho")
+        padre_idx = _col_idx(fact_header, "padre")
+        id_idx = _col_idx(fact_header, "ID")
+        intent_id_idx = _col_idx(intent_header, "ID")
+        intent_fase_idx = _col_idx(intent_header, "fase")
+        fase_column_present = intent_fase_idx >= 0
+        intent_fase: dict[str, str] = {}
+        if intent_id_idx >= 0 and intent_fase_idx >= 0:
+            for row in intent_rows:
+                if max(intent_id_idx, intent_fase_idx) < len(row):
+                    intent_fase[row[intent_id_idx].strip()] = row[intent_fase_idx].strip()
+        seen = {str(item) for item in (previous_seen_ids or [])}
+        all_verified_ids: list[str] = []
+        new_productive_global = 0
+        new_productive_phase = 0
+        for row in fact_rows:
+            if tag_idx < 0 or tag_idx >= len(row):
+                continue
+            if row[tag_idx].strip() != "VERIFIED":
+                continue
+            fid = row[id_idx].strip() if 0 <= id_idx < len(row) else ""
+            if fid:
+                all_verified_ids.append(fid)
+            if not fid or fid in seen:
+                continue
+            hecho = row[hecho_idx] if 0 <= hecho_idx < len(row) else ""
+            if is_negative_sweep_fact(hecho):
+                continue
+            new_productive_global += 1
+            padre = row[padre_idx].strip() if 0 <= padre_idx < len(row) else ""
+            # El schema vigente no guarda la fase en INTENTS: si no hay
+            # columna `fase`, un hecho productivo cuenta para la fase actual
+            # (conservador: nunca alarma de estancamiento por fase sin dato).
+            if not phase or not fase_column_present or intent_fase.get(padre, "") == phase:
+                new_productive_phase += 1
+        all_verified_ids.sort()
+        return new_productive_global, new_productive_phase, all_verified_ids
+    except Exception:
+        return 0, 0, []
 
 
 def env_limit(name: str, default: int) -> int:
@@ -172,12 +249,39 @@ def update(campaign: Path, before_raw: str, after_raw: str, rejected: bool) -> s
         warned = True
         verdict = "WARN"
 
+    seen_before = state.get("seen_verified_ids")
+    if not isinstance(seen_before, list):
+        seen_before = []
+    prod_global, prod_phase, ids_now = compute_productive_progress(
+        campaign, phase, seen_before
+    )
+    if prod_global > 0 or (previous_phase and previous_phase != phase):
+        productive_streak = 0
+    else:
+        productive_streak = int(state.get("productive_streak", 0) or 0) + 1
+    if prod_phase > 0 or (previous_phase and previous_phase != phase):
+        phase_streak = 0
+    else:
+        phase_streak = int(state.get("phase_streak", 0) or 0) + 1
+    streaks_raw = state.get("phase_streaks")
+    phase_streaks = dict(streaks_raw) if isinstance(streaks_raw, dict) else {}
+    phase_streaks[phase] = (
+        0
+        if prod_phase > 0
+        else int(phase_streaks.get(phase, 0) or 0) + 1
+    )
+
     state.update(
         {
             "streak": streak_for_state,
             "phase": phase,
             "warned": warned,
             "blocked": blocked,
+            "productive_streak": productive_streak,
+            "phase_streak": phase_streak,
+            "phase_streaks": phase_streaks,
+            "seen_verified_ids": ids_now,
+            "productive_warn": bool(warn_at > 0 and productive_streak >= warn_at),
             "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
     )
