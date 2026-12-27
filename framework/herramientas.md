@@ -305,6 +305,15 @@ campaña. Es solo lectura sobre tablas/logs, redacta secretos y no corre solo:
 útil para que un defensor revise técnicas observadas, bloqueos del guard,
 ruido HTTP, reglas Sigma de referencia y límites de lectura.
 
+**Hard scoping local (`egress_proxy.py`):** `python3 "$TALOS_ROOT/scripts/egress_proxy.py"
+exec --campaign "$PWD" -- python3 notes/probe.py` corre el comando en un netns
+`bwrap` sin ruta saliente y un proxy Unix que valida todas las IPs resueltas
+contra `TARGET.md`. Usá `curl`, `wget` o `urllib.request` (honran
+`http_proxy`), o `proxychains4 -f "$TALOS_PROXYCHAINS_CONF" <cmd> -sT` para TCP
+connect. Un socket directo o DNS fuera de scope falla; no sirve para listeners
+de reverse shell, ICMP ni `nmap -sS` (usá `jobs.py` o firewall de VM/nftables
+para eso). `serve` solo puede escuchar en `127.0.0.1` o socket Unix `0600`.
+
 **Pack AD (sin Neo4j):** `bash "$TALOS_ROOT/scripts/install-tools.sh" --pack ad`
 instala `impacket`, `bloodhound`, `ldapdomaindump` y `certipy-ad` en venvs pipx
 separados; `all` no incluye `ad`. La colecta LDAP read-only se hace con

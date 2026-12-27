@@ -736,6 +736,21 @@ threshold > 0 salvo `--i-accept-manual-lockout-risk` explícito. Para AD
 autenticado preferí Kerberos cache (`KRB5CCNAME` + `-k`); nunca escribas
 contraseñas en `FACTS.md` (referenciá `C-###`).
 
+### Aislamiento de red opt-in (`egress_proxy.py`)
+
+Para hard scoping local (no redes externas tipo VPN) `egress_proxy.py exec
+--campaign <caja> -- <comando>` ejecuta el comando dentro de `bwrap` con
+`--unshare-net` (sin ruta de red saliente) y expone solo un proxy SOCKS5/HTTP
+`CONNECT` sobre socket Unix que valida **todas** las IPs resueltas contra
+`TARGET.md` (fail-closed; DNS fallido o multi-A fuera de scope se rechaza).
+Dentro del netns `http_proxy`/`https_proxy` apuntan al forwarder local;
+`curl`, `wget` y `urllib.request` salen por el filtro y un socket directo
+falla. No se envuelve todo `bash`: listeners/reverse shells no funcionan sin
+interfaz externa (usá `jobs.py` o firewall del laboratorio). `serve` solo
+acepta `--bind 127.0.0.1` o un socket Unix `0600`; `nmap -sS`/ICMP/raw no
+pasan por proxy TCP y `proxychains4 -f "$TALOS_PROXYCHAINS_CONF" ... -sT` es
+la alternativa si está instalado.
+
 ## Contexto compacto por iteración
 
 Antes de lanzar Pi, `run.sh` genera `# DIGEST DE ESTADO` con
