@@ -163,6 +163,60 @@ class MetricsCloseTests(unittest.TestCase):
         self.assertEqual(rows["tiempo a foothold"], "5m0s")
         self.assertEqual(rows["tiempo a root"], "11m0s")
 
+    def test_negative_root_mention_is_not_root_time(self) -> None:
+        fact_rows = [
+            FACT_ROWS[0],
+            [
+                "F-033",
+                "VERIFIED",
+                "root.txt de Administrator existe pero Access is denied; "
+                "PROOF: efecto observado=root.txt denegado; check=dir",
+                "dir",
+                "notes/x",
+                "2026-01-01T10:06:00+00:00",
+                "I-001",
+            ],
+        ]
+        (self.campaign / "FACTS.md").write_text(
+            "# FACTS\n\n" + render_table(FACT_COLUMNS, fact_rows) + "\n",
+            encoding="utf-8",
+        )
+        rows = dict(compute_close_rows(self.campaign))
+        self.assertEqual(rows["tiempo a root"], "—")
+        self.assertEqual(rows["fuente tiempo a root"], "sin hecho")
+        self.assertEqual(rows["tiempo a root (artefacto)"], "—")
+
+    def test_whoami_system_is_positive_root_evidence(self) -> None:
+        fact_rows = [
+            FACT_ROWS[0],
+            [
+                "F-003",
+                "VERIFIED",
+                "whoami; PROOF: efecto=NT AUTHORITY\\SYSTEM; check=whoami",
+                "whoami",
+                "notes/x",
+                "2026-01-01T10:06:00+00:00",
+                "I-001",
+            ],
+        ]
+        (self.campaign / "FACTS.md").write_text(
+            "# FACTS\n\n" + render_table(FACT_COLUMNS, fact_rows) + "\n",
+            encoding="utf-8",
+        )
+        rows = dict(compute_close_rows(self.campaign))
+        self.assertEqual(rows["tiempo a root"], "6m0s")
+        self.assertEqual(rows["fuente tiempo a root"], "F-003")
+
+    def test_root_artifact_without_root_content_is_not_dated(self) -> None:
+        artifact = self.campaign / "loot" / "rootproof"
+        artifact.write_text("root.txt existe pero Access is denied\n", encoding="utf-8")
+        start = first_run_start(self.campaign)
+        assert start is not None
+        os.utime(artifact, (start.timestamp() + 420, start.timestamp() + 420))
+        rows = dict(compute_close_rows(self.campaign))
+        self.assertEqual(rows["tiempo a root (artefacto)"], "—")
+        self.assertEqual(rows["fuente tiempo a root (artefacto)"], "sin artefacto")
+
     def test_root_artifact_time_is_reported_with_its_source(self) -> None:
         artifact = self.campaign / "loot" / "rootproof"
         artifact.write_text("uid=0(root) gid=0(root)\n", encoding="utf-8")

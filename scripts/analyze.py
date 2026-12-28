@@ -564,6 +564,17 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
     )
     root_time = metrics_close.root_time_details(campaign)
 
+    root_parts: list[str] = []
+    if root_time["fact_id"] and root_time["fact"] != "—":
+        root_parts.append(
+            f"hecho {root_time['fact_id']} ({root_time['fact']})"
+        )
+    if root_time["artifact"] != "—":
+        root_parts.append(
+            f"artefacto {root_time['artifact_source']} ({root_time['artifact']})"
+        )
+    root_summary = " · ".join(root_parts) if root_parts else "no obtenido"
+
     lines = [
         f"# ANALYSIS — {campaign.name}",
         "",
@@ -586,8 +597,7 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         f"- Tiempo activo (ventanas de run): {format_duration(runs['active_seconds'])} · "
         f"pausas: {format_duration(runs['paused_seconds'])} · reloj total: {format_duration(runs['wall_seconds'])}"
         + (f" · {runs['runs']} run(s)" if runs["runs"] else ""),
-        f"- Tiempo a root: hecho {root_time['fact_id']} ({root_time['fact']}) · "
-        f"artefacto {root_time['artifact_source']} ({root_time['artifact']})",
+        f"- Tiempo a root: {root_summary}",
         f"- Suma de segundos por iteración (metrics): {total_sec:.0f}s"
         + (f" · llamadas registradas: {total_calls:.0f}" if total_calls else ""),
         f"- Iteraciones ejecutadas: {len(executed_rows)} · con rechazo de validación: {len(rejected_rows)} "

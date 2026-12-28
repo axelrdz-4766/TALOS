@@ -15,11 +15,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign_lib import TableError, read_table, render_table, write_text_atomic  # noqa: E402
-from proof_gate import FLAG_RE, PROOF_RE, ROOT_RE  # noqa: E402
+from proof_gate import (  # noqa: E402
+    FLAG_RE,
+    PROOF_RE,
+    ROOT_RE,
+    positive_root_text,
+    root_artifact_positive,
+)
 
 FAILCLASS_RE = re.compile(r"\bFAILCLASS:([A-Za-z0-9_-]+)")
 RUN_RE = re.compile(r"^=== run (\S+)")
-ROOT_FLAG_RE = re.compile(r"\broot\.txt\b", re.I)
 ROOT_ARTIFACT_CANDIDATES = ("loot/rootproof", "notes/root-verify.txt")
 CLOSE_HEADER = ["métrica", "valor"]
 
@@ -140,9 +145,9 @@ def _proof_ts(
 def _root_artifact_time(campaign: Path, start: datetime) -> tuple[str, str]:
     for relative in ROOT_ARTIFACT_CANDIDATES:
         path = campaign / relative
+        if not root_artifact_positive(campaign, relative):
+            continue
         try:
-            if not path.is_file() or path.stat().st_size <= 0:
-                continue
             stamp = datetime.fromtimestamp(path.stat().st_mtime, tz=start.tzinfo)
         except (OSError, OverflowError, ValueError):
             continue
@@ -164,7 +169,7 @@ def _root_details(
         fact_rows,
         fact_header,
         start,
-        lambda hecho: bool(ROOT_RE.search(hecho) or ROOT_FLAG_RE.search(hecho)),
+        positive_root_text,
     )
     artifact, artifact_source = _root_artifact_time(campaign, start)
     return root, fact_id or "sin hecho", artifact, artifact_source

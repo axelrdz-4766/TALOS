@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -36,6 +37,16 @@ PLACEHOLDERS = (
     "(completar",
     "esqueleto automático",
     "Completar con lo que el análisis automático",
+)
+FLAG_FILES = ("user.txt", "root.txt")
+FLAGS_METRICS_RE = re.compile(
+    r"^\|\s*flags\s+obtenidos\s*\|\s*([^|]*)\|", re.I | re.M
+)
+FLAGS_NONE_RE = re.compile(
+    r"(?:\bningun[ao]s?\b|\bsin\s+flags?\b|\b0\s+flags?\b|"
+    r"\bno\s+se\s+(?:obtuvo|obtuvieron|encontr[oó])\b|"
+    r"\bno\s+obtenid[oa]s?\b)",
+    re.I,
 )
 
 
@@ -80,6 +91,45 @@ def has_table_data(text: str) -> bool:
     return False
 
 
+def actual_flag_files(campaign: Path) -> list[str]:
+    found: list[str] = []
+    for name in FLAG_FILES:
+        path = campaign / "loot" / name
+        try:
+            if path.is_file() and path.read_text(
+                encoding="utf-8", errors="replace"
+            ).strip():
+                found.append(name)
+        except OSError:
+            continue
+    return found
+
+
+def _metrics_flag_count(text: str) -> int | None:
+    match = FLAGS_METRICS_RE.search(text or "")
+    if not match:
+        return None
+    value = match.group(1).strip()
+    if not value:
+        return None
+    number = re.match(r"(\d+)", value)
+    if number:
+        return int(number.group(1))
+    if FLAGS_NONE_RE.search(value):
+        return 0
+    return None
+
+
+def _postmortem_says_no_flags(text: str) -> bool:
+    lines = section_lines(text, "## 1. Resultado") or text.splitlines()
+    for line in lines:
+        if not re.search(r"\bflags?\b", line, re.I):
+            continue
+        if FLAGS_NONE_RE.search(line):
+            return True
+    return False
+
+
 def check(campaign: Path, require_closed_status: bool = True) -> list[str]:
     state = read_state(campaign / "STATE.md")
     status = str(state.get("STATUS", "")).upper()
@@ -101,18 +151,41 @@ def check(campaign: Path, require_closed_status: bool = True) -> list[str]:
         if not chain_lines:
             errors.append("FINDINGS.md: la sección '## Cadena' está vacía")
 
+    postmortem_text = ""
     postmortem_path = campaign / "POSTMORTEM.md"
     if not postmortem_path.exists():
         errors.append("POSTMORTEM.md no existe")
     else:
-        text = postmortem_path.read_text(encoding="utf-8", errors="replace")
-        lowered = text.lower()
+        postmortem_text = postmortem_path.read_text(
+            encoding="utf-8", errors="replace"
+        )
+        lowered = postmortem_text.lower()
         for marker in PLACEHOLDERS:
             if marker.lower() in lowered:
                 errors.append(f"POSTMORTEM.md conserva el placeholder '{marker}'")
         for heading in POSTMORTEM_SECTIONS:
-            if heading not in text:
+            if heading not in postmortem_text:
                 errors.append(f"POSTMORTEM.md: falta la sección '{heading}'")
+    flags_found = actual_flag_files(campaign)
+    if flags_found:
+        if postmortem_text and _postmortem_says_no_flags(postmortem_text):
+            errors.append(
+                "POSTMORTEM.md declara que no se obtuvieron flags pero existe "
+                + ", ".join(f"loot/{name}" for name in flags_found)
+            )
+        metrics_path = campaign / "metrics.md"
+        if metrics_path.is_file():
+            metrics_text = metrics_path.read_text(
+                encoding="utf-8", errors="replace"
+            )
+            count = _metrics_flag_count(metrics_text)
+            if count is not None and count != len(flags_found):
+                errors.append(
+                    f"metrics.md: 'flags obtenidos' dice {count} pero loot tiene "
+                    f"{len(flags_found)} ("
+                    + ", ".join(f"loot/{name}" for name in flags_found)
+                    + ")"
+                )
     from proof_gate import evaluate as proof_evaluate
 
     proof = proof_evaluate(campaign)

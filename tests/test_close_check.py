@@ -137,6 +137,48 @@ class CloseCheckTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("POSTMORTEM.md no existe", proc.stdout)
 
+    def test_postmortem_no_flags_contradicts_existing_loot_flag(self) -> None:
+        (self.root / "loot").mkdir(exist_ok=True)
+        (self.root / "loot" / "user.txt").write_text("flag-user\n", encoding="utf-8")
+        post = POSTMORTEM.replace(
+            "- Estado final: DONE\n",
+            "- Estado final: DONE\n- Flags obtenidas: ninguna\n",
+        )
+        (self.root / "POSTMORTEM.md").write_text(post, encoding="utf-8")
+        proc = self.run_check()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("declara que no se obtuvieron flags", proc.stdout)
+        (self.root / "POSTMORTEM.md").write_text(
+            post.replace(
+                "- Flags obtenidas: ninguna",
+                "- Flags obtenidas: 1 (user.txt)",
+            ),
+            encoding="utf-8",
+        )
+        proc = self.run_check()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_metrics_zero_flags_contradicts_loot_flag(self) -> None:
+        (self.root / "loot").mkdir(exist_ok=True)
+        (self.root / "loot" / "user.txt").write_text("flag-user\n", encoding="utf-8")
+        (self.root / "metrics.md").write_text(
+            "# METRICS\n\n| métrica | valor |\n| --- | --- |\n"
+            "| flags obtenidos | 0 |\n",
+            encoding="utf-8",
+        )
+        proc = self.run_check()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("metrics.md: 'flags obtenidos' dice 0", proc.stdout)
+
+    def test_old_postmortem_without_loot_flags_still_passes(self) -> None:
+        post = POSTMORTEM.replace(
+            "- Estado final: DONE\n",
+            "- Estado final: DONE\n- Flags obtenidas: ninguna\n",
+        )
+        (self.root / "POSTMORTEM.md").write_text(post, encoding="utf-8")
+        proc = self.run_check()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
     def test_ignore_status_checks_documents_on_running_campaign(self) -> None:
         make_campaign(self.root, status="RUNNING")
         (self.root / "POSTMORTEM.md").write_text(

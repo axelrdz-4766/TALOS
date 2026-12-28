@@ -187,6 +187,30 @@ class AnalyzeTests(unittest.TestCase):
             "DROPPED por clase de fallo: SQLI:1, sin-etiqueta:1", text
         )
 
+    def test_negative_root_mention_is_reported_as_not_obtained(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            facts = [
+                ["F-001", "VERIFIED", "target definido", "—", "TARGET.md", "2026-01-01", "—"],
+                [
+                    "F-033",
+                    "VERIFIED",
+                    "root.txt existe pero Access is denied; PROOF: efecto=denegado",
+                    "dir",
+                    "notes/x",
+                    "2026-01-01",
+                    "—",
+                ],
+            ]
+            (campaign / "FACTS.md").write_text(
+                "# FACTS\n\n" + render_table(FACT_COLUMNS, facts) + "\n",
+                encoding="utf-8",
+            )
+            text, _data = build_analysis(campaign)
+        self.assertIn("Tiempo a root: no obtenido", text)
+        self.assertNotIn("Tiempo a root: hecho F-033", text)
+
     def _campaign_with_roles(self, roles: list[str]) -> Path:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

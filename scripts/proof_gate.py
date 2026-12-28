@@ -27,6 +27,15 @@ ROOT_RE = re.compile(
     r"\bNT\s+AUTHORITY\\SYSTEM\b|\bSYSTEM\b)",
     re.I,
 )
+ROOT_EVIDENCE_RE = re.compile(
+    r"(?:\b(?:uid|euid)\s*=\s*0\b|\bNT\s+AUTHORITY\\SYSTEM\b)", re.I
+)
+ROOT_NEGATIVE_RE = re.compile(
+    r"(?:access\s+is\s+denied|access\s+denied|permission\s+denied|"
+    r"\bdenied\b|no\s+obtenid[oa]s?|no\s+se\s+obtuvo|no\s+se\s+pudo|"
+    r"existen\s+pero|\bsin\s+root\b|\bno\s+root\b)",
+    re.I,
+)
 FLAG_RE = re.compile(r"\b(?:flag|user\.txt|root\.txt)\b", re.I)
 PHASE_RE = re.compile(r"F\d+", re.I)
 
@@ -51,6 +60,35 @@ def proof_text(fact: dict) -> str:
 def proof_after_marker(text: str) -> str:
     match = PROOF_RE.search(text)
     return text[match.end():].strip() if match else ""
+
+
+def positive_root_text(text: str, require_proof: bool = True) -> bool:
+    """True only for observed root/SYSTEM evidence, never a mere mention.
+
+    The caller can still cite the fact's ``PROOF:`` marker; this helper rejects
+    negative contexts such as "root.txt ... Access is denied" and accepts
+    explicit uid=0/euid=0 or NT AUTHORITY\\SYSTEM output.
+    """
+    value = str(text or "")
+    if not value.strip():
+        return False
+    if require_proof and not PROOF_RE.search(value):
+        return False
+    if ROOT_NEGATIVE_RE.search(value):
+        return False
+    return bool(ROOT_EVIDENCE_RE.search(value))
+
+
+def root_artifact_positive(campaign: Path, relative: str) -> bool:
+    """True if a known root-proof artifact exists and contains positive evidence."""
+    path = Path(campaign) / relative
+    try:
+        if not path.is_file() or path.stat().st_size <= 0:
+            return False
+        data = path.read_bytes()[: 4 * 1024 * 1024]
+    except OSError:
+        return False
+    return positive_root_text(data.decode("utf-8", errors="replace"), require_proof=False)
 
 
 def artifact_valid(campaign: Path, raw: str) -> tuple[bool, str]:
