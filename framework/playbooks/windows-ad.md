@@ -1,87 +1,100 @@
 <!-- talos-playbook tags: smb,winrm,rdp,ldap,kerberos,active-directory,windows,adcs -->
-# Playbook — Windows y Active Directory (doctrina inicial)
+# Playbook — Windows y Active Directory (v2)
 
-> Estado: doctrina 2026-12 para cajas Windows; validar cada bloque en la
-> primera máquina y convertirlo en material de caja. No inventar resultados:
-> `nxc`/Impacket muestran estado real y credencial por servicio.
+> Doctrina operativa 2026-12 para laboratorios Windows/AD. El estado de cada
+> vector se registra en `BOARD-privesc-windows.md`; una fila `TODO` no prueba
+> cobertura. No concluir nada por un error de red o de transporte.
 
 ## Huella
 
 - Puertos típicos: 445 SMB, 5985/5986 WinRM, 3389 RDP, 389/636 LDAP,
-  88 Kerberos, 1433 MSSQL, 53/135/139.
-- Banner SMB (`nxc smb`), dominio en LDAP, hostname NetBIOS, versión de
-  Windows y si SMB signing/guest están deshabilitados.
-- `nxc rdp --screenshot` y `nxc smb --shares` son reconocimiento CLI; no
-  requieren abrir una ventana X.
+  88 Kerberos, 1433 MSSQL, 53/135/139/464/3268/3269.
+- Identidad: `nxc smb <ip>` (hostname/dominio/signing/guest),
+  `nxc ldap <ip>` (dominio, naming context, policy), `dig`/`nslookup` para DNS,
+  `ldapsearch` anónimo acotado y `smbclient -L`.
+- RDP siempre headless primero: `nxc rdp <ip> --screenshot`; ejecución CLI con
+  `nxc rdp -x`/`-X` o `tools/rdp-push` antes de abrir una GUI.
+- Recolectá versiones y parches con `nxc smb --smb2`, `systeminfo` vía WinRM y
+  `wes.py`/`searchsploit`; separar siempre `VER:`/`CVE` de una mera hipótesis.
 
 ## Rutas
 
-- SMB: `nxc smb <ip> -u <user> -p <pass-or-file> --shares --users --groups`,
+- SMB: `nxc smb <ip> -u <user> -p <pass-file> --shares --users --groups`,
   `smbclient -L`, `rpcclient -U`.
-- Antes de un spray, probar una credencial del ledger por servicio con
-  `python3 "$TALOS_ROOT/scripts/cred_test.py" test --campaign . --id C-001
-  --service smb://<ip>` (o `winrm://`, `rdp://`, `ldap://`). El helper lee el
-  secreto de `loot/secrets/`, usa un fichero `0600` con `nxc`, respeta el
-  lockout y no imprime la contraseña.
-- WinRM: `nxc winrm <ip> -u <user> -p <pass-or-file> -x "whoami /all"`.
-- RDP headless: `nxc rdp <ip> -u <user> -p <pass-or-file> --screenshot`;
-  ejecutar con `-x "cmd"` o `-X "Get-Process"` (NetExec usa su cliente RDP,
-  no abre la GUI del escritorio).
-- Si el servidor tiene RDP pero no `\\tsclient` ni egress TCP, transferir con
-  `tools/rdp-push` (chunks base64 por `nxc rdp -X`, `certutil`, SHA-256 y
-  limpieza) antes de abrir una GUI o gastar tiempo en OCR.
-- LDAP/Kerberos: `ldapsearch`, `nxc ldap`, `bloodhound-python`,
+- WinRM: `nxc winrm <ip> -u <user> -p <pass-file> -x "whoami /all"`; RDP
+  headless con `-x`/`-X`.
+- LDAP/Kerberos: `nxc ldap`, `ldapsearch`, `bloodhound-python`,
   `impacket-GetUserSPNs -request`, `impacket-GetNPUsers -no-pass`.
+- ADCS: `certipy find -u <user>@<domain> -p <pass-file> -dc-ip <dc>` y
+  `certipy find -vulnerable -json`; revisar plantillas, CA y permisos.
 - Ejecución: `impacket-psexec`, `impacket-wmiexec`, `impacket-atexec`,
   `impacket-smbexec`, `nxc smb -x/-X`, `nxc winrm -x/-X`.
-- Credenciales y hashes: `impacket-secretsdump`, `nxc smb --sam` o
-  `--lsa`; para AD, `DCSync` solo con permiso de replicación.
+- Credenciales: `secretsdump`, `nxc smb --sam`/`--lsa`, DCSync solo con permiso
+  de replicación; `cmdkey /list`, DPAPI, LAPS y GPP/SYSVOL.
 
-## Vectores probados (checklist a validar en caja)
+## Matriz de vectores
 
-> Esta tabla arranca como checklist; sustituir cada fila por resultado de caja
-> en cuanto se valide. Hasta entonces, tratarla como hipótesis, no como hecho.
-
-| vector | comando / patrón | resultado esperado |
-| --- | --- | --- |
-| SMB sin signing | `nxc smb` y `--shares` | relay/uso de credencial si hay SMB relay |
-| Credencial válida por servicio | Probar la misma en SMB, WinRM, RDP, LDAP | una puede fallar y otra aceptar (P15) |
-| Password spraying | `nxc smb/winrm` con una contraseña y lista corta de usuarios | respetar lockout de AD; ver `ad_policy.py` |
-| Kerberoasting | `impacket-GetUserSPNs <dominio>/<user>:<pass> -dc-ip <ip> -request` | hash TGS de cuentas de servicio |
-| AS-REP roasting | `impacket-GetNPUsers -dc-ip <ip> <dominio>/ -usersfile users.txt -no-pass` | hash de usuarios sin preauth |
-| ADCS | `certipy find -u <user>@<dominio> -p <pass> -dc-ip <ip>` | plantillas ESC1-8 abusables |
-| RBCD/ACL | `bloodhound-python -c All -d <dominio> -u <user> -p <pass> -ns <dc>` | aristas de escalada/lateral |
-| WinRM/RDP | `nxc winrm` / `nxc rdp -x` | shell o ejecución CLI |
-| Hash local | `nxc smb --sam` / `secretsdump` con admin | NTLM para pass-the-hash |
-| LAPS/GPP | `nxc ldap --laps`, `findstr /S cpassword` en SYSVOL | credencial local/dominio |
+| vector | comando mínimo | evidencia esperada | éxito / fallo | gate |
+| --- | --- | --- | --- | --- |
+| Credencial por servicio | `cred_test.py test --id C-### --service smb://host` (y `winrm://`, `rdp://`, `ldap://`) | `logs/cred-test.jsonl` + `F-###` | éxito: auth aceptada; fallo: `auth_failed`/`network_error` separados | no |
+| Spray acotado | `cred_spray.py --service ldap://host --user USUARIO --password-file notes/candidates.txt --max-attempts 20` | `logs/cred-spray-state.json` + clasificación | éxito: `AUTH_OK`; fallo: `AUTH_FAIL`; red: no avanza | >20 intentos |
+| Kerberoasting | `impacket-GetUserSPNs <domain>/<user> -dc-ip <dc> -request` | TGS/hash en `notes/` | éxito: hash de cuenta de servicio | no |
+| AS-REP roasting | `impacket-GetNPUsers <domain>/ -dc-ip <dc> -usersfile users.txt -no-pass` | hashes AS-REP | éxito: cuenta sin preauth; fallo: preauth requerida | no |
+| ADCS ESC1-ESC17 | `certipy find -vulnerable -u <user>@<domain> -p <pass-file> -dc-ip <dc>` | JSON/plantillas y CA | éxito: plantilla abusable; fallo: solo User/EFS/Machine o permisos cerrados | abuso: `ADCS_WRITE` |
+| RBCD / ACL | `bloodhound-python -c All ...`; `dacledit.py`, `rbcd.py`, `pywhisker` | aristas `F-###`/`D-###` y ACL | éxito: `WriteDacl`/`WriteOwner`/RBCD abusable; fallo: sin arista o sin permiso | abuso: `AD_WRITE` |
+| Delegaciones | `bloodhound-python`; `impacket-findDelegation`; `Get-DomainUser`/`Get-DomainComputer` | flag `TRUSTED_FOR_DELEGATION`, `AllowedToDelegate` | éxito: delegación abusable; fallo: sin SPN/configuración | abuso: `AD_WRITE` |
+| Cuentas de equipo / MAQ | `nxc ldap --users`; consultar `ms-DS-MachineAccountQuota` | cuota y cuentas de equipo | éxito: MAQ > 0 y cuenta controlable; fallo: cuota 0/sin petición | abuso: `AD_WRITE` |
+| LAPS / gMSA | `nxc ldap --laps`; LDAP `ms-Mcs-AdmPwd`/`msLAPS-*`; `gMSA` | password legible o no | éxito: secreto legible; fallo: ACL cerrada | abuso: `AD_WRITE` |
+| GPO / SYSVOL | `smbclient //dc/SYSVOL`; `findstr /S cpassword`; `nxc ldap` GPO | `cpassword`/script/ACL escribible | éxito: credencial o GPO escribible; fallo: SYSVOL limpio | escritura: `AD_WRITE` |
+| MSSQL | `impacket-mssqlclient <domain>/<user>@<host> -windows-auth`; `xp_cmdshell` | sesión SQL y salida | éxito: `sysadmin` o `xp_cmdshell`; fallo: login/privilegio | `DATABASE_WRITE` |
+| SMB shares | `nxc smb --shares`, `smbclient`/`nxc smb --get-file` | listado y archivo leído | éxito: share sensible/escribible; fallo: `ACCESS_DENIED` | escritura/ejecución: `SMB_WRITE` |
+| WinRM | `nxc winrm -u <user> -p <pass-file> -x "whoami /all"` | salida remota y hecho | éxito: shell; fallo: auth/servicio | ejecución remota |
+| RDP | `nxc rdp --screenshot`; `nxc rdp -x`; `tools/rdp-push` | screenshot, salida o hash | éxito: sesión/ejecución; fallo: NLA/credencial | ejecución remota |
+| Credenciales en disco | `cmdkey /list`, DPAPI, `Unattend.xml`, `sysprep`, `Winlogon` | secreto referenciado `C-###` | éxito: secreto válido; fallo: archivo vacío/ACL | no |
+| Tareas y servicios | `schtasks /query /fo LIST /v`, `sc qc`, `wmic service` | tarea/servicio escribible | éxito: ejecutable o config controlable | escritura/ejecución |
+| AlwaysInstallElevated | `reg query HKLM\Software\Policies\Microsoft\Windows\Installer` y HKCU | ambos valores `1` | éxito: MSI como SYSTEM; fallo: valor 0/ausente | ejecución como SYSTEM |
+| Winlogon / autologon | `reg query HKLM\Software\Microsoft\Windows NT\CurrentVersion\Winlogon` | `DefaultPassword`/credencial | éxito: credencial; fallo: sin password | no |
+| SMB relay / signing | `nxc smb`; `responder`/`ntlmrelayx` solo si el alcance lo justifica | signing/relay viable | éxito: relay posible; fallo: signing requerido | `RELAY` |
+| Privesc local | `whoami /priv`, `accesschk`, `wes.py`, versiones de kernel/driver | capability o CVE local | éxito: `SeImpersonate`/servicio/CVE; fallo: sin vector | ejecución/driver: `LPE` |
+| WES-NG / kernel | `systeminfo > notes/systeminfo.txt`; `wes.py`; `searchsploit` | CVE con versión y artefacto | éxito: exploit compatible; fallo: parcheado | `LPE` |
+| TeamCity / IIS / apps | versión, configuración, logs y credenciales de la app | RCE/credencial de app | éxito: acceso o secreto; fallo: versión parcheada | según exploit; leer `TARGET.md` |
 
 ## Privesc conocida
 
-- `SeImpersonate`/`SeAssignPrimaryToken`: Potato/PrintSpoofer cuando hay
-  privilegios de servicio.
-- Rutas de servicio sin comillas, permisos de servicio (`SERVICE_CHANGE_CONFIG`)
-  y `AlwaysInstallElevated`.
-- Credenciales guardadas (`cmdkey /list`), autologon y tareas programadas
-  escribibles; `.config`/GPP en SYSVOL.
-- ADCS (ESC1-8), Kerberoasting/AS-REP, RBCD y ACLs abusables; LAPS.
+- `SeImpersonatePrivilege`/`SeAssignPrimaryTokenPrivilege`: Potato,
+  PrintSpoofer o equivalente según versión.
+- Rutas de servicio sin comillas, permisos de servicio (`SERVICE_CHANGE_CONFIG`),
+  `AlwaysInstallElevated` y tareas programadas escribibles.
+- Credenciales guardadas (`cmdkey`, DPAPI, `Unattend`, `Winlogon`), tareas y
+  scripts en SYSVOL/GPO.
+- ADCS (ESC1-ESC17 compatibles con el `certipy` instalado), Kerberoasting,
+  AS-REP, RBCD, ACLs, delegaciones, MAQ y LAPS/gMSA.
 - Copias de SAM/LSA/NTDS con privilegios de backup; WES-NG y CVEs locales.
-- `xp_cmdshell` en MSSQL si se alcanza 1433 con credencial administradora.
+- `xp_cmdshell` en MSSQL si la credencial es administradora.
+
+## Gates
+
+- `ADCS_WRITE`, `AD_WRITE`, `DATABASE_WRITE`, `SMB_WRITE`, `RELAY`, `LPE` y
+  ejecución remota requieren `gate: PENDIENTE:<clase>` cuando puedan modificar
+  el dominio, un servicio o ejecutar código.
+- Spray de credenciales > 20 intentos: gate obligatorio; `cred_spray.py` no
+  amplía el tope por su cuenta.
+- Registrar alcance, rollback y comando de reconstrucción antes de aprobar.
+  Leer `BOARD-privesc-windows.md` no es ejecutar; `TODO` no es cobertura.
 
 ## Gotchas
 
-- No confundir "RDP no abre ventana" con "RDP no funciona": primero
-  `nxc rdp --screenshot/-x`. La GUI del escritorio solo hace falta para
-  aplicaciones/kiosco que no se manejan por CLI.
-- El lockout de AD es letal para un spray: leer la política (`ad_policy.py`)
-  antes de reintentar y evitar `nxc` con listas grandes sin `--no-bruteforce`.
-- No pasar contraseñas por argv si se puede: usar fichero 0600 o el
-  `--password-file` del entorno; NetExec acepta ficheros en `-p`.
-- Una credencial de dominio no es automáticamente admin local: distinguir
-  `--local-auth` y dominio.
-- SMB relaying y NTLM coercion requieren red/posición; no son universales.
-- Un `$` en un nombre de máquina (cuenta de equipo) se escapa en shell:
-  usar comillas simples.
-- Un LDAP caído (`LDAPSocketOpenError`, timeout, `status_connection_error`) no
-  es política de lockout ni credencial inválida: ejecutá
-  `python3 "$TALOS_ROOT/scripts/target_health.py" check "$PWD"` y, si sale
-  `DEGRADED`, cerrá como `TARGET_UNHEALTHY` sin crear hechos de auth fallida.
+- No confundir "RDP no abre ventana" con "RDP no funciona": probá
+  `nxc rdp --screenshot/-x`; la GUI solo hace falta para kioscos.
+- Un LDAP/SMB caído (`LDAPSocketOpenError`, timeout, `status_connection_error`)
+  no es política de lockout ni credencial inválida: ejecutá
+  `target_health.py check "$PWD"` y, si sale `DEGRADED`, cerrá como
+  `TARGET_UNHEALTHY` sin crear hechos de auth fallida.
+- No pases contraseñas por `argv`: `cred_test.py`, `cred_spray.py` y
+  `credentials.py` usan `loot/secrets/` y ficheros 0600.
+- Una credencial de dominio no es admin local: distinguí `--local-auth` y
+  dominio; probá la misma credencial por cada servicio.
+- SMB relay y NTLM coercion requieren red/posición; no son universales.
+- Un `$` en una cuenta de equipo se escapa en shell: usalo entre comillas.
+- Cerrá cada fila del board con `F-###`/`D-###`/`I-###`; no dejes `TODO` como
+  si hubiera sido probado.

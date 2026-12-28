@@ -63,6 +63,31 @@ def read_table_safe(path: Path):
         return [], []
 
 
+def board_todo_line(campaign: Path, state: dict) -> str | None:
+    phase = str(state.get("PHASE", "") or "").upper()
+    if phase not in {"F5", "F6"}:
+        return None
+    for filename, label in (
+        ("BOARD-privesc-windows.md", "Windows"),
+        ("BOARD-privesc-linux.md", "Linux"),
+    ):
+        header, rows = read_table_safe(campaign / filename)
+        if not rows:
+            continue
+        index = columns(header).get("estado")
+        if index is None:
+            continue
+        todo = 0
+        for row in rows:
+            if len(row) > index and row[index].strip().upper() == "TODO":
+                todo += 1
+        return (
+            f"- Tablero {label} ({phase}): {todo}/{len(rows)} filas TODO; "
+            "actualizá estados y evidencia (TODO no prueba cobertura)."
+        )
+    return None
+
+
 _PROTECTED_HEADINGS = (
     "## STATE (cabecera)",
     "## INTENCIÓN(ES) OPEN",
@@ -70,6 +95,7 @@ _PROTECTED_HEADINGS = (
     "## ÚLTIMO INTENTO INCOMPLETO",
     "## TÚNELES Y JOBS EN SEGUNDO PLANO",
     "## ALERTAS ANTI-SEÑUELO / FAKE WINS",
+    "## TABLERO",
 )
 
 
@@ -637,6 +663,10 @@ def build(campaign: Path) -> str:
             lines.append(
                 f"(y {len(decoy_alerts) - 4} alertas más en logs/DECOY_ALERTS.json)"
             )
+
+    board_line = board_todo_line(campaign, state)
+    if board_line:
+        lines += ["", "## TABLERO", board_line]
 
     lines += [
         "",

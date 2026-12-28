@@ -154,6 +154,34 @@ class DigestTests(unittest.TestCase):
             self.assertIn("## HIPÓTESIS PENDIENTES", proc.stdout)
             self.assertIn("H-001 activos=A-001", proc.stdout)
 
+    def test_windows_board_todo_balance_in_f5_f6(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            state = (campaign / "STATE.md").read_text(encoding="utf-8")
+            (campaign / "STATE.md").write_text(
+                state.replace("PHASE: F4", "PHASE: F6"), encoding="utf-8"
+            )
+            (campaign / "BOARD-privesc-windows.md").write_text(
+                "# BOARD privesc windows\n\n"
+                "| # | vector | comando | esperado | estado | evidencia (F/D/I) |\n"
+                "| --- | --- | --- | --- | --- | --- |\n"
+                "| 1 | SeImpersonate | `whoami /priv` | shell | TODO | |\n"
+                "| 2 | LAPS | `nxc ldap --laps` | pass | TODO | |\n"
+                "| 3 | WinRM | `nxc winrm` | shell | CUBIERTO | F-001 |\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(DIGEST), str(campaign)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("## TABLERO", proc.stdout)
+            self.assertIn("Tablero Windows (F6): 2/3 filas TODO", proc.stdout)
+            self.assertIn("TODO no prueba cobertura", proc.stdout)
+
     def test_hypothesis_age_cmd_truncation_and_aggression_level(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             campaign = Path(tmp) / "box"

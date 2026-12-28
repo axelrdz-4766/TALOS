@@ -39,9 +39,8 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
 - Si el prompt de la iteración incluye un `# DIGEST DE ESTADO`, usalo como
   fuente primaria; no re-leas completos FACTS/INTENTS/STATE/HINTS salvo que falte
   un dato. La metodología se consulta por secciones cuando hace falta.
-- Si el prompt incluye `# PLAN DEL PLANNER`, es una propuesta del rol planner:
-  contrastala con el digest/estado y ejecutá con el protocolo completo; no es
-  una orden infalible ni reemplaza la validación.
+- Si incluye `# PLAN DEL PLANNER`, contrastalo con el digest/estado y ejecutá con
+  el protocolo completo; no reemplaza la validación.
 - PEP 668: `uv tool`/`pipx`, no `pip` global.
 - Si `TALOS_BASH_SANDBOX=bwrap`, cada `bash` corre en un sandbox read-only
   fuera de la caja; escribí en la carpeta de la caja (o `/tmp`) y no intentes
@@ -214,6 +213,7 @@ como `GATE_APROBADO` automático.
 - Si una hipótesis `prioridad: 1` de `HYPOTHESES.md` sigue `NUEVA` con
   `# HIPÓTESIS PRIORITARIA SIN PROBAR` en el prompt, promoverla o cerrar solo su
   prerequisito citado (R5); no abrir otro barrido lateral.
+- El tablero F5/F6 no es decorativo: una fila `TODO` no prueba cobertura.
 
 ## Presupuesto y registros
 - Una iteración completa (razonamiento + tools) tiene timeout total (default
