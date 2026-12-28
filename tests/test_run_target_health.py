@@ -188,6 +188,101 @@ class RunTargetHealthTests(unittest.TestCase):
         self.assertIn("STATUS: RUNNING", state)
         self.assertIn("recuperado tras BLOCKED por TARGET_UNHEALTHY", self._logs(campaign))
 
+    def test_degraded_does_not_reopen_documentary_iteration(self) -> None:
+        closed = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+        closed.close()
+        campaign = self._create_campaign("docsdown", port=port)
+        proc = self._run(campaign, {"TALOS_TARGET_HEALTH": "safe"})
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertFalse(self.count_file.exists())
+        state = (campaign / "STATE.md").read_text(encoding="utf-8")
+        self.assertIn("STATUS: BLOCKED", state)
+        self.assertIn("TARGET_UNHEALTHY", state)
+        second = self._run(campaign, {"TALOS_TARGET_HEALTH": "safe"})
+        self.assertEqual(second.returncode, 0, second.stderr + second.stdout)
+        self.assertFalse(self.count_file.exists())
+        self.assertIn("STATUS: BLOCKED", (campaign / "STATE.md").read_text(encoding="utf-8"))
+        self.assertNotIn("CIERRE INCOMPLETO", self._logs(campaign))
+        self.assertFalse((campaign / "logs" / "CLOSE_REVIEW.md").exists())
+
+    def test_health_artifact_degrades_restarts_blocked_campaign(self) -> None:
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(5)
+        self.addCleanup(listener.close)
+        port = listener.getsockname()[1]
+        campaign = self._create_campaign("artifact", port=port)
+        (campaign / "FINDINGS.md").write_text(
+            "# FINDINGS\n\n| fase | hallazgo | comando | artefacto | ts | impacto |\n"
+            "| --- | --- | --- | --- | --- | --- |\n"
+            "| F1 | demo | true | logs/x | 2026-01-01 | demo |\n\n"
+            "## Cadena\n| F1 | demo | true | logs/x | 2026-01-01 | demo |\n",
+            encoding="utf-8",
+        )
+        (campaign / "POSTMORTEM.md").write_text(
+            "# POSTMORTEM — demo\n\n## 1. Resultado\n- bloqueado\n\n"
+            "## 2. Dónde se atoró\n- target\n\n## 3. Qué costó más\n- nada\n\n"
+            "## 4. Vectores descartados\n- ninguno\n\n## 5. Cambios propuestos\n- nada\n",
+            encoding="utf-8",
+        )
+        state_path = campaign / "STATE.md"
+        state = state_path.read_text(encoding="utf-8")
+        state = state.replace("STATUS: RUNNING", "STATUS: BLOCKED")
+        state = state.replace("BLOCKERS:", "BLOCKERS: ")
+        state_path.write_text(state, encoding="utf-8")
+        (campaign / "logs").mkdir(exist_ok=True)
+        (campaign / "logs" / "TARGET_HEALTH.json").write_text(
+            '{"state": "DEGRADED", "reasons": ["previo"]}\n', encoding="utf-8"
+        )
+        proc = self._run(
+            campaign,
+            {"TALOS_TARGET_HEALTH": "safe", "FAKE_STOP_ON_CALL": "1"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.count_file.read_text(encoding="utf-8").count("call"), 1)
+        state = state_path.read_text(encoding="utf-8")
+        self.assertIn("STATUS: RUNNING", state)
+
+    def test_free_text_blocker_is_not_auto_resumed(self) -> None:
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(5)
+        self.addCleanup(listener.close)
+        port = listener.getsockname()[1]
+        campaign = self._create_campaign("freetext", port=port)
+        (campaign / "FINDINGS.md").write_text(
+            "# FINDINGS\n\n| fase | hallazgo | comando | artefacto | ts | impacto |\n"
+            "| --- | --- | --- | --- | --- | --- |\n"
+            "| F1 | demo | true | logs/x | 2026-01-01 | demo |\n\n"
+            "## Cadena\n| F1 | demo | true | logs/x | 2026-01-01 | demo |\n",
+            encoding="utf-8",
+        )
+        (campaign / "POSTMORTEM.md").write_text(
+            "# POSTMORTEM — demo\n\n## 1. Resultado\n- bloqueado\n\n"
+            "## 2. Dónde se atoró\n- target\n\n## 3. Qué costó más\n- nada\n\n"
+            "## 4. Vectores descartados\n- ninguno\n\n## 5. Cambios propuestos\n- nada\n",
+            encoding="utf-8",
+        )
+        state_path = campaign / "STATE.md"
+        state = state_path.read_text(encoding="utf-8")
+        state = state.replace("STATUS: RUNNING", "STATUS: BLOCKED")
+        state = state.replace("PHASE: F1", "PHASE: F4")
+        state = state.replace(
+            "BLOCKERS:", "BLOCKERS: Target inalcanzable por timeout"
+        )
+        state_path.write_text(state, encoding="utf-8")
+        (campaign / "logs").mkdir(exist_ok=True)
+        (campaign / "logs" / "TARGET_HEALTH.json").write_text(
+            '{"state": "DEGRADED", "reasons": ["previo"]}\n', encoding="utf-8"
+        )
+        proc = self._run(campaign, {"TALOS_TARGET_HEALTH": "safe"})
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertFalse(self.count_file.exists())
+        state = state_path.read_text(encoding="utf-8")
+        self.assertIn("STATUS: BLOCKED", state)
+
     def test_healthy_target_is_probed_and_loop_runs(self) -> None:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))

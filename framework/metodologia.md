@@ -477,6 +477,20 @@ La aprobación se registra como `GATE_APROBADO` y no se repite dentro del alcanc
 Fuera de eso, con `AUTONOMY: mid` el agente sigue solo. `low` = lectura,
 fingerprint y login no destructivo; `high` = cajas conocidas con rollback anotado.
 
+### Salud del target
+
+- Ante **2 o más errores de transporte consecutivos** (`timeout`,
+  `connection refused`, `LDAPSocketOpenError`, `status_connection_error`, o
+  `rc=0` sin salida), no sigas probando credenciales ni lo cuentes como fallo
+  de autenticación.
+- Ejecutá `python3 "$TALOS_ROOT/scripts/target_health.py" check "$PWD"`.
+- Si el resultado es `DEGRADED`, cerrá la iteración con `STATUS: BLOCKED` y
+  `BLOCKERS: TARGET_UNHEALTHY (...)` usando los scripts de estado, dejá la
+  intención abierta y no abras una intención nueva. El runner reanuda la
+  campaña cuando el target vuelve a responder.
+- Un error de red no crea un hecho de autenticación fallida ni un `DEADEND`;
+  un LDAP/SMB caído no es evidencia de lockout ni de credencial inválida.
+
 ## Contadores de fallo (anti-alucinación)
 - **F1 Éxito prematuro:** prohibido DONE sin hecho VERIFIED de esa ejecución ni
   sin predicado cumplido. `id` de root, no "probablemente root".

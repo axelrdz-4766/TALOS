@@ -81,3 +81,7 @@
 - SMB relaying y NTLM coercion requieren red/posición; no son universales.
 - Un `$` en un nombre de máquina (cuenta de equipo) se escapa en shell:
   usar comillas simples.
+- Un LDAP caído (`LDAPSocketOpenError`, timeout, `status_connection_error`) no
+  es política de lockout ni credencial inválida: ejecutá
+  `python3 "$TALOS_ROOT/scripts/target_health.py" check "$PWD"` y, si sale
+  `DEGRADED`, cerrá como `TARGET_UNHEALTHY` sin crear hechos de auth fallida.

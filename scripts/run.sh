@@ -779,22 +779,34 @@ if [ "$DRY_RUN" -eq 0 ]; then
   fi
 fi
 
+target_health_artifact_state() {
+  local campaign_dir="$1"
+  local health_file="$campaign_dir/logs/TARGET_HEALTH.json"
+  [ -f "$health_file" ] || return 0
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("state", ""))' "$health_file" 2>/dev/null || true
+}
+
+target_health_blocked_for_target() {
+  local blockers="${1:-}" health="${2:-}"
+  case "$blockers" in
+    TARGET_UNHEALTHY*) return 0 ;;
+  esac
+  [ -z "$blockers" ] && [ "$health" = "DEGRADED" ]
+}
+
 if [ "$DRY_RUN" -eq 0 ] && [ "${TALOS_TARGET_HEALTH:-off}" = "safe" ]; then
   resume_status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
   resume_blockers=$(grep -m1 '^BLOCKERS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
-  case "${resume_blockers:-}" in
-    TARGET_UNHEALTHY*)
-      if [ "${resume_status:-}" = "BLOCKED" ]; then
-        th_resume_rc=0
-        python3 "$REPO_ROOT/scripts/target_health.py" check "$campaign" --timeout 3 >/dev/null 2>>"$LOG" || th_resume_rc=$?
-        if [ "$th_resume_rc" -ne 3 ]; then
-          python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "RUNNING"
-          python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS ""
-          log "TARGET: recuperado tras BLOCKED por TARGET_UNHEALTHY; reanudando RUNNING"
-        fi
-      fi
-      ;;
-  esac
+  resume_health=$(target_health_artifact_state "$campaign")
+  if [ "${resume_status:-}" = "BLOCKED" ] && target_health_blocked_for_target "${resume_blockers:-}" "${resume_health:-}"; then
+    th_resume_rc=0
+    python3 "$REPO_ROOT/scripts/target_health.py" check "$campaign" --timeout 3 >/dev/null 2>>"$LOG" || th_resume_rc=$?
+    if [ "$th_resume_rc" -ne 3 ]; then
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" STATUS "RUNNING"
+      python3 "$REPO_ROOT/scripts/state_set.py" "$campaign" BLOCKERS ""
+      log "TARGET: recuperado tras BLOCKED por TARGET_UNHEALTHY; reanudando RUNNING"
+    fi
+  fi
 fi
 
 if [ "$DRY_RUN" -eq 0 ] && [ "$YOLO" -eq 1 ]; then
@@ -1042,6 +1054,14 @@ BRANCH_ROUNDS_DONE=0
 for ((i = 1; i <= MAX_ITERS; i++)); do
   [ -f "$campaign/STOP" ] && { log "STOP presente; fin."; break; }
   status=$(grep -m1 '^STATUS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+  if [ "${TALOS_TARGET_HEALTH:-off}" = "safe" ] && [ "${status:-}" = "BLOCKED" ]; then
+    loop_blockers=$(grep -m1 '^BLOCKERS:' "$campaign/STATE.md" 2>/dev/null | cut -d: -f2- | xargs)
+    loop_health=$(target_health_artifact_state "$campaign")
+    if target_health_blocked_for_target "${loop_blockers:-}" "${loop_health:-}"; then
+      log "TARGET: bloqueo por target inalcanzable; no se abre una iteración documental."
+      break
+    fi
+  fi
   case "$status" in
     DONE*|BLOCKED*)
       run_recon_gate || true

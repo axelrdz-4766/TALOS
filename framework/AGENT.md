@@ -29,8 +29,7 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
 - Raíz de campañas: la carpeta actual (una carpeta por máquina).
 - `AGENT.md`, `metodologia.md` y `herramientas.md` están enlazados en la caja.
   La metodología manda sobre todo; este archivo define arranque y límites.
-- Las herramientas disponibles y su instalación están en `herramientas.md`.
-  Wordlists: ruta en `$WORDLISTS` (típicamente `~/wordlists/seclists`).
+- Herramientas e instalación en `herramientas.md`; wordlists en `$WORDLISTS`.
 - Playbooks por producto en `_playbooks/`. Si el fingerprint matchea uno,
   usarlo antes de mapear CVEs a mano. Al cerrar una caja, actualizar el
   playbook si hay material nuevo validado.
@@ -266,6 +265,8 @@ como `GATE_APROBADO` automático.
   la matriz → rechazo.
 - **F6 Reintento ciego:** mismo peldaño de canal tras fallo de transporte →
   rechazo si no se sube de peldaño.
+- **F7 Transporte:** 2+ errores seguidos no son auth fallida; `target_health.py`;
+  `DEGRADED` → `BLOCKERS=TARGET_UNHEALTHY`, intención OPEN.
 
 ## Salida
 Bloque completo al final de cada iteración, según `metodologia.md`. Sin bloque
