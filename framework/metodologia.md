@@ -589,7 +589,10 @@ las filas cerradas sin root → vuelta a enum con foco en información nueva.
   rc=0 no es éxito. `scripts/proof_gate.py` exige al menos un PROOF de foothold
   y otro de root/flag (si el objetivo lo pide) antes de cerrar F6/F7/DONE.
 - Baseline/diferencial (P6) en toda mutación; read-back obligatorio
-- Credenciales: `loot/creds.txt`, formato `user:pass|hash # fuente # fecha`
+- Credenciales: una fila `C-###` en `CREDENTIALS.md` y el secreto en
+  `loot/secrets/C-###` (0600), escrito con `credentials.py add --from-file` o
+  `--stdin`; nunca en `argv`, `FACTS.md` ni `POSTMORTEM`. `loot/creds.txt` es
+  formato legacy de solo lectura y no se crea en campañas nuevas.
 - Releer el log antes de resumir. No transcribir de memoria.
 - Valor leído por OCR (flag, hash, ruta): confirmar con hex/base64 del target (P16).
 - Migas de reproducción en notes/ (P14); un canal exitoso debe poder levantarse

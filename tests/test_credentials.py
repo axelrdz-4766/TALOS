@@ -112,6 +112,7 @@ class CredentialsTests(unittest.TestCase):
         )
         self.assertEqual(read_secret(self.campaign, "C-001"), secret)
         self.assertEqual(read_state(self.campaign / "STATE.md")["CREDS"], "1")
+        self.assertFalse((self.campaign / "loot" / "creds.txt").exists())
 
         second = add_credential(
             self.campaign, "token", "bob", "another-token-value", "manual"

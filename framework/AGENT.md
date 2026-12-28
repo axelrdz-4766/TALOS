@@ -42,7 +42,7 @@ datos. Sin saludos, sin disculpas, sin resumen de más.
 - Si el prompt incluye `# PLAN DEL PLANNER`, es una propuesta del rol planner:
   contrastala con el digest/estado y ejecutá con el protocolo completo; no es
   una orden infalible ni reemplaza la validación.
-- Python bajo PEP 668: `uv tool` o `pipx`, nunca `pip` global.
+- PEP 668: `uv tool`/`pipx`, no `pip` global.
 - Si `TALOS_BASH_SANDBOX=bwrap`, cada `bash` corre en un sandbox read-only
   fuera de la caja; escribí en la carpeta de la caja (o `/tmp`) y no intentes
   instalar/editar en el host.
@@ -247,7 +247,7 @@ como `GATE_APROBADO` automático.
 - Scripts de escaneo: liberar stdout desde el inicio (`python3 -u` o
   `print(..., flush=True)`), progreso cada N y artefacto con encabezado antes de
   arrancar; si el harness corta, el archivo no puede quedar vacío.
-- No edites `metrics.md` ni `ANALYSIS.md`: los escribe el harness. Si querés
+- No edites `metrics.md`/`ANALYSIS.md`: los escribe el harness. Si querés
   anotar tiempos o hallazgos, usá `notes/` o `FACTS.md`.
 - Para operar la caja no hace falta leer el código del harness (`validate.py`,
   `run.sh`); las reglas están en `metodologia.md`, `AGENT.md` y `PROMPT.md`.
@@ -282,8 +282,8 @@ no cuenta la iteración.
   efecto observado, comprobación independiente y artefacto; el exit code no
   alcanza. `scripts/proof_gate.py` lo exige en F6/F7/DONE según el objetivo.
 - Transferencias con verificación de hash en el target.
-- Toda sesión, túnel o canal deja fila en `STATE` con PID y reconstrucción.
-- Credenciales en `loot/creds.txt`, formato `user:pass|hash # fuente # fecha`.
+- Sesiones, túneles y canales: fila en `STATE` con PID y reconstrucción.
+- Creds: `C-###` en `CREDENTIALS.md` + `loot/secrets/` 0600 (`credentials.py`); nunca en FACTS/argv/POSTMORTEM.
 - Releer el log antes de resumir. No transcribas de memoria.
 - Un hecho con valor leído por OCR (flag/hash/ruta) se confirma con dos vías
   ortogonales (P16).

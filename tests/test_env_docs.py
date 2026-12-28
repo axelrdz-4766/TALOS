@@ -123,6 +123,17 @@ class EnvDocsTests(unittest.TestCase):
         self.assertIn("metrics_close.py", text)
         self.assertIn("campaign_batch.py", text)
 
+    def test_agent_points_to_credentials_ledger(self) -> None:
+        agent = (REPO / "framework" / "AGENT.md").read_text(encoding="utf-8")
+        self.assertIn("CREDENTIALS.md", agent)
+        self.assertIn("loot/secrets/", agent)
+        self.assertNotIn("loot/creds.txt", agent)
+        metodologia = (REPO / "framework" / "metodologia.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("loot/creds.txt` es", metodologia)
+        self.assertIn("formato legacy de solo lectura", metodologia)
+
     def test_new_knobs_documented_and_single_assignment(self) -> None:
         pairs = parse_example()
         for key, expected in EXPECTED_NEW_KNOBS.items():

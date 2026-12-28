@@ -447,7 +447,8 @@ escrito con `O_NOFOLLOW` (`scripts/credentials.py add --from-file ...` o
 guardia anti-lockout por `(principal, service)` con
 `TALOS_CRED_MIN_INTERVAL`, `TALOS_CRED_FAIL_PAUSE` y `TALOS_CRED_PAUSE_S`
 (`logs/cred-attempts.json`), y `validate.py` valida la tabla cuando existe.
-No versionees `loot/secrets/` ni `CREDENTIALS.md` con secretos.
+`loot/creds.txt` es el formato legacy de solo lectura; no se crea en campañas
+nuevas. No versionees `loot/secrets/` ni `CREDENTIALS.md` con secretos.
 
 `scripts/cred_test.py` prueba credenciales de forma segura: SSH sin password en
 argv mediante `askpass` y sin ssh-agent del host, HTTP con control negativo y
