@@ -123,9 +123,23 @@ def _metrics_flag_count(text: str) -> int | None:
 def _postmortem_says_no_flags(text: str) -> bool:
     lines = section_lines(text, "## 1. Resultado") or text.splitlines()
     for line in lines:
-        if not re.search(r"\bflags?\b", line, re.I):
+        match = re.search(
+            r"\bflags?\s*(?:obtenid[oa]s?\s*)?:\s*(.+)$", line, re.I
+        )
+        if match:
+            value = match.group(1).strip()
+            if re.match(
+                r"(?:ningun[ao]s?|0\b|sin\b|no\s+se\b|no\s+obten)",
+                value,
+                re.I,
+            ):
+                return True
             continue
-        if FLAGS_NONE_RE.search(line):
+        if re.search(
+            r"\b(?:no\s+se\s+obtuvo|no\s+obtenid[oa]s?|sin)\s+flags?\b",
+            line,
+            re.I,
+        ):
             return True
     return False
 

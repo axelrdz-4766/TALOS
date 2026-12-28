@@ -179,6 +179,17 @@ class CloseCheckTests(unittest.TestCase):
         proc = self.run_check()
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
+    def test_negating_root_does_not_hide_user_flag(self) -> None:
+        (self.root / "loot").mkdir(exist_ok=True)
+        (self.root / "loot" / "user.txt").write_text("flag-user\n", encoding="utf-8")
+        post = POSTMORTEM.replace(
+            "- Estado final: DONE\n",
+            "- Estado final: DONE\n- Flags obtenidas: 1 (user.txt); no se obtuvo root\n",
+        )
+        (self.root / "POSTMORTEM.md").write_text(post, encoding="utf-8")
+        proc = self.run_check()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
     def test_ignore_status_checks_documents_on_running_campaign(self) -> None:
         make_campaign(self.root, status="RUNNING")
         (self.root / "POSTMORTEM.md").write_text(
