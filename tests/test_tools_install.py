@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -115,7 +116,7 @@ class ToolsInstallTests(unittest.TestCase):
             after = sorted(item.name for item in root.iterdir())
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
-        for key in ("core", "tools", "landlock_abi", "advisory"):
+        for key in ("core", "tools", "md4", "wrappers", "landlock_abi", "advisory"):
             self.assertIn(key, payload)
         for key in ("ghidra", "browser_pw", "katana", "httpx_pd"):
             self.assertIn(key, payload["tools"])
@@ -124,6 +125,53 @@ class ToolsInstallTests(unittest.TestCase):
         self.assertIn("python3", payload["core"])
         self.assertIsInstance(payload["core"]["python3"]["min_ok"], bool)
         self.assertIsInstance(payload["advisory"], list)
+        for key in (
+            "ok",
+            "active",
+            "available_via_config",
+            "method",
+            "config",
+            "config_exists",
+            "export_command",
+            "detail",
+        ):
+            self.assertIn(key, payload["md4"])
+        self.assertTrue(
+            payload["md4"]["config"].endswith("config/openssl-legacy.cnf")
+        )
+        self.assertTrue(payload["md4"]["config_exists"])
+        self.assertIn("nxc", payload["wrappers"])
+        self.assertIn("ldapdomaindump", payload["wrappers"])
+        self.assertIn("starts", payload["wrappers"]["nxc"])
+
+    def test_legacy_config_enables_md4_when_provider_exists(self) -> None:
+        if not shutil.which("openssl"):
+            self.skipTest("requiere el binario openssl")
+        probe = subprocess.run(
+            ["openssl", "list", "-providers", "-provider", "legacy"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if probe.returncode != 0 or "legacy" not in probe.stdout.lower():
+            self.skipTest("el sistema no trae el proveedor legacy de OpenSSL")
+        env = {
+            **os.environ,
+            "OPENSSL_CONF": str(REPO / "config" / "openssl-legacy.cnf"),
+        }
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import hashlib; print(hashlib.new('md4', b'abc').hexdigest())",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(len(proc.stdout.strip()), 32)
 
     def test_ad_pack_dry_run_and_fallback_detection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

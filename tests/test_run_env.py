@@ -35,6 +35,9 @@ if [ "${1:-}" = "auth" ] && [ "${2:-}" = "print-api-key" ]; then
 fi
 if [ "${1:-}" = "--mode" ] && [ "${2:-}" = "json" ]; then
   printf '%s' "${TALOS_API_KEY:-}" > "${FAKE_KEY_OUT:?}"
+  if [ -n "${FAKE_OPENSSL_OUT:-}" ]; then
+    printf '%s' "${OPENSSL_CONF:-}" > "$FAKE_OPENSSL_OUT"
+  fi
 fi
 exit 0
 """
@@ -64,6 +67,7 @@ class RunCredentialTests(unittest.TestCase):
         env_key: str,
         pi_key: str | None = None,
         declare_in_models: bool = True,
+        openssl_conf: str | None = None,
     ) -> dict[str, object]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -93,6 +97,7 @@ class RunCredentialTests(unittest.TestCase):
             fake_pi.write_text(FAKE_PI, encoding="utf-8")
             fake_pi.chmod(fake_pi.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
             key_out = root / "used-key"
+            openssl_out = root / "used-openssl-conf"
 
             env = {
                 **os.environ,
@@ -103,12 +108,16 @@ class RunCredentialTests(unittest.TestCase):
                 "PI_MODEL": "model-x",
                 "TALOS_API_KEY": env_key,
                 "FAKE_KEY_OUT": str(key_out),
+                "FAKE_OPENSSL_OUT": str(openssl_out),
                 "NO_COLOR": "1",
                 "MAX_ITERS": "1",
                 "TALOS_NO_PROGRESS_WARN": "99",
                 "TALOS_NO_PROGRESS_BLOCK": "99",
                 "TALOS_FAMILY_FAILS": "99",
             }
+            env.pop("OPENSSL_CONF", None)
+            if openssl_conf is not None:
+                env["OPENSSL_CONF"] = openssl_conf
             if pi_key is None:
                 env.pop("FAKE_PI_KEY", None)
             else:
@@ -141,6 +150,16 @@ class RunCredentialTests(unittest.TestCase):
                 "stdout": proc.stdout,
                 "stderr": proc.stderr,
                 "used_key": key_out.read_text(encoding="utf-8") if key_out.exists() else None,
+                "openssl_conf": (
+                    openssl_out.read_text(encoding="utf-8")
+                    if openssl_out.exists()
+                    else None
+                ),
+                "openssl_conf_exists": (
+                    Path(openssl_out.read_text(encoding="utf-8")).is_file()
+                    if openssl_out.exists()
+                    else False
+                ),
                 "runmeta": (
                     (campaign / "RUNMETA.md").read_text(encoding="utf-8")
                     if (campaign / "RUNMETA.md").exists()
@@ -173,6 +192,27 @@ class RunCredentialTests(unittest.TestCase):
         self.assertEqual(result["rc"], 1, result["stdout"])
         self.assertIn("Pi resolverá una credencial distinta", str(result["stderr"]))
         self.assertIsNone(result["used_key"])
+
+    def test_run_exports_legacy_openssl_config_by_default(self) -> None:
+        result = self._run_case(harness_key=None, env_key="key-from-shell")
+        self.assertEqual(result["rc"], 0, result["stderr"])
+        self.assertTrue(
+            str(result["openssl_conf"]).endswith(
+                "/config/openssl-legacy.cnf"
+            ),
+            result["openssl_conf"],
+        )
+        self.assertTrue(result["openssl_conf_exists"])
+
+    def test_run_preserves_operator_openssl_conf(self) -> None:
+        custom = "/tmp/talos-operator-openssl.cnf"
+        result = self._run_case(
+            harness_key=None,
+            env_key="key-from-shell",
+            openssl_conf=custom,
+        )
+        self.assertEqual(result["rc"], 0, result["stderr"])
+        self.assertEqual(result["openssl_conf"], custom)
 
 
 if __name__ == "__main__":

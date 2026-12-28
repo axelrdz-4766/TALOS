@@ -110,6 +110,26 @@ python3 scripts/tools_doctor.py            # o --json
 `tools_doctor.py` reporta requisitos core, herramientas presentes/ausentes,
 Landlock y avisos; las ausencias opcionales no hacen fallar el doctor.
 
+### OpenSSL legacy y MD4 (Python 3.14)
+
+Con Python 3.14/OpenSSL 3.x, `hashlib.new("md4")` puede fallar aunque haya
+`legacy.so`; eso rompe NTLM y wrappers AD como `ldapdomaindump`, `dacledit.py`,
+Impacket o Certipy. TALOS incluye `config/openssl-legacy.cnf`, que activa los
+proveedores `default` y `legacy`. `run.sh` lo exporta como `OPENSSL_CONF` para
+sus procesos hijos sin pisar un `OPENSSL_CONF` definido por el operador.
+`tools_doctor.py` hace una prueba funcional de MD4 e informa la ruta y el
+comando exacto. Fuera del harness:
+
+```bash
+export OPENSSL_CONF="$PWD/config/openssl-legacy.cnf"
+python3 -c "import hashlib; print(hashlib.new('md4').hexdigest())"
+```
+
+El proveedor legacy solo se usa para NTLM/MD4 de las herramientas; no cambia
+la validación TLS ni los protocolos hacia el target. Si el sistema no trae
+`legacy`, el doctor lo avisa y podés usar un venv con un Python que conserve
+MD4.
+
 `scripts/browser_probe.py` mapea SPAs (`map`) y prueba XSS ejecutando JS real
 en Chromium (`xss-probe`, oráculo por diálogo real o variable `window` con
 nonce interno). Usa el intérprete de `TALOS_BROWSER_PYTHON` o el venv de

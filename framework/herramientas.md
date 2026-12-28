@@ -222,6 +222,12 @@ llevar `VER:`, `BASE:` o `CTRL:` según el activo.
 - JDWP se cubre con `jdb` + `jadx`/`jd-gui` para análisis estático.
 - Impacket de Arch puede no publicar entrypoints `impacket-*`; crear symlinks
   en un directorio del `PATH` si faltan.
+- Python 3.14/OpenSSL 3.x puede fallar con `unsupported hash type MD4` en
+  `ldapdomaindump`, `dacledit.py`, Certipy, BloodHound o Impacket. `run.sh`
+  exporta `OPENSSL_CONF="$TALOS_ROOT/config/openssl-legacy.cnf"` (si el
+  operador no lo define); el fichero activa `default` y `legacy`. Fuera del
+  harness ejecutá `export OPENSSL_CONF="$TALOS_ROOT/config/openssl-legacy.cnf"`
+  y verificá con `python3 scripts/tools_doctor.py` (sección `md4`).
 - Playbooks validados en `_playbooks/` (`recon.md`, `freepbx.md`, `printer-stack.md`, `edge-control-plane.md`, `packagekit.md`, `marimo.md`).
 
 ## Biblioteca Python `tools/taloslab` (solo stdlib)

@@ -104,6 +104,7 @@ CONFIG_VARS+=(TALOS_MODE)
 CONFIG_VARS+=(TALOS_JOBS_SUPERVISOR)
 CONFIG_VARS+=(TALOS_DECOY_GUARD TALOS_DECOY_STRICT_BLOCK)
 CONFIG_VARS+=(TALOS_PY_EXEC)
+CONFIG_VARS+=(OPENSSL_CONF)
 declare -A _env_was_set=() _env_old=()
 for v in "${CONFIG_VARS[@]}"; do
   if [ -v "$v" ]; then _env_was_set["$v"]=1; _env_old["$v"]="${!v}"; fi
@@ -262,6 +263,13 @@ export TALOS_FS_POLICY TALOS_EXTRA_READ_ROOTS
 export TALOS_DIGEST_MAX_CHARS
 export TALOS_ITER_TIMEOUT="$ITER_TIMEOUT"
 export TALOS_ROOT="$REPO_ROOT"
+
+# Python/OpenSSL 3.x sin MD4 rompe Impacket, Certipy, ldapdomaindump y
+# bloodhound-python. El proveedor legacy queda acotado a los hijos de TALOS;
+# si el operador ya definió OPENSSL_CONF, se respeta.
+if [ -z "${OPENSSL_CONF:-}" ] && [ -f "$REPO_ROOT/config/openssl-legacy.cnf" ]; then
+  export OPENSSL_CONF="$REPO_ROOT/config/openssl-legacy.cnf"
+fi
 
 case "$TALOS_PLANNER_WORKER" in
   1|true|TRUE|yes|YES|on|ON) PLANNER_WORKER_ENABLED=1 ;;

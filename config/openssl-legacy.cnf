@@ -1,0 +1,16 @@
+# Carga el proveedor legacy de OpenSSL solo para procesos hijos de TALOS.
+# Lo necesitan NTLM/MD4 y parte del stack AD (Impacket, Certipy, BloodHound).
+openssl_conf = openssl_init
+
+[openssl_init]
+providers = provider_sect
+
+[provider_sect]
+default = default_sect
+legacy = legacy_sect
+
+[default_sect]
+activate = 1
+
+[legacy_sect]
+activate = 1
