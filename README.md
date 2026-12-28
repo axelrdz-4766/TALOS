@@ -736,6 +736,25 @@ threshold > 0 salvo `--i-accept-manual-lockout-risk` explícito. Para AD
 autenticado preferí Kerberos cache (`KRB5CCNAME` + `-k`); nunca escribas
 contraseñas en `FACTS.md` (referenciá `C-###`).
 
+### Pack Windows/RDP sin GUI (`--pack win`)
+
+`scripts/install-tools.sh --pack win` suma NetExec, Evil-WinRM, kerbrute y el
+pack AD, y enlaza los binarios X/FreeRDP ya extraídos en
+`~/.local/opt/usr/bin` con su `LD_LIBRARY_PATH`. Con `--system` instala
+`xfreerdp`, `Xvfb`, `xdotool` y el resto de dependencias de GUI.
+
+Para una caja Windows no hace falta abrir una ventana: `nxc rdp <ip> -u ... -p
+... --screenshot` autentica y captura el framebuffer; `-x cmd` y `-X
+"PowerShell"` ejecutan comandos y recuperan salida con el cliente RDP de
+NetExec. `xfreerdp`/`Xvfb` quedan como último recurso para kioscos o
+aplicaciones nativas; si se usan, la salida se lee por disco compartido o
+fichero, no por OCR. El detalle está en `framework/playbooks/windows-ad.md` y
+`metodologia.md` (P17/P17b).
+
+`tools/argv-secret` completa F6 en Linux: muestrea `/proc/*/cmdline` durante
+la ventana de un timer root y captura contraseñas en argv (CWE-214), con
+stdout redactado y fichero 0600.
+
 ### Aislamiento de red opt-in (`egress_proxy.py`)
 
 Para hard scoping local (no redes externas tipo VPN) `egress_proxy.py exec
@@ -859,6 +878,8 @@ disciplina del operador.
   de ideas de ARTEX adaptadas a TALOS y metodología de recon v2.
 - [`docs/plan-recon-evidencia.md`](docs/plan-recon-evidencia.md): plan R/E para
   recon sin pistas, auto-scope de vhosts, evidencia HTTP y verificación.
+- [`docs/nota-ofensiva-2026-12.md`](docs/nota-ofensiva-2026-12.md): auditoría
+  de la corrida `stream`, lectura de ARTEX/Lazarus y palancas Windows/AD.
 
 ## Estructura
 

@@ -211,6 +211,7 @@ como `GATE_APROBADO` automático.
    un playbook por VERIFIED, leé solo ese (p. ej. `x11-pivot.md` solo con activo
    gráfico X11). Antes de exploits D-Bus/servicios/kernel sin precondición
    confirmada, aplicá el barrido Source-first F6 de `metodologia.md`.
+   En Windows, RDP primero con `nxc rdp` headless; en F6, `tools/argv-secret`.
 - Si una hipótesis `prioridad: 1` de `HYPOTHESES.md` sigue `NUEVA` con
   `# HIPÓTESIS PRIORITARIA SIN PROBAR` en el prompt, promoverla o cerrar solo su
   prerequisito citado (R5); no abrir otro barrido lateral.

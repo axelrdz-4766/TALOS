@@ -40,6 +40,19 @@ D-Bus, no instala ni reinicia nada; si falta una herramienta lo marca como
    sobre un kernel exploit condicionado a un módulo ausente.
 6. **Sockets root:** `/run`, `/proc/net/unix`, `ss -xlpn`.
 
+## Segunda pasada: procesos periódicos, argv y scripts root
+
+- Un `ps` único no alcanza para un timer (`Type=oneshot` cada 1-2 min). Muestrear
+  `/proc/*/cmdline` durante la ventana:
+  `tools/argv-secret --seconds 140 --interval 0.02` (stdout redactado, argv
+  crudo en fichero 0600).
+- Si un unit root ejecuta un intérprete/CLI con `--password`/`-p`, la
+  credencial queda en argv (CWE-214). Probarla después contra el servicio que
+  corresponda, sin volver a exponerla en el log.
+- Revisar `ExecStart`, `WorkingDirectory` y permisos de los scripts que invoca
+  un unit root: un formatter/script en un directorio escribible por el usuario
+  del servicio suele ser la escalada real, antes que SUID o kernel.
+
 ## Registro obligatorio
 
 Registrá un hecho VERIFIED:

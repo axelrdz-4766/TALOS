@@ -15,7 +15,7 @@ binarios de terceros; cada analista instala lo que su distribución permita.
 | Web | `ffuf`, `feroxbuster`, `gobuster`, `httpx`, `nuclei`, `sqlmap` |
 | SMB / AD | `nxc` (NetExec), `impacket-*`, `kerbrute`, `smbclient`, `rpcclient`, `ldapsearch` |
 | Shells / túneles | `nc`/`ncat`, `socat`, `chisel`, `ligolo-ng`, `ssh`, `sshpass`, `proxychains4`, `pwncat-cs` |
-| Windows remoto | `evil-winrm`, `xfreerdp3`/`rdesktop` (+ `Xvfb`, `xdotool`, `xclip`, `scrot`), `mingw-w64` |
+| Windows remoto | `nxc rdp` (CLI headless), `nxc winrm`, `evil-winrm`, `impacket-*`, `xfreerdp3`/`rdesktop` opcionales para GUI (+ `Xvfb`, `xdotool`, `xclip`), `mingw-w64` |
 | Privesc / hashes | `hashcat`, `john`, `searchsploit` |
 | Análisis | `strings`, `readelf`, `objdump`, `gdb`, `jadx`, `jdb` |
 
@@ -23,6 +23,21 @@ Los scripts propios del repo viven en `tools/` (recon rápido, kit de
 recolección, `rdp-type`, `probe-egress.ps1`, `binder.py`/`bcli.py`,
 `ssh-retry`). Wordlists: variable `WORDLISTS` (por defecto
 `~/wordlists/seclists`).
+
+Para Windows/AD, el pack `win` instala en user-space Impacket, NetExec,
+Evil-WinRM, certipy, BloodHound, ldapdomaindump y kerbrute, y (con
+`--system`) las dependencias de X/RDP. NetExec RDP no necesita X: autentica,
+saca captura y ejecuta comandos con `nxc rdp --screenshot`, `-x` y `-X`.
+
+```bash
+scripts/install-tools.sh --pack win            # CLI para Windows/AD
+scripts/install-tools.sh --pack win --system   # + xfreerdp/Xvfb/xdotool
+```
+
+`tools/argv-secret` muestrea `/proc/*/cmdline` y reporta contraseñas en argv
+de procesos (típicamente timers root con `--password`). Por defecto redacta el
+stdout y guarda el argv crudo en un fichero 0600; usar `--seconds` para cubrir
+la ventana del timer.
 
 `$TALOS_ROOT/tools/edge-probe <base-url> [--timeout S]` prueba el catálogo curado
 `framework/recon/control-plane.tsv` (incluye `/status`, `/nginx_status`,

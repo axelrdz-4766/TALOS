@@ -214,10 +214,22 @@ archivo + md5 del archivo). Una sola captura no basta: el OCR confunde `f` con
 `1`, `0` con `O`. La vía que no pase por OCR manda.
 
 ### P17. Escalera de adquisición de shell Windows
-Orden por coste/rollback: 1) WinRM; 2) SMB/WMI si el puerto existe; 3) RDP con
-`/shell:cmd.exe`; 4) RDP GUI + escape de quiosco; 5) RDP GUI + diálogo de
-archivo (`Ctrl+O` → `cmd.exe`). Se anota el peldaño usado; no se repite uno
-fallido sin cambiar de parámetro.
+Orden por coste/rollback: 1) WinRM (`nxc winrm`, `evil-winrm`); 2) SMB/WMI
+(`nxc smb -x/-X`, `wmiexec.py`, `psexec.py`); 3) RDP **headless** con
+`nxc rdp` (`-x`/`-X`, `--screenshot`); 4) app publicada de RDP; 5) sesión RDP
+interactiva con escape de quiosco/diálogo de archivo. Se anota el peldaño
+usado; no se repite uno fallido sin cambiar de parámetro. Un rechazo de un
+servicio no invalida la credencial (P15).
+
+### P17b. RDP sin GUI: CLI primero
+La sesión RDP no exige abrir una ventana X. `nxc rdp <ip> -u <user> -p <pw>
+--screenshot` autentica y captura el framebuffer; `-x cmd` y `-X "PowerShell"`
+ejecutan y recuperan salida con el cliente RDP de NetExec. Probar eso antes
+de `xfreerdp`. Si de verdad hace falta GUI (kiosco, app nativa), usar
+`Xvfb`/`xvfb-run` con `xfreerdp` y redirección de disco (`/drive:talos,<dir>`);
+la salida se lee del recurso compartido (`\\tsclient\talos`), no por OCR.
+`tools/rdp-type` queda como último recurso cuando el canal de ficheros no
+existe. No abrir una GUI sin plan de lectura de salida.
 
 ### P18. Escalera de barrido de puertos
 No se lanza el full 1-65535 de entrada. En el target externo: primero top-1000
@@ -244,6 +256,22 @@ Un hecho VERIFIED que afirma acceso, foothold, root/SYSTEM o flag lleva
 Un `rc=0` o un 200 sin efecto no son éxito. En F6/F7/DONE
 `scripts/proof_gate.py` exige esa prueba; el gate no reemplaza la revisión
 humana/agente, pero impide cerrar sin evidencia verificable.
+
+### P21. Pipeline asíncrono: validar río abajo y leer el almacén
+Si la ingesta responde 202 y dice que valida después, la primitiva no está
+muerta: el parser/validador es otro proceso. Enviar un payload diferencial,
+esperar el ciclo del consumidor y leer el almacén o la cola de salida (tabla,
+topic, fichero). No gastar más de dos intentos adivinando protocolos en un
+puerto que cierra sin banner: suele ser un listener local-only; buscar el
+vhost o el proceso dueño.
+
+### P22. Secretos en argv de procesos periódicos
+Un unit root que ejecuta `cli --user X --password Y` en un timer filtra la
+credencial por `/proc/<pid>/cmdline` (CWE-214). No alcanza con un `ps` único:
+muestrear con `tools/argv-secret --seconds <ventana> --interval 0.02` (o
+polling equivalente), conservar el argv crudo en un fichero 0600 y usarlo en
+un paso posterior. El stdout del sampler redacta; el secreto no vuelve a
+aparecer en el log del agente.
 
 ## Validación de precondiciones (la hace el harness)
 `scripts/validate.py` rechaza la ejecución cuando:
