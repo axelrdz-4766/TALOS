@@ -745,6 +745,11 @@ disco.
   `TARGET.md`. Para corpus masivos
   reportá muestreo reproducible (`cred_test.py sample`) con `muestra_n`,
   `validos_k` y `seed`, sin extrapolar al 100 %.
+- **Spray acotado, no ad-hoc:** para una lista corta contra un usuario/servicio
+  usá `cred_spray.py` (un intento por `nxc`, clasificación real, checkpoint y
+  redacción); no escribas scripts que impriman contraseñas ni traduzcas un
+  error de transporte a `AUTH_FAIL`. El tope de 20 intentos exige gate; un
+  `TRANSPORT_ERROR` no avanza el índice ni crea un hecho.
 - **Anti-sobrecompromiso en cracking y vectores repetidos:** con `hashcat`/`john`
   no repitas el mismo diccionario/configuración y no encadenes más de **3
   intentos de crack distintos** en la misma familia sin un hecho nuevo que

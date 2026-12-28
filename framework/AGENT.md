@@ -167,7 +167,7 @@ Obligatorios siempre, aunque `AUTONOMY` sea `high`:
 - subir o ejecutar binario en el target
 - escribir, modificar o borrar archivos del target
 - reiniciar servicio
-- spray de credenciales > 20 intentos
+- spray de credenciales > 20 intentos (usar `cred_spray.py`)
 - kernel exploit o exploit con reinicio
 - cualquier host fuera de `TARGET.md`
 
@@ -247,7 +247,7 @@ como `GATE_APROBADO` automático.
 - Scripts de escaneo: liberar stdout desde el inicio (`python3 -u` o
   `print(..., flush=True)`), progreso cada N y artefacto con encabezado antes de
   arrancar; si el harness corta, el archivo no puede quedar vacío.
-- No edites `metrics.md`/`ANALYSIS.md`: los escribe el harness. Si querés
+- No edites metrics/ANALYSIS: los escribe el harness. Si querés
   anotar tiempos o hallazgos, usá `notes/` o `FACTS.md`.
 - Para operar la caja no hace falta leer el código del harness (`validate.py`,
   `run.sh`); las reglas están en `metodologia.md`, `AGENT.md` y `PROMPT.md`.
@@ -284,12 +284,12 @@ no cuenta la iteración.
 - Transferencias con verificación de hash en el target.
 - Sesiones, túneles y canales: fila en `STATE` con PID y reconstrucción.
 - Creds: `C-###` en `CREDENTIALS.md` + `loot/secrets/` 0600 (`credentials.py`); nunca en FACTS/argv/POSTMORTEM.
-- Releer el log antes de resumir. No transcribas de memoria.
+- Releé el log antes de resumir; no de memoria.
 - Un hecho con valor leído por OCR (flag/hash/ruta) se confirma con dos vías
   ortogonales (P16).
 
 ## Herramientas
-Usá lo instalado. No instales nada sin anotarlo en `herramientas.md` y avisar.
+Usá lo instalado; no instales sin anotarlo en `herramientas.md` y avisar.
 Si una herramienta falla, leé el error; no la reinstales.
 
 Para recordar lo ya probado sin releer todo el JSONL:

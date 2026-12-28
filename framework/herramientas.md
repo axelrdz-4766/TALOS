@@ -276,6 +276,13 @@ print(r["status"], r["ok"], r["evidence_record"])
 - Códigos: `0` verificada, `1` rechazada o inconclusa, `2` argumento/credencial
   inválida, `3` pausa anti-lockout, `4` fuera de alcance, `5` herramienta
   ausente. Los resultados quedan sin secreto en `logs/cred-test.jsonl`.
+- Para una lista acotada contra un usuario/servicio usá
+  `python3 scripts/cred_spray.py --campaign . --service ldap://host --user USUARIO --password-file notes/candidates.txt`.
+  Clasifica `AUTH_OK`/`AUTH_FAIL`/`ACCOUNT_LOCKED`/`TRANSPORT_ERROR`/`PROTOCOL_ERROR`,
+  escribe el checkpoint `logs/cred-spray-state.json`, admite `--resume`, impide
+  más de 20 intentos sin gate y no imprime la contraseña. Un `AUTH_OK` se guarda
+  como `C-###`; un error de transporte no avanza el índice ni crea un hecho de
+  auth fallida.
 
 ## Transferencia RDP headless (`tools/rdp-push`)
 

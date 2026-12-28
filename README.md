@@ -458,6 +458,30 @@ redacción de logs (`logs/cred-test.jsonl`), y pausa anti-lockout
 `scripts/credentials.py can-try` centraliza el guardia por
 `(principal, service)`.
 
+#### Spray acotado (`scripts/cred_spray.py`)
+
+Para probar una lista corta contra un usuario y servicio, usá el ejecutor
+clasificado en vez de scripts ad-hoc:
+
+```bash
+python3 scripts/cred_spray.py --campaign . \
+  --service ldap://10.0.0.10 --user Administrator \
+  --password-file notes/candidates.txt --max-attempts 20 \
+  --max-network-errors 0
+```
+
+Cada intento invoca `nxc` una vez con la contraseña en un fichero temporal
+`0600` (nunca en `argv`), clasifica `AUTH_OK`, `AUTH_FAIL`, `ACCOUNT_LOCKED`,
+`TRANSPORT_ERROR` o `PROTOCOL_ERROR` y no imprime ni registra el secreto. El
+gate limita `--max-attempts` a 20; ampliarlo exige aprobación y el script no lo
+sube por su cuenta. `--max-network-errors` controla reintentos ante error de
+transporte sin avanzar el índice; `--resume` retoma desde
+`logs/cred-spray-state.json` (SHA-256 del fichero, índice y contador). Un
+`AUTH_OK` crea la referencia `C-###` en `CREDENTIALS.md` y el secreto en
+`loot/secrets/`; los demás resultados no crean hechos de autenticación.
+Códigos: `0` éxito, `2` lista o tope agotados, `3` lockout/transporte/protocolo,
+`4` fuera de alcance y `5` configuración o herramienta ausente.
+
 El **digest de contexto** incluye memoria por activo (IDs de hechos vinculados
 que pueden estar fuera de la ventana reciente), TDI por familia en
 `## FAMILIAS: INTENTOS Y DIFICULTAD (TDI)`, credenciales solo por ID sin
