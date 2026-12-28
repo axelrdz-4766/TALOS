@@ -522,6 +522,17 @@ class NxcCredTestTests(unittest.TestCase):
         self.assertEqual(len(attempts), 1)
         self.assertFalse(attempts[0]["ok"])
 
+    def test_ldap_auth_failure_without_status_word_is_classified(self) -> None:
+        result, _captured = self._mocked_nxc(
+            f"LDAP 127.0.0.1 389 HOST [-] CORP\\tester:{SECRET}",
+            rc=1,
+            scheme="ldap",
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["classification"], "auth_failed")
+        self.assertTrue(result["credential_failure"])
+        self.assertNotIn(SECRET, result["stdout"])
+
     def test_domain_and_local_auth_are_passed_without_argv_secret(self) -> None:
         result, captured = self._mocked_nxc(
             "[+] CORP\\tester STATUS_SUCCESS",

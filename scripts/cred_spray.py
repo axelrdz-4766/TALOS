@@ -312,7 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--domain", default=None)
     parser.add_argument("--local-auth", action="store_true", default=False)
     parser.add_argument("--port", type=int, default=None)
-    parser.add_argument("--timeout", type=float, default=15)
+    parser.add_argument("--timeout", type=float, default=30)
     parser.add_argument("--delay-ms", type=int, default=None)
     parser.add_argument("--resume", action="store_true", default=False)
     parser.add_argument("--json", action="store_true", dest="as_json")

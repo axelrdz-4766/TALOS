@@ -625,6 +625,8 @@ def classify_nxc_output(stdout: str, stderr: str) -> str:
         return "network_error"
     if "status_success" in text or re.search(r"\[\+\]", text):
         return "success"
+    if re.search(r"\[\-\]\s+\S+\\[^:\s]+:", text):
+        return "auth_failed"
     return "unknown"
 
 
