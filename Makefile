@@ -7,7 +7,7 @@ lint:
 	bash -n scripts/*.sh tools/*.sh tools/rdp-type
 	sh -n tools/f6-inventory
 	@if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error scripts/*.sh tools/*.sh tools/f6-inventory; else echo "shellcheck no instalado; se omite"; fi
-	python3 -m py_compile scripts/*.py tests/*.py tools/argv-secret tools/trace-search tools/edge-probe tools/http-record
+	python3 -m py_compile scripts/*.py tests/*.py tools/argv-secret tools/trace-search tools/edge-probe tools/http-record tools/rdp-push
 
 sanitize:
 	bash scripts/check-sanitized.sh

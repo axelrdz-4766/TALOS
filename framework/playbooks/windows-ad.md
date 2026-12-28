@@ -27,6 +27,9 @@
 - RDP headless: `nxc rdp <ip> -u <user> -p <pass-or-file> --screenshot`;
   ejecutar con `-x "cmd"` o `-X "Get-Process"` (NetExec usa su cliente RDP,
   no abre la GUI del escritorio).
+- Si el servidor tiene RDP pero no `\\tsclient` ni egress TCP, transferir con
+  `tools/rdp-push` (chunks base64 por `nxc rdp -X`, `certutil`, SHA-256 y
+  limpieza) antes de abrir una GUI o gastar tiempo en OCR.
 - LDAP/Kerberos: `ldapsearch`, `nxc ldap`, `bloodhound-python`,
   `impacket-GetUserSPNs -request`, `impacket-GetNPUsers -no-pass`.
 - Ejecución: `impacket-psexec`, `impacket-wmiexec`, `impacket-atexec`,

@@ -228,8 +228,10 @@ ejecutan y recuperan salida con el cliente RDP de NetExec. Probar eso antes
 de `xfreerdp`. Si de verdad hace falta GUI (kiosco, app nativa), usar
 `Xvfb`/`xvfb-run` con `xfreerdp` y redirección de disco (`/drive:talos,<dir>`);
 la salida se lee del recurso compartido (`\\tsclient\talos`), no por OCR.
-`tools/rdp-type` queda como último recurso cuando el canal de ficheros no
-existe. No abrir una GUI sin plan de lectura de salida.
+Si el recurso compartido no existe, `tools/rdp-push` transfiere por el canal
+de comandos de `nxc rdp` con chunks base64, `certutil` y verificación SHA-256
+antes de mover el fichero; `tools/rdp-type` queda como último recurso. No
+abrir una GUI sin plan de lectura de salida.
 
 ### P18. Escalera de barrido de puertos
 No se lanza el full 1-65535 de entrada. En el target externo: primero top-1000

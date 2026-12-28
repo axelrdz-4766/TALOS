@@ -20,7 +20,7 @@ binarios de terceros; cada analista instala lo que su distribución permita.
 | Análisis | `strings`, `readelf`, `objdump`, `gdb`, `jadx`, `jdb` |
 
 Los scripts propios del repo viven en `tools/` (recon rápido, kit de
-recolección, `rdp-type`, `probe-egress.ps1`, `binder.py`/`bcli.py`,
+recolección, `rdp-type`, `rdp-push`, `probe-egress.ps1`, `binder.py`/`bcli.py`,
 `ssh-retry`). Wordlists: variable `WORDLISTS` (por defecto
 `~/wordlists/seclists`).
 
@@ -268,6 +268,25 @@ print(r["status"], r["ok"], r["evidence_record"])
   inválida, `3` pausa anti-lockout, `4` fuera de alcance, `5` herramienta
   ausente. Los resultados quedan sin secreto en `logs/cred-test.jsonl`.
 
+## Transferencia RDP headless (`tools/rdp-push`)
+
+Cuando `\\tsclient` y el egress TCP están caídos, `tools/rdp-push` transfiere un
+fichero por el canal de comandos de `nxc rdp`:
+
+```bash
+"$TALOS_ROOT/tools/rdp-push" notas/payload.exe \
+  --host <IP> --user <usuario> --password-file loot/secrets/C-001 \
+  --remote 'C:\Users\Public\payload.exe'
+```
+
+Parte el base64 en chunks (`--chunk`, default 1000), escribe cada chunk con
+`Set-Content`/`Add-Content` vía `-X`, decodifica con `certutil`, exige el
+SHA-256 esperado y solo entonces mueve el fichero al destino. Borra
+`.b64`/`.bin` temporales salvo `--keep-temp`; `--dry-run` no ejecuta `nxc`. El
+fichero de contraseña debe ser `0600`, no viaja en `argv` y la salida no lo
+imprime. Con `--campaign` valida el host contra `TARGET.md`; si falta, usa el
+directorio actual cuando contiene `TARGET.md`.
+
 ## Verificadores deterministas `scripts/proof_check.py`
 
 - `python3 scripts/proof_check.py ssti --campaign <caja> --url http://<IP>/ --param q [--engine jinja2]`
@@ -289,6 +308,7 @@ print(r["status"], r["ok"], r["evidence_record"])
 | `re_decompile.py` | decompilación acotada con Ghidra y salida estructurada | `python3 "$TALOS_ROOT/scripts/re_decompile.py" --campaign . --file notes/binario` |
 | `browser_probe.py` | mapa HTTP y prueba XSS con artefactos E1 | `python3 "$TALOS_ROOT/scripts/browser_probe.py" map --campaign . --url http://<IP>/` |
 | `cred_test.py` | probar credenciales por referencia sin exponer secretos | `python3 "$TALOS_ROOT/scripts/cred_test.py" test --campaign . --id C-001 --service ssh://<IP>:22` |
+| `rdp-push` | transferir un fichero a Windows por RDP headless con verificación SHA-256 | `"$TALOS_ROOT/tools/rdp-push" archivo --host <IP> --user <usuario> --password-file loot/secrets/C-001 --remote 'C:\ruta\archivo'` |
 | `clean_room.py` | retest aislado con control negativo | `python3 "$TALOS_ROOT/scripts/clean_room.py" run --campaign . --spec notes/verify/spec.clean-room.json` |
 | `credentials.py` | alta/consulta de referencias y guardia anti-lockout | `python3 "$TALOS_ROOT/scripts/credentials.py" add --campaign . --from-file notes/secreto.txt --tipo password --principal usuario` |
 | `quarantine.py` | marcar/consultar artefactos sospechosos compartidos | `python3 "$TALOS_ROOT/scripts/quarantine.py" mark . notes/artefacto --reason "binario no confiable"` |

@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""Transfer a file to Windows through headless NetExec RDP commands.
+
+The local file is base64-encoded, written in small chunks through ``nxc rdp
+-X``, decoded with ``certutil`` on the target and SHA-256 verified before the
+final file is moved into place. Temporary remote files are removed unless
+``--keep-temp`` is used. The password is read by NetExec from a private file
+and never appears in argv or output.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+try:
+    from taloslab import scope as lab_scope
+except Exception:  # noqa: BLE001
+    lab_scope = None
+
+TOOL_VERSION = 1
+CHUNK_MIN = 4
+CHUNK_MAX = 4000
+DEFAULT_CHUNK = 1000
+DEFAULT_TIMEOUT = 60.0
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+class RdpPushError(RuntimeError):
+    pass
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def ps_quote(value: object) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def strip_ansi(value: str) -> str:
+    return ANSI_RE.sub("", value or "")
+
+
+def redact(value: object, secret: str) -> str:
+    text = "" if value is None else str(value)
+    if secret:
+        text = text.replace(secret, "***REDACTED***")
+    return text
+
+
+def positive_chunk(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("debe ser un entero") from exc
+    if number < CHUNK_MIN or number > CHUNK_MAX:
+        raise argparse.ArgumentTypeError(
+            f"chunk debe estar entre {CHUNK_MIN} y {CHUNK_MAX}"
+        )
+    return number
+
+
+def positive_timeout(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("debe ser un número") from exc
+    if number <= 0 or number != number:
+        raise argparse.ArgumentTypeError("debe ser > 0")
+    return number
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def base64_chunks(data: bytes, chunk_size: int) -> list[str]:
+    encoded = base64.b64encode(data).decode("ascii")
+    return [encoded[i : i + chunk_size] for i in range(0, len(encoded), chunk_size)]
+
+
+def remote_temp_paths(remote: str, data: bytes) -> tuple[str, str]:
+    token = hashlib.sha256(data + b"\0" + remote.encode("utf-8")).hexdigest()[:12]
+    base = f"{remote}.talos-{token}"
+    return f"{base}.b64", f"{base}.bin"
+
+
+def build_chunk_command(remote_b64: str, chunk: str, append: bool) -> str:
+    operation = "Add-Content" if append else "Set-Content"
+    return (
+        f"{operation} -Path {ps_quote(remote_b64)} -Value {ps_quote(chunk)} "
+        "-Encoding ASCII; Write-Output 'TALOS-CHUNK-OK'"
+    )
+
+
+def build_decode_verify_command(
+    remote_b64: str, remote_bin: str, expected_sha256: str
+) -> str:
+    source = ps_quote(remote_b64)
+    target = ps_quote(remote_bin)
+    expected = ps_quote(expected_sha256)
+    return (
+        f"certutil -decode {source} {target}; "
+        f"if (-not (Test-Path -LiteralPath {target})) "
+        "{ Write-Error 'TALOS-DECODE-FAILED'; exit 1 }; "
+        f"$h=(Get-FileHash -Algorithm SHA256 -LiteralPath {target}).Hash.ToLower(); "
+        f"if ($h -ne {expected}) "
+        "{ Write-Error 'TALOS-SHA256-MISMATCH'; exit 1 }; "
+        f"Write-Output 'TALOS-SHA256-OK {expected_sha256}'"
+    )
+
+
+def build_move_command(remote_bin: str, remote: str) -> str:
+    source = ps_quote(remote_bin)
+    destination = ps_quote(remote)
+    return (
+        f"Move-Item -Force -ErrorAction Stop -LiteralPath {source} "
+        f"-Destination {destination}; "
+        f"if (-not (Test-Path -LiteralPath {destination})) "
+        "{ Write-Error 'TALOS-MOVE-FAILED'; exit 1 }; "
+        "Write-Output 'TALOS-MOVE-OK'"
+    )
+
+
+def build_cleanup_command(paths: list[str]) -> str:
+    parts = [
+        f"Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath {ps_quote(path)}"
+        for path in paths
+    ]
+    parts.append("Write-Output 'TALOS-CLEANUP-OK'")
+    return "; ".join(parts)
+
+
+def read_password_file(path: Path) -> tuple[str, Path]:
+    resolved = Path(path).resolve()
+    try:
+        mode = stat.S_IMODE(resolved.stat().st_mode)
+    except OSError as exc:
+        raise RdpPushError(f"no se pudo leer password-file: {exc}") from exc
+    if not resolved.is_file():
+        raise RdpPushError("password-file no es un fichero regular")
+    if mode & 0o077:
+        raise RdpPushError(
+            f"password-file debe ser 0600 (modo actual {oct(mode)})"
+        )
+    try:
+        text = resolved.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RdpPushError(f"no se pudo leer password-file: {exc}") from exc
+    lines = [line for line in text.splitlines() if line != ""]
+    if not lines:
+        raise RdpPushError("password-file está vacío")
+    if len(lines) > 1:
+        raise RdpPushError("password-file debe contener una sola credencial")
+    return lines[0], resolved
+
+
+def run_nxc_ps(
+    nxc_path: str,
+    host: str,
+    user: str,
+    password_file: Path,
+    domain: str | None,
+    local_auth: bool,
+    command: str,
+    timeout: float,
+    env: dict[str, str],
+) -> dict:
+    argv = [
+        nxc_path,
+        "rdp",
+        host,
+        "-u",
+        user,
+        "-p",
+        str(password_file),
+        "--no-progress",
+        "-X",
+        command,
+    ]
+    if local_auth:
+        argv.append("--local-auth")
+    elif domain:
+        argv += ["-d", str(domain)]
+    try:
+        completed = subprocess.run(
+            argv,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            start_new_session=True,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "rc": 124,
+            "stdout": "",
+            "stderr": "timeout",
+            "timed_out": True,
+        }
+    except FileNotFoundError:
+        return {
+            "ok": False,
+            "rc": 127,
+            "stdout": "",
+            "stderr": "missing_tool",
+            "missing_tool": True,
+        }
+    return {
+        "ok": completed.returncode == 0,
+        "rc": completed.returncode,
+        "stdout": completed.stdout or "",
+        "stderr": completed.stderr or "",
+        "timed_out": False,
+    }
+
+
+def _clean_env() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key
+        not in {
+            "SSH_AUTH_SOCK",
+            "TOKEN",
+            "PASSWORD",
+        }
+        and not key.endswith(
+            ("_API_KEY", "_API_TOKEN", "_ACCESS_TOKEN", "_AUTH_TOKEN", "_SECRET_KEY")
+        )
+    }
+
+
+def _scope_check(campaign: Path | None, host: str) -> tuple[bool, str]:
+    if campaign is None or lab_scope is None:
+        return True, "sin campaña para validar scope"
+    return lab_scope.check_host(host, campaign=campaign, resolve_dns=True)
+
+
+def _call(
+    result: dict,
+    marker: str,
+    secret: str,
+) -> tuple[bool, str]:
+    stdout = redact(result.get("stdout", ""), secret)
+    stderr = redact(result.get("stderr", ""), secret)
+    output = strip_ansi(stdout + "\n" + stderr)
+    if result.get("missing_tool"):
+        return False, "missing_tool"
+    if result.get("timed_out"):
+        return False, "timeout"
+    if not result.get("ok"):
+        return False, f"nxc rc={result.get('rc')}: {stderr[:200]}"
+    if marker not in output:
+        return False, f"marcador {marker} ausente: {stdout[:200]}"
+    return True, ""
+
+
+def transfer(
+    local: Path,
+    remote: str,
+    host: str,
+    user: str,
+    password_file: Path,
+    domain: str | None,
+    local_auth: bool,
+    chunk_size: int,
+    timeout: float,
+    keep_temp: bool,
+    dry_run: bool,
+    campaign: Path | None,
+) -> tuple[int, dict]:
+    if not remote or not remote.strip():
+        raise RdpPushError("--remote vacío")
+    source = Path(local).resolve()
+    if not source.is_file():
+        raise RdpPushError(f"no existe el fichero local: {source}")
+    try:
+        data = source.read_bytes()
+    except OSError as exc:
+        raise RdpPushError(f"no se pudo leer {source}: {exc}") from exc
+    if not data:
+        raise RdpPushError("no se transfieren ficheros vacíos")
+    secret, password_path = read_password_file(password_file)
+    if campaign is not None:
+        allowed, reason = _scope_check(campaign, host)
+        if not allowed:
+            return 4, {
+                "ok": False,
+                "scope_blocked": True,
+                "error": "scope_blocked: " + reason,
+                "host": host,
+            }
+    expected = sha256_hex(data)
+    chunks = base64_chunks(data, chunk_size)
+    temp_b64, temp_bin = remote_temp_paths(remote, data)
+    base_result = {
+        "version": TOOL_VERSION,
+        "kind": "talos-rdp-push",
+        "generated_at": now_iso(),
+        "host": host,
+        "remote": remote,
+        "source": str(source),
+        "source_bytes": len(data),
+        "sha256": expected,
+        "chunks": len(chunks),
+        "chunk_size": chunk_size,
+        "temp_b64": temp_b64,
+        "temp_bin": temp_bin,
+        "keep_temp": bool(keep_temp),
+        "password_file": str(password_path),
+        "password_mode": "0600",
+    }
+    if dry_run:
+        base_result.update(
+            {
+                "ok": True,
+                "dry_run": True,
+                "commands": len(chunks) + (2 if keep_temp else 3),
+            }
+        )
+        return 0, base_result
+    nxc_path = shutil.which("nxc")
+    if not nxc_path:
+        return 5, {
+            "ok": False,
+            "missing_tool": True,
+            "tool": "nxc",
+            "error": "missing_tool",
+            "host": host,
+            "remote": remote,
+        }
+    env = _clean_env()
+    failure = ""
+    cleanup_ok: bool | None = None
+    cleanup_error = ""
+    try:
+        for index, chunk in enumerate(chunks, start=1):
+            command = build_chunk_command(temp_b64, chunk, append=index > 1)
+            print(
+                f"rdp-push: chunk {index}/{len(chunks)}",
+                file=sys.stderr,
+                flush=True,
+            )
+            response = run_nxc_ps(
+                nxc_path,
+                host,
+                user,
+                password_path,
+                domain,
+                local_auth,
+                command,
+                timeout,
+                env,
+            )
+            ok, why = _call(response, "TALOS-CHUNK-OK", secret)
+            if not ok:
+                failure = f"chunk {index}/{len(chunks)}: {why}"
+                if response.get("missing_tool"):
+                    return 5, {
+                        "ok": False,
+                        "missing_tool": True,
+                        "tool": "nxc",
+                        "error": "missing_tool",
+                        "host": host,
+                        "remote": remote,
+                    }
+                break
+        if not failure:
+            decode = run_nxc_ps(
+                nxc_path,
+                host,
+                user,
+                password_path,
+                domain,
+                local_auth,
+                build_decode_verify_command(temp_b64, temp_bin, expected),
+                timeout,
+                env,
+            )
+            ok, why = _call(decode, f"TALOS-SHA256-OK {expected}", secret)
+            if not ok:
+                failure = f"decode/verify: {why}"
+            else:
+                move = run_nxc_ps(
+                    nxc_path,
+                    host,
+                    user,
+                    password_path,
+                    domain,
+                    local_auth,
+                    build_move_command(temp_bin, remote),
+                    timeout,
+                    env,
+                )
+                ok, why = _call(move, "TALOS-MOVE-OK", secret)
+                if not ok:
+                    failure = f"move: {why}"
+    finally:
+        if not keep_temp:
+            cleanup = run_nxc_ps(
+                nxc_path,
+                host,
+                user,
+                password_path,
+                domain,
+                local_auth,
+                build_cleanup_command([temp_b64, temp_bin]),
+                timeout,
+                env,
+            )
+            cleanup_ok, cleanup_error = _call(cleanup, "TALOS-CLEANUP-OK", secret)
+    base_result.update(
+        {
+            "ok": not failure,
+            "completed_at": now_iso(),
+            "failure": failure,
+            "temp_removed": (not keep_temp and bool(cleanup_ok)),
+            "cleanup_ok": cleanup_ok,
+            "cleanup_error": cleanup_error,
+        }
+    )
+    if failure:
+        return 1, base_result
+    if cleanup_ok is False:
+        base_result["warning"] = "transferencia correcta, pero no se pudieron limpiar temporales"
+    return 0, base_result
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="rdp-push",
+        description=(
+            "Transfiere un fichero por RDP headless con NetExec, chunks base64 "
+            "y verificación SHA-256."
+        ),
+    )
+    parser.add_argument("local", help="fichero local a transferir")
+    parser.add_argument("--host", required=True, help="IP o host Windows")
+    parser.add_argument("--user", required=True, help="usuario RDP")
+    parser.add_argument(
+        "--password-file", required=True, help="fichero 0600 con la contraseña"
+    )
+    auth = parser.add_mutually_exclusive_group()
+    auth.add_argument("--domain", default=None, help="dominio AD")
+    auth.add_argument(
+        "--local-auth", action="store_true", default=False, dest="local_auth"
+    )
+    parser.add_argument("--remote", required=True, help="ruta Windows de destino")
+    parser.add_argument(
+        "--timeout",
+        type=positive_timeout,
+        default=DEFAULT_TIMEOUT,
+        help="timeout de cada llamada a nxc (default 60 s)",
+    )
+    parser.add_argument(
+        "--chunk",
+        type=positive_chunk,
+        default=DEFAULT_CHUNK,
+        help="caracteres base64 por chunk (default 1000)",
+    )
+    parser.add_argument(
+        "--keep-temp",
+        action="store_true",
+        default=False,
+        help="no borrar los ficheros temporales remotos",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="calcula el plan y no ejecuta nxc",
+    )
+    parser.add_argument(
+        "--campaign",
+        default=None,
+        help="campaña TALOS para validar host; si no se indica, usa cwd si tiene TARGET.md",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    campaign: Path | None = None
+    if args.campaign:
+        campaign = Path(args.campaign).resolve()
+    elif (Path.cwd() / "TARGET.md").is_file():
+        campaign = Path.cwd().resolve()
+    try:
+        code, result = transfer(
+            Path(args.local),
+            args.remote,
+            args.host,
+            args.user,
+            Path(args.password_file),
+            args.domain,
+            args.local_auth,
+            args.chunk,
+            args.timeout,
+            args.keep_temp,
+            args.dry_run,
+            campaign,
+        )
+    except RdpPushError as exc:
+        print(
+            json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+        )
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

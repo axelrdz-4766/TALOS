@@ -746,10 +746,13 @@ pack AD, y enlaza los binarios X/FreeRDP ya extraídos en
 Para una caja Windows no hace falta abrir una ventana: `nxc rdp <ip> -u ... -p
 ... --screenshot` autentica y captura el framebuffer; `-x cmd` y `-X
 "PowerShell"` ejecutan comandos y recuperan salida con el cliente RDP de
-NetExec. `xfreerdp`/`Xvfb` quedan como último recurso para kioscos o
-aplicaciones nativas; si se usan, la salida se lee por disco compartido o
-fichero, no por OCR. El detalle está en `framework/playbooks/windows-ad.md` y
-`metodologia.md` (P17/P17b).
+NetExec. Si `\\tsclient` y el egress TCP no están disponibles,
+`tools/rdp-push` parte el fichero en base64, lo escribe por `nxc rdp -X`,
+comprueba SHA-256, lo mueve al destino y limpia los temporales.
+`xfreerdp`/`Xvfb` quedan como último recurso para kioscos o aplicaciones
+nativas; si se usan, la salida se lee por disco compartido o fichero, no por
+OCR. El detalle está en `framework/playbooks/windows-ad.md` y `metodologia.md`
+(P17/P17b).
 
 `tools/argv-secret` completa F6 en Linux: muestrea `/proc/*/cmdline` durante
 la ventana de un timer root y captura contraseñas en argv (CWE-214), con
