@@ -715,8 +715,10 @@ disco.
 - **Credenciales por referencia y sin bloqueo:** los secretos viven solo en
   ficheros privados referenciados por `C-###` (`credentials.py`), nunca en
   `FACTS.md`/`POSTMORTEM` ni como argumento de línea de comando si existe
-  `cred_test.py`. Toda credencial se prueba por servicio respetando la pausa
-  anti-lockout y no se reutiliza fuera de `TARGET.md`. Para corpus masivos
+  `cred_test.py`; los servicios Windows/AD son `smb://`, `winrm://`, `rdp://`
+  y `ldap://` con `nxc`, sin secreto en `argv`. Toda credencial se prueba por
+  servicio respetando la pausa anti-lockout y no se reutiliza fuera de
+  `TARGET.md`. Para corpus masivos
   reportá muestreo reproducible (`cred_test.py sample`) con `muestra_n`,
   `validos_k` y `seed`, sin extrapolar al 100 %.
 - **Anti-sobrecompromiso en cracking y vectores repetidos:** con `hashcat`/`john`

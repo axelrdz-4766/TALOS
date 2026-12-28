@@ -103,7 +103,7 @@ TOOL_CATALOG: dict[str, dict] = {
     "nxc": {
         "kind": "bin",
         "name": "nxc",
-        "hint": "instalar NetExec con el gestor del sistema",
+        "hint": "ejecutar scripts/install-tools.sh --pack win",
     },
     "evil_winrm": {
         "kind": "bin",

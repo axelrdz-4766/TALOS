@@ -18,6 +18,11 @@
 
 - SMB: `nxc smb <ip> -u <user> -p <pass-or-file> --shares --users --groups`,
   `smbclient -L`, `rpcclient -U`.
+- Antes de un spray, probar una credencial del ledger por servicio con
+  `python3 "$TALOS_ROOT/scripts/cred_test.py" test --campaign . --id C-001
+  --service smb://<ip>` (o `winrm://`, `rdp://`, `ldap://`). El helper lee el
+  secreto de `loot/secrets/`, usa un fichero `0600` con `nxc`, respeta el
+  lockout y no imprime la contraseña.
 - WinRM: `nxc winrm <ip> -u <user> -p <pass-or-file> -x "whoami /all"`.
 - RDP headless: `nxc rdp <ip> -u <user> -p <pass-or-file> --screenshot`;
   ejecutar con `-x "cmd"` o `-X "Get-Process"` (NetExec usa su cliente RDP,

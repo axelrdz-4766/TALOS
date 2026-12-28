@@ -91,6 +91,11 @@ def doctor_report(campaign: Path | None = None, home_tools: Path | None = None) 
             "scripts/install-tools.sh --pack win --system; para CLI usá "
             "'nxc rdp --screenshot/-x' (no necesita X) o el pack win"
         )
+    if not (tools.get("nxc") or {}).get("available"):
+        advisory.append(
+            "nxc no disponible: instalá scripts/install-tools.sh --pack win; "
+            "cred_test usa nxc para SMB/WinRM/RDP/LDAP"
+        )
     if (tools.get("ghidra") or {}).get("available") and not shutil.which("java"):
         advisory.append(
             "Ghidra está instalado pero falta java (JDK); instalalo con tu gestor"

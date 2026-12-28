@@ -3,7 +3,8 @@
 
 SSH uses SSH_ASKPASS reading the 0600 secret file; HTTP uses taloslab.http raw
 mode (in-process http.client) with a negative control and --expect-body
-differential. Secret values never appear in argv, logs, or stdout.
+differential. Windows/AD uses NetExec (SMB, WinRM, RDP, LDAP) with the password
+in a temporary 0600 file. Secret values never appear in argv, logs, or stdout.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -585,6 +587,254 @@ def test_http(
     }
 
 
+NXC_SCHEMES = ("smb", "winrm", "rdp", "ldap")
+NXC_DEFAULT_PORTS = {"smb": 445, "winrm": 5985, "rdp": 3389, "ldap": 389}
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def classify_nxc_output(stdout: str, stderr: str) -> str:
+    """Clasifica la salida de NetExec sin asumir que todo error es de credencial."""
+    text = _ANSI_RE.sub("", f"{stdout or ''}\n{stderr or ''}").lower()
+    if (
+        "status_account_locked_out" in text
+        or "account locked out" in text
+        or "account is locked" in text
+        or "account has been locked" in text
+    ):
+        return "account_locked"
+    if (
+        "status_logon_failure" in text
+        or "logon failure" in text
+        or "authentication failed" in text
+    ):
+        return "auth_failed"
+    network_markers = (
+        "connection refused",
+        "connection reset",
+        "no route to host",
+        "network is unreachable",
+        "name or service not known",
+        "failed to resolve",
+        "could not connect",
+        "connection error",
+        "timed out",
+        "timeout",
+        "status_connection_error",
+    )
+    if any(marker in text for marker in network_markers):
+        return "network_error"
+    if "status_success" in text or re.search(r"\[\+\]", text):
+        return "success"
+    return "unknown"
+
+
+def test_nxc(
+    campaign: Path,
+    cred_id: str,
+    scheme: str,
+    host: str,
+    port: int | None = None,
+    user: str | None = None,
+    domain: str | None = None,
+    local_auth: bool = False,
+    timeout: float = 15,
+    fact_id: str = "",
+    min_interval_s: float | None = None,
+    allow_manual_lockout_risk: bool = False,
+) -> dict:
+    """Prueba una credencial en SMB/WinRM/RDP/LDAP con NetExec.
+
+    El secreto se entrega a NetExec mediante un fichero temporal 0600; nunca
+    aparece en argv, en stdout/stderr ni en cred-test.jsonl.
+    """
+    campaign = Path(campaign).resolve()
+    scheme = str(scheme or "").lower()
+    if scheme not in NXC_SCHEMES:
+        raise ValueError(f"scheme NetExec no soportado: {scheme}")
+    port = int(port or NXC_DEFAULT_PORTS[scheme])
+    allowed, reason = service_host_allowed(campaign, host)
+    if not allowed:
+        return {
+            "ok": False,
+            "scope_blocked": True,
+            "error": "scope_blocked: " + reason,
+            "cred_id": cred_id,
+            "service": f"{scheme}://{host}:{port}",
+        }
+    row = _credential_row(campaign, cred_id)
+    principal = user or row["principal"]
+    service = f"{scheme}://{host}:{port}"
+    limits = effective_lockout_for_test(campaign, min_interval_s)
+    if limits.get("manual_unlock_block") and not allow_manual_lockout_risk:
+        return _manual_unlock_skip(campaign, cred_id, principal, service)
+    can, why = cred_mod.can_try(
+        campaign,
+        principal=principal,
+        service=service,
+        cred_id=cred_id,
+        min_interval_s=min_interval_s,
+        max_consecutive_fails=int(limits.get("fail_pause", 3)),
+        pause_s=float(limits.get("pause_s", 300)),
+    )
+    if not can:
+        entry = {
+            "ts": _now_iso(),
+            "cred_id": cred_id,
+            "user": principal,
+            "service": service,
+            "scheme": scheme,
+            "skipped": True,
+            "reason": why,
+        }
+        _append_log(campaign, entry)
+        return {
+            "ok": False,
+            "skipped": True,
+            "lockout": True,
+            "error": why,
+            "cred_id": cred_id,
+            "service": service,
+        }
+    nxc_path = shutil.which("nxc")
+    if not nxc_path:
+        return {
+            "ok": False,
+            "missing_tool": True,
+            "tool": "nxc",
+            "error": "missing_tool",
+            "cred_id": cred_id,
+            "service": service,
+        }
+    secret = cred_mod.read_secret(campaign, cred_id)
+    fact_ref = fact_id or "logs/cred-test.jsonl"
+    password_file = ""
+    argv = [
+        nxc_path,
+        scheme,
+        host,
+        "-u",
+        str(principal),
+        "-p",
+        "",
+        "--no-progress",
+    ]
+    if port != NXC_DEFAULT_PORTS[scheme]:
+        argv += ["--port", str(port)]
+    if local_auth:
+        argv.append("--local-auth")
+    elif domain:
+        argv += ["-d", str(domain)]
+    rc = 124
+    stdout = ""
+    stderr = ""
+    missing_tool = False
+    timed_out = False
+    try:
+        password_file = _write_temp_secret(
+            campaign, ".nxc-pw-", secret, 0o600
+        )
+        argv[argv.index("-p") + 1] = password_file
+        env = clean_env_for_target_tools()
+        try:
+            completed = subprocess.run(
+                argv,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=max(1.0, float(timeout)),
+                start_new_session=True,
+            )
+            rc = completed.returncode
+            stdout = completed.stdout or ""
+            stderr = completed.stderr or ""
+        except subprocess.TimeoutExpired:
+            rc = 124
+            timed_out = True
+        except FileNotFoundError:
+            missing_tool = True
+            stderr = "missing_tool"
+    finally:
+        if password_file:
+            try:
+                os.unlink(password_file)
+            except OSError:
+                pass
+    if missing_tool:
+        return {
+            "ok": False,
+            "missing_tool": True,
+            "tool": "nxc",
+            "error": "missing_tool",
+            "cred_id": cred_id,
+            "service": service,
+        }
+    classification = (
+        "network_error" if timed_out else classify_nxc_output(stdout, stderr)
+    )
+    credential_ok = classification == "success"
+    credential_failure = classification in {"auth_failed", "account_locked"}
+    extra_terms = [
+        base64.b64encode(f"{principal}:{secret}".encode("utf-8")).decode("ascii")
+    ]
+    safe_stdout = redact_secret(stdout, secret, extra_terms)
+    safe_stderr = redact_secret(stderr, secret, extra_terms)
+    if credential_ok or credential_failure:
+        cred_mod.record_attempt(
+            campaign,
+            principal=principal,
+            service=service,
+            ok=credential_ok,
+            cred_id=cred_id,
+            fact_id=fact_ref,
+        )
+        try:
+            cred_mod.record_result(
+                campaign, cred_id, service, credential_ok, fact_ref
+            )
+        except cred_mod.CredentialsError:
+            pass
+    entry = {
+        "ts": _now_iso(),
+        "cred_id": cred_id,
+        "user": principal,
+        "service": service,
+        "scheme": scheme,
+        "domain": str(domain or ""),
+        "local_auth": bool(local_auth),
+        "classification": classification,
+        "ok": credential_ok,
+        "credential_failure": credential_failure,
+        "not_credential_failure": classification == "network_error",
+        "rc": rc,
+        "stdout_sha256": hashlib.sha256(stdout.encode("utf-8")).hexdigest(),
+        "stdout_redacted": safe_stdout[:400],
+        "stderr_redacted": safe_stderr[:200],
+    }
+    safe_entry = json.loads(
+        redact_secret(
+            json.dumps(entry, ensure_ascii=False), secret, extra_terms
+        )
+    )
+    _append_log(campaign, safe_entry)
+    return {
+        "ok": credential_ok,
+        "classification": classification,
+        "credential_failure": credential_failure,
+        "not_credential_failure": classification == "network_error",
+        "cred_id": cred_id,
+        "user": principal,
+        "service": service,
+        "manual_unlock_override_usado": bool(
+            allow_manual_lockout_risk and limits.get("manual_unlock_block")
+        ),
+        "rc": rc,
+        "stdout": safe_stdout[:400],
+        "stderr": safe_stderr[:200],
+        "evidence": "logs/cred-test.jsonl",
+    }
+
+
 def _parse_service(service: str, port_override: int | None) -> dict:
     raw = str(service or "").strip()
     if not raw:
@@ -604,6 +854,12 @@ def _parse_service(service: str, port_override: int | None) -> dict:
         }
     if scheme in {"http", "https"}:
         return {"scheme": scheme, "url": raw}
+    if scheme in NXC_SCHEMES:
+        return {
+            "scheme": scheme,
+            "host": host,
+            "port": int(port_override or parts.port or NXC_DEFAULT_PORTS[scheme]),
+        }
     raise ValueError(f"scheme no soportado: {scheme}")
 
 
@@ -618,6 +874,11 @@ def build_parser() -> argparse.ArgumentParser:
     test_parser.add_argument("--port", type=int, default=None)
     test_parser.add_argument("--timeout", type=float, default=15)
     test_parser.add_argument("--fact", default="")
+    network_group = test_parser.add_mutually_exclusive_group()
+    network_group.add_argument("--domain", default=None)
+    network_group.add_argument(
+        "--local-auth", action="store_true", default=False, dest="local_auth"
+    )
     test_parser.add_argument("--auth", choices=("basic", "bearer", "form"), default=None)
     test_parser.add_argument("--user-field", default="login")
     test_parser.add_argument("--pass-field", default="password", dest="pass_field")
@@ -654,6 +915,21 @@ def main(argv: list[str] | None = None) -> int:
                     parsed["host"],
                     parsed["port"],
                     user=args.user,
+                    timeout=args.timeout,
+                    fact_id=args.fact,
+                    min_interval_s=args.min_interval_s,
+                    allow_manual_lockout_risk=args.i_accept_manual_lockout_risk,
+                )
+            elif parsed["scheme"] in NXC_SCHEMES:
+                result = test_nxc(
+                    campaign,
+                    args.id,
+                    parsed["scheme"],
+                    parsed["host"],
+                    parsed["port"],
+                    user=args.user,
+                    domain=args.domain,
+                    local_auth=args.local_auth,
                     timeout=args.timeout,
                     fact_id=args.fact,
                     min_interval_s=args.min_interval_s,

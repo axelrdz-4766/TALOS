@@ -254,6 +254,13 @@ print(r["status"], r["ok"], r["evidence_record"])
   `ssh_key`) y nunca lo pasa en `argv`; para HTTP usa `taloslab.http` en
   proceso y exige `--expect-body REGEX` con control negativo sin credenciales.
 - `--service http://host:puerto/ruta --auth basic|form --expect-body REGEX`.
+- Windows/AD: `--service smb://host`, `winrm://host`, `rdp://host` o
+  `ldap://host` usa `nxc` con la contraseña en un fichero temporal `0600`
+  (nunca en `argv`), aplica la política de lockout de `ad_policy.py` y
+  clasifica `success`, `auth_failed`, `account_locked` o `network_error`.
+  Añadí `--domain <dominio>` o `--local-auth`; un error de red no consume
+  intento de credencial. `nxc` se instala con `--pack win` y
+  `tools_doctor.py` muestra su ruta.
 - `sample --service URL --count N --seed S --expect-body REGEX` muestrea
   credenciales `ACTIVA` de forma reproducible y reporta la tasa sobre la
   muestra (no extrapola al corpus).
@@ -281,7 +288,7 @@ print(r["status"], r["ok"], r["evidence_record"])
 | `proof_check.py` | verificación semántica `ssti`/`timing`/`lfi` con control negativo | `python3 "$TALOS_ROOT/scripts/proof_check.py" lfi --campaign . --url http://<IP>/ --param p --value ../../etc/passwd --baseline-value noexiste --expect-contains root:x:0:0:` |
 | `re_decompile.py` | decompilación acotada con Ghidra y salida estructurada | `python3 "$TALOS_ROOT/scripts/re_decompile.py" --campaign . --file notes/binario` |
 | `browser_probe.py` | mapa HTTP y prueba XSS con artefactos E1 | `python3 "$TALOS_ROOT/scripts/browser_probe.py" map --campaign . --url http://<IP>/` |
-| `cred_test.py` | probar credenciales por referencia sin exponer secretos | `python3 "$TALOS_ROOT/scripts/cred_test.py" test --campaign . --cred C-001 --service ssh://<IP>:22` |
+| `cred_test.py` | probar credenciales por referencia sin exponer secretos | `python3 "$TALOS_ROOT/scripts/cred_test.py" test --campaign . --id C-001 --service ssh://<IP>:22` |
 | `clean_room.py` | retest aislado con control negativo | `python3 "$TALOS_ROOT/scripts/clean_room.py" run --campaign . --spec notes/verify/spec.clean-room.json` |
 | `credentials.py` | alta/consulta de referencias y guardia anti-lockout | `python3 "$TALOS_ROOT/scripts/credentials.py" add --campaign . --from-file notes/secreto.txt --tipo password --principal usuario` |
 | `quarantine.py` | marcar/consultar artefactos sospechosos compartidos | `python3 "$TALOS_ROOT/scripts/quarantine.py" mark . notes/artefacto --reason "binario no confiable"` |

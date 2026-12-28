@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
@@ -25,6 +27,8 @@ from campaign_lib import (  # noqa: E402
     render_table,
 )
 from credentials import add_credential  # noqa: E402
+import ad_policy  # noqa: E402
+import cred_test  # noqa: E402
 
 CRED_TEST = SCRIPTS / "cred_test.py"
 SECRET = "S3cr3t" + "!Lab99"
@@ -426,6 +430,237 @@ class CredTestTests(unittest.TestCase):
         self.assertTrue(sample_files)
         self.assertNotIn(
             SECRET, sample_files[-1].read_text(encoding="utf-8")
+        )
+
+
+class NxcCredTestTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.campaign = self.root / "box"
+        make_campaign(self.campaign)
+        self.cred_id = add_credential(
+            self.campaign, "password", "tester", SECRET, "F-001", []
+        )
+
+    def _mocked_nxc(
+        self,
+        output: str,
+        rc: int = 0,
+        scheme: str = "smb",
+        host: str = "127.0.0.1",
+        **kwargs,
+    ):
+        captured: dict = {}
+
+        def fake_run(argv, **run_kwargs):
+            captured["argv"] = list(argv)
+            captured["run_kwargs"] = run_kwargs
+            password_path = Path(argv[argv.index("-p") + 1])
+            captured["password_path"] = password_path
+            captured["password_mode"] = stat.S_IMODE(password_path.stat().st_mode)
+            captured["password_content"] = password_path.read_text(encoding="utf-8")
+            return subprocess.CompletedProcess(
+                argv, rc, stdout=output, stderr=""
+            )
+
+        with mock.patch.object(
+            cred_test.shutil, "which", return_value="/usr/bin/nxc"
+        ), mock.patch.object(
+            cred_test.subprocess, "run", side_effect=fake_run
+        ):
+            result = cred_test.test_nxc(
+                self.campaign,
+                self.cred_id,
+                scheme,
+                host,
+                timeout=12,
+                min_interval_s=0,
+                **kwargs,
+            )
+        return result, captured
+
+    def test_smb_success_uses_private_password_file(self) -> None:
+        result, captured = self._mocked_nxc(
+            f"[+] corp\\tester:{SECRET} (Pwn3d!)", rc=0, scheme="smb"
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["classification"], "success")
+        self.assertNotIn(SECRET, captured["argv"])
+        self.assertIn("--no-progress", captured["argv"])
+        self.assertEqual(captured["password_mode"], 0o600)
+        self.assertEqual(captured["password_content"], SECRET)
+        self.assertFalse(captured["password_path"].exists())
+        self.assertNotIn(SECRET, result["stdout"])
+        log_text = (self.campaign / "logs" / "cred-test.jsonl").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn(SECRET, log_text)
+        self.assertIn('"classification": "success"', log_text)
+        self.assertIn('"ok": true', log_text)
+
+    def test_winrm_auth_failure_is_recorded(self) -> None:
+        result, captured = self._mocked_nxc(
+            "WINRM 127.0.0.1 5985 HOST [-] tester STATUS_LOGON_FAILURE",
+            rc=1,
+            scheme="winrm",
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["classification"], "auth_failed")
+        self.assertTrue(result["credential_failure"])
+        self.assertNotIn(SECRET, captured["argv"])
+        log_text = (self.campaign / "logs" / "cred-test.jsonl").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('"classification": "auth_failed"', log_text)
+        attempts = json.loads(
+            (self.campaign / "logs" / "cred-attempts.json").read_text(
+                encoding="utf-8"
+            )
+        )["attempts"]
+        self.assertEqual(len(attempts), 1)
+        self.assertFalse(attempts[0]["ok"])
+
+    def test_domain_and_local_auth_are_passed_without_argv_secret(self) -> None:
+        result, captured = self._mocked_nxc(
+            "[+] CORP\\tester STATUS_SUCCESS",
+            rc=0,
+            scheme="ldap",
+            domain="CORP",
+        )
+        self.assertTrue(result["ok"])
+        self.assertIn("-d", captured["argv"])
+        self.assertIn("CORP", captured["argv"])
+        self.assertNotIn(SECRET, captured["argv"])
+
+        result_local, captured_local = self._mocked_nxc(
+            "[+] tester (Pwn3d!)",
+            rc=0,
+            scheme="smb",
+            host="127.0.0.1",
+            local_auth=True,
+            port=445,
+        )
+        self.assertTrue(result_local["ok"])
+        self.assertIn("--local-auth", captured_local["argv"])
+        self.assertNotIn("-d", captured_local["argv"])
+        self.assertNotIn(SECRET, captured_local["argv"])
+
+    def test_rdp_locked_account_is_classified(self) -> None:
+        result, _captured = self._mocked_nxc(
+            "RDP 127.0.0.1 3389 HOST [-] tester STATUS_ACCOUNT_LOCKED_OUT",
+            rc=1,
+            scheme="rdp",
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["classification"], "account_locked")
+        self.assertTrue(result["credential_failure"])
+        log_text = (self.campaign / "logs" / "cred-test.jsonl").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('"classification": "account_locked"', log_text)
+
+    def test_network_error_does_not_consume_credential_attempt(self) -> None:
+        result, _captured = self._mocked_nxc(
+            "WINRM 127.0.0.1 5985 HOST [-] Connection refused",
+            rc=1,
+            scheme="winrm",
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["classification"], "network_error")
+        self.assertTrue(result["not_credential_failure"])
+        self.assertFalse((self.campaign / "logs" / "cred-attempts.json").exists())
+
+    def test_out_of_scope_blocks_before_tool_lookup(self) -> None:
+        with mock.patch.object(
+            cred_test.shutil, "which", side_effect=AssertionError("no lookup")
+        ):
+            result = cred_test.test_nxc(
+                self.campaign,
+                self.cred_id,
+                "smb",
+                "192.0.2.77",
+                min_interval_s=0,
+            )
+        self.assertTrue(result["scope_blocked"])
+        self.assertEqual(result["service"], "smb://192.0.2.77:445")
+
+    def test_missing_nxc_returns_missing_tool(self) -> None:
+        with mock.patch.object(cred_test.shutil, "which", return_value=None):
+            result = cred_test.test_nxc(
+                self.campaign,
+                self.cred_id,
+                "ldap",
+                "127.0.0.1",
+                min_interval_s=0,
+            )
+        self.assertTrue(result["missing_tool"])
+        self.assertEqual(result["tool"], "nxc")
+
+    def test_manual_unlock_policy_blocks_before_execution(self) -> None:
+        parsed = ad_policy.parse_policy_attrs(
+            {"lockoutThreshold": 5, "lockoutDuration": 0}
+        )
+        ad_policy.save_policy(
+            self.campaign, ad_policy.recommended_cred_policy(parsed)
+        )
+        with mock.patch.object(
+            cred_test.shutil, "which", return_value="/usr/bin/nxc"
+        ), mock.patch.object(
+            cred_test.subprocess, "run", side_effect=AssertionError("no run")
+        ):
+            result = cred_test.test_nxc(
+                self.campaign,
+                self.cred_id,
+                "smb",
+                "127.0.0.1",
+                min_interval_s=0,
+            )
+        self.assertTrue(result["skipped"])
+        self.assertTrue(result["lockout"])
+        self.assertTrue(result["manual_unlock_block"])
+
+    def test_cli_out_of_scope_exit_code_four(self) -> None:
+        proc = self._run_cli(
+            {**os.environ},
+            "--service",
+            "smb://192.0.2.77",
+            "--min-interval-s",
+            "0",
+        )
+        self.assertEqual(proc.returncode, 4, proc.stdout + proc.stderr)
+        self.assertTrue(json.loads(proc.stdout)["scope_blocked"])
+
+    def test_cli_missing_nxc_exit_code_five(self) -> None:
+        empty_bin = self.root / "empty-bin"
+        empty_bin.mkdir()
+        proc = self._run_cli(
+            {**os.environ, "PATH": str(empty_bin)},
+            "--service",
+            "smb://127.0.0.1",
+            "--min-interval-s",
+            "0",
+        )
+        self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+        self.assertTrue(json.loads(proc.stdout)["missing_tool"])
+
+    def _run_cli(self, env: dict, *args: str):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(CRED_TEST),
+                "test",
+                "--campaign",
+                str(self.campaign),
+                "--id",
+                self.cred_id,
+                *args,
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
         )
 
 
