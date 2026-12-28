@@ -19,6 +19,9 @@ cerrás la caja.
 - Antes de insistir en una familia, recordá que el worker puede buscar en
   trazas con `trace-search`. Si la familia está agotada o no hay información
   nueva, proponé otra primitiva o una pregunta concreta.
+- Si existe `notes/CHAINS.md`, es la salida read-only de `chain_plan.py`:
+  usala para priorizar y pedir evidencia, pero no la trates como hecho,
+  intención ni permiso de ejecución.
 
 ## Salida esperada
 Devolvé un plan breve (máximo ~12 líneas) con estos campos, en español y sin

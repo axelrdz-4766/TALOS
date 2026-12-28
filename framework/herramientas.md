@@ -287,6 +287,21 @@ fichero de contraseña debe ser `0600`, no viaja en `argv` y la salida no lo
 imprime. Con `--campaign` valida el host contra `TARGET.md`; si falta, usa el
 directorio actual cuando contiene `TARGET.md`.
 
+## Cadenas durables y read-only (`scripts/chain_plan.py`)
+
+`chain_plan.py suggest <caja>` lee `FACTS.md`, `ASSETS.md` y
+`CREDENTIALS.md`, aplica reglas declarativas y escribe `notes/CHAINS.md` con
+las columnas `chain`, `precondición`, `siguiente paso`, `evidencia` y `estado`.
+Cita IDs de hechos, activos y credenciales, no imprime secretos y nunca crea
+`INTENTS` ni modifica `STATE`. Las reglas cubren credencial+servicio, formatter
+root en Linux, XXE/SSRF hacia loopback, hash admin en Windows/AD, ADCS y web
+shells. Es una sugerencia para el planner, no una cola paralela a
+`HYPOTHESES.md`:
+
+```bash
+python3 "$TALOS_ROOT/scripts/chain_plan.py" suggest "$PWD"
+```
+
 ## Verificadores deterministas `scripts/proof_check.py`
 
 - `python3 scripts/proof_check.py ssti --campaign <caja> --url http://<IP>/ --param q [--engine jinja2]`
@@ -309,6 +324,7 @@ directorio actual cuando contiene `TARGET.md`.
 | `browser_probe.py` | mapa HTTP y prueba XSS con artefactos E1 | `python3 "$TALOS_ROOT/scripts/browser_probe.py" map --campaign . --url http://<IP>/` |
 | `cred_test.py` | probar credenciales por referencia sin exponer secretos | `python3 "$TALOS_ROOT/scripts/cred_test.py" test --campaign . --id C-001 --service ssh://<IP>:22` |
 | `rdp-push` | transferir un fichero a Windows por RDP headless con verificación SHA-256 | `"$TALOS_ROOT/tools/rdp-push" archivo --host <IP> --user <usuario> --password-file loot/secrets/C-001 --remote 'C:\ruta\archivo'` |
+| `chain_plan.py` | proponer cadenas de ataque durables sin tocar el estado | `python3 "$TALOS_ROOT/scripts/chain_plan.py" suggest "$PWD"` |
 | `clean_room.py` | retest aislado con control negativo | `python3 "$TALOS_ROOT/scripts/clean_room.py" run --campaign . --spec notes/verify/spec.clean-room.json` |
 | `credentials.py` | alta/consulta de referencias y guardia anti-lockout | `python3 "$TALOS_ROOT/scripts/credentials.py" add --campaign . --from-file notes/secreto.txt --tipo password --principal usuario` |
 | `quarantine.py` | marcar/consultar artefactos sospechosos compartidos | `python3 "$TALOS_ROOT/scripts/quarantine.py" mark . notes/artefacto --reason "binario no confiable"` |
