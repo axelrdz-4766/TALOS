@@ -1,0 +1,630 @@
+#!/usr/bin/env python3
+"""Probe an SSRF/fetch endpoint against curated internal targets.
+
+Each catalog row is an internal target (loopback, cloud metadata, Kubernetes).
+The tool sends the target URL through the ``--via`` endpoint, compares every
+response with a baseline and records hashes plus a redacted preview. The direct
+network destination is validated against TARGET.md; non-internal catalog rows
+are skipped and never sent.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import ipaddress
+import json
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from taloslab import http as lab_http  # noqa: E402
+from taloslab import scope as lab_scope  # noqa: E402
+
+TOOL_VERSION = 1
+CATALOG_COLUMNS = ["name", "method", "url", "headers", "tags"]
+DEFAULT_CATALOG = REPO_ROOT / "framework" / "recon" / "ssrf-targets.tsv"
+DEFAULT_BASELINE = "http://127.0.0.1:9/.talos-ssrf-baseline"
+TARGET_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}
+INTERNAL_NETWORKS = [
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+]
+INTERNAL_HOSTS = {
+    "localhost",
+    "metadata.google.internal",
+    "kubernetes.default.svc",
+    "kubernetes.default",
+}
+INTERNAL_SUFFIXES = (
+    ".localhost",
+    ".local",
+    ".internal",
+    ".svc",
+    ".cluster.local",
+)
+TOKEN_KEYS = (
+    "access[_-]?token",
+    "id[_-]?token",
+    "refresh[_-]?token",
+    "secret[_-]?access[_-]?key",
+    "session[_-]?token",
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "client[_-]?secret",
+    "api[_-]?key",
+)
+TOKEN_VALUE_RE = re.compile(
+    r"(?i)((?:\\?\"?(?:" + "|".join(TOKEN_KEYS) + r")\\?\"?\s*[:=]\s*)"
+    r"(?:\\?\"?))([^\\\"\s,}&]+)"
+)
+JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
+AWS_KEY_RE = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
+GCP_TOKEN_RE = re.compile(r"\bya29\.[A-Za-z0-9._-]+\b")
+BEARER_RE = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*")
+QUERY_TOKEN_RE = re.compile(
+    r"(?i)([?&](?:token|access_token|id_token|key|secret|sig|signature)=)[^&\s\"']+"
+)
+SENSITIVE_HEADER_PARTS = (
+    "authorization",
+    "cookie",
+    "token",
+    "secret",
+    "api-key",
+    "api_key",
+    "password",
+)
+
+
+class SsrfProbeError(RuntimeError):
+    pass
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("debe ser un entero") from exc
+    if number <= 0:
+        raise argparse.ArgumentTypeError("debe ser > 0")
+    return number
+
+
+def redact_text(value: object) -> str:
+    text = "" if value is None else str(value)
+    text = TOKEN_VALUE_RE.sub(r"\1***REDACTED***", text)
+    text = BEARER_RE.sub(r"\1***REDACTED***", text)
+    text = AWS_KEY_RE.sub("***REDACTED***", text)
+    text = JWT_RE.sub("***REDACTED***", text)
+    text = GCP_TOKEN_RE.sub("***REDACTED***", text)
+    text = QUERY_TOKEN_RE.sub(r"\1***REDACTED***", text)
+    return text
+
+
+def redact_headers(headers: dict[str, str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for name, value in headers.items():
+        lower = str(name).lower()
+        if any(part in lower for part in SENSITIVE_HEADER_PARTS):
+            out[str(name)] = "***REDACTED***"
+        else:
+            out[str(name)] = redact_text(value)
+    return out
+
+
+def parse_headers(raw: str) -> dict[str, str]:
+    text = str(raw or "").strip()
+    if not text or text in {"-", "—"}:
+        return {}
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise SsrfProbeError(f"headers JSON inválido: {exc}") from exc
+        if not isinstance(data, dict):
+            raise SsrfProbeError("headers debe ser un objeto JSON")
+        return {str(key): str(value) for key, value in data.items()}
+    headers: dict[str, str] = {}
+    for part in text.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" not in part:
+            raise SsrfProbeError(f"header inválido: {part}")
+        name, _, value = part.partition(":")
+        if not name.strip():
+            raise SsrfProbeError(f"header sin nombre: {part}")
+        headers[name.strip()] = value.strip()
+    return headers
+
+
+def load_catalog(path: Path) -> tuple[list[dict], str]:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise SsrfProbeError(f"no se pudo leer catálogo {path}: {exc}") from exc
+    entries: list[dict] = []
+    names: set[str] = set()
+    for number, line in enumerate(raw.decode("utf-8").splitlines(), start=1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        cells = line.split("\t")
+        if len(cells) < len(CATALOG_COLUMNS):
+            raise SsrfProbeError(
+                f"{path}:{number}: se esperan {len(CATALOG_COLUMNS)} columnas"
+            )
+        name, method, url, raw_headers, tags = cells[: len(CATALOG_COLUMNS)]
+        name = name.strip()
+        method = method.strip().upper()
+        url = url.strip()
+        if not name or name in names:
+            raise SsrfProbeError(f"{path}:{number}: name vacío o duplicado")
+        if method not in TARGET_METHODS:
+            raise SsrfProbeError(f"{path}:{number}: método inválido {method}")
+        if not url.lower().startswith(("http://", "https://")):
+            raise SsrfProbeError(f"{path}:{number}: URL inválida {url}")
+        headers = parse_headers(raw_headers)
+        names.add(name)
+        entries.append(
+            {
+                "name": name,
+                "method": method,
+                "url": url,
+                "headers": headers,
+                "tags": [item.strip() for item in tags.split(",") if item.strip()],
+            }
+        )
+    if not entries:
+        raise SsrfProbeError(f"{path}: catálogo vacío")
+    return entries, hashlib.sha256(raw).hexdigest()
+
+
+def internal_target(url: str) -> tuple[bool, str]:
+    parts = urlsplit(url)
+    if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
+        return False, "URL no http(s)"
+    host = parts.hostname.lower().rstrip(".")
+    if host in INTERNAL_HOSTS or host.endswith(INTERNAL_SUFFIXES):
+        return True, "host interno curado"
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False, f"host no interno: {host}"
+    if any(address in network for network in INTERNAL_NETWORKS):
+        return True, f"IP interna: {address}"
+    return False, f"IP fuera de rangos internos: {address}"
+
+
+def parse_header_flags(values: list[str]) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for raw in values:
+        if ":" not in raw:
+            raise SsrfProbeError(f"header inválido (esperado 'Nombre: valor'): {raw}")
+        name, _, value = raw.partition(":")
+        if not name.strip():
+            raise SsrfProbeError(f"header sin nombre: {raw}")
+        headers[name.strip()] = value.strip()
+    return headers
+
+
+def render_body(
+    template: str,
+    target_url: str,
+    method: str,
+    target_headers: dict[str, str],
+    encoding: str,
+) -> str:
+    if "{url}" not in template:
+        raise SsrfProbeError("--body-template debe contener {url}")
+    if encoding == "json":
+        # JSON-escape only the characters that would break the surrounding string.
+        value = json.dumps(target_url)[1:-1]
+    elif encoding == "url":
+        value = quote(target_url, safe="")
+    else:
+        value = target_url
+    headers_json = json.dumps(target_headers, ensure_ascii=False, separators=(",", ":"))
+    rendered = template.replace("{url}", value)
+    rendered = rendered.replace("{method}", method)
+    rendered = rendered.replace("{headers_json}", headers_json)
+    rendered = rendered.replace("{headers}", headers_json)
+    return rendered
+
+
+def query_via(via: str, target_url: str) -> str:
+    separator = "&" if "?" in via else "?"
+    return f"{via}{separator}url={quote(target_url, safe='')}"
+
+
+def make_request_headers(
+    headers: dict[str, str], encoding: str, use_body: bool
+) -> dict[str, str]:
+    result = dict(headers)
+    if use_body and not any(key.lower() == "content-type" for key in result):
+        if encoding == "json":
+            result["Content-Type"] = "application/json"
+        elif encoding == "url":
+            result["Content-Type"] = "application/x-www-form-urlencoded"
+        else:
+            result["Content-Type"] = "text/plain"
+    return result
+
+
+def response_record(response: dict) -> dict:
+    preview = redact_text(str(response.get("body", "") or "")[:600])
+    headers = response.get("headers") or {}
+    content_type = ""
+    if isinstance(headers, dict):
+        for name, value in headers.items():
+            if str(name).lower() == "content-type":
+                content_type = str(value or "")
+                break
+    return {
+        "status": int(response.get("status", 0) or 0),
+        "bytes": int(response.get("body_bytes", 0) or 0),
+        "content_type": content_type,
+        "sha256": str(response.get("body_sha256", "") or ""),
+        "preview": preview,
+        "elapsed_ms": int(response.get("elapsed_ms", 0) or 0),
+        "truncated": bool(response.get("truncated", False)),
+        "raw_log": str(response.get("raw_log", "") or ""),
+        "error": redact_text(response.get("error", "") or ""),
+    }
+
+
+def signature(record: dict) -> tuple:
+    return (
+        record.get("status", 0),
+        record.get("bytes", 0),
+        record.get("content_type", ""),
+        record.get("sha256", ""),
+    )
+
+
+def _call(
+    via: str,
+    via_method: str,
+    via_headers: dict[str, str],
+    template: str | None,
+    encoding: str,
+    target_url: str,
+    target_method: str,
+    target_headers: dict[str, str],
+    timeout: int,
+    campaign: Path,
+    tag: str,
+) -> tuple[dict, dict, dict]:
+    use_body = bool(template) and via_method != "GET"
+    if use_body:
+        body = render_body(
+            str(template), target_url, target_method, target_headers, encoding
+        )
+        request_headers = make_request_headers(via_headers, encoding, True)
+        request = {
+            "method": via_method,
+            "url": via,
+            "body_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+            "body_len": len(body.encode("utf-8")),
+            "body_preview": redact_text(body[:600]),
+            "headers": redact_headers(request_headers),
+        }
+    else:
+        request_url = query_via(via, target_url)
+        body = None
+        request_headers = make_request_headers(via_headers, encoding, False)
+        request = {
+            "method": via_method,
+            "url": redact_text(request_url),
+            "body_sha256": "",
+            "body_len": 0,
+            "body_preview": "",
+            "headers": redact_headers(request_headers),
+        }
+    response = lab_http.request(
+        via_method,
+        via,
+        campaign=campaign,
+        body=body,
+        headers=request_headers,
+        timeout=timeout,
+        tag=tag,
+        raw=True,
+        redact_body=True,
+        max_chars=4096,
+    )
+    return request, response_record(response), {
+        "target_method": target_method,
+        "target_headers": redact_headers(target_headers),
+    }
+
+
+def probe(
+    via: str,
+    via_method: str,
+    via_headers: dict[str, str],
+    template: str | None,
+    encoding: str,
+    entries: list[dict],
+    catalog_path: Path,
+    catalog_sha256: str,
+    campaign: Path,
+    out_path: Path,
+    timeout: int,
+    baseline_url: str,
+) -> tuple[int, dict]:
+    allowed, reason = lab_scope.check_url(via, campaign=campaign, resolve_dns=True)
+    if not allowed:
+        return 4, {
+            "ok": False,
+            "scope_blocked": True,
+            "error": "scope_blocked: " + reason,
+            "via": via,
+        }
+    usable = []
+    skipped = []
+    for entry in entries:
+        internal, why = internal_target(entry["url"])
+        if internal:
+            usable.append(entry)
+        else:
+            skipped.append(
+                {
+                    "name": entry["name"],
+                    "target_url": entry["url"],
+                    "method": entry["method"],
+                    "headers": redact_headers(entry["headers"]),
+                    "tags": entry["tags"],
+                    "verdict": "SKIPPED",
+                    "reason": why,
+                    "request": None,
+                    "response": {
+                        "status": 0,
+                        "bytes": 0,
+                        "content_type": "",
+                        "sha256": "",
+                        "preview": "",
+                        "elapsed_ms": 0,
+                        "truncated": False,
+                        "raw_log": "",
+                        "error": "",
+                    },
+                }
+            )
+    baseline_request, baseline_response, baseline_meta = _call(
+        via,
+        via_method,
+        via_headers,
+        template,
+        encoding,
+        baseline_url,
+        "GET",
+        {},
+        timeout,
+        campaign,
+        "ssrf-baseline",
+    )
+    baseline = {
+        "name": "baseline",
+        "target_url": baseline_url,
+        "method": "GET",
+        "headers": {},
+        "tags": ["baseline"],
+        "verdict": "BASE",
+        "request": baseline_request,
+        "response": baseline_response,
+        **baseline_meta,
+    }
+    results = []
+    for index, entry in enumerate(usable, start=1):
+        request, response, meta = _call(
+            via,
+            via_method,
+            via_headers,
+            template,
+            encoding,
+            entry["url"],
+            entry["method"],
+            entry["headers"],
+            timeout,
+            campaign,
+            f"ssrf-{index:03d}",
+        )
+        if response["status"] == 0:
+            verdict = "ERROR"
+        elif signature(response) == signature(baseline_response):
+            verdict = "SAME"
+        else:
+            verdict = "OUTLIER"
+        results.append(
+            {
+                "name": entry["name"],
+                "target_url": entry["url"],
+                "method": entry["method"],
+                "headers": redact_headers(entry["headers"]),
+                "tags": entry["tags"],
+                "verdict": verdict,
+                "request": request,
+                "response": response,
+                **meta,
+            }
+        )
+    results.extend(skipped)
+    outliers = [item["name"] for item in results if item["verdict"] == "OUTLIER"]
+    errors = [item["name"] for item in results if item["verdict"] == "ERROR"]
+    record = {
+        "version": TOOL_VERSION,
+        "kind": "talos-ssrf-probe",
+        "generated_at": now_iso(),
+        "campaign": str(campaign),
+        "via": {
+            "url": redact_text(via),
+            "method": via_method,
+            "headers": redact_headers(via_headers),
+            "body_template": redact_text(template[:2000]) if template else "",
+            "body_template_sha256": (
+                hashlib.sha256(template.encode("utf-8")).hexdigest()
+                if template
+                else ""
+            ),
+            "encoding": encoding,
+        },
+        "baseline": baseline,
+        "catalog": {
+            "file": str(catalog_path),
+            "sha256": catalog_sha256,
+            "entries": len(entries),
+            "probed": len(usable),
+        },
+        "results": results,
+        "outliers": outliers,
+        "errors": errors,
+        "counts": {
+            "total": len(entries),
+            "probed": len(usable),
+            "skipped": len(skipped),
+            "outliers": len(outliers),
+            "errors": len(errors),
+        },
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        out_path.write_text(
+            json.dumps(record, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        raise SsrfProbeError(f"no se pudo escribir {out_path}: {exc}") from exc
+    return 0, record
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ssrf-probe",
+        description="Sondea un endpoint SSRF contra objetivos internos curados.",
+    )
+    parser.add_argument("--via", required=True, help="URL del endpoint SSRF/fetch")
+    parser.add_argument(
+        "--body-template",
+        default=None,
+        help="plantilla con {url}, opcionalmente {method}/{headers} o {headers_json}",
+    )
+    parser.add_argument(
+        "--encoding",
+        choices=("json", "url", "raw"),
+        default="json",
+        help="codificación de {url} en la plantilla",
+    )
+    parser.add_argument(
+        "--via-method",
+        choices=("GET", "POST"),
+        default=None,
+        help="método contra el endpoint (default POST con plantilla, GET sin ella)",
+    )
+    parser.add_argument(
+        "--header",
+        action="append",
+        default=[],
+        help="header para el endpoint SSRF (repetible)",
+    )
+    parser.add_argument(
+        "--targets",
+        default=str(DEFAULT_CATALOG),
+        help="catálogo TSV de objetivos internos",
+    )
+    parser.add_argument(
+        "--campaign",
+        default=".",
+        help="campaña TALOS para validar el scope del endpoint",
+    )
+    parser.add_argument(
+        "--out",
+        default="notes/ssrf-probe.json",
+        help="JSON de evidencia (default notes/ssrf-probe.json)",
+    )
+    parser.add_argument(
+        "--timeout", type=positive_int, default=15, help="timeout por request"
+    )
+    parser.add_argument(
+        "--baseline-url",
+        default=DEFAULT_BASELINE,
+        help="URL interna de línea base",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    campaign = Path(args.campaign).resolve()
+    out_path = Path(args.out)
+    if not out_path.is_absolute():
+        out_path = campaign / out_path
+    try:
+        via_headers = parse_header_flags(args.header)
+        catalog_path = Path(args.targets)
+        if not catalog_path.is_absolute():
+            candidate = campaign / catalog_path
+            if candidate.exists() or not (REPO_ROOT / catalog_path).exists():
+                catalog_path = candidate
+            else:
+                catalog_path = REPO_ROOT / catalog_path
+        entries, catalog_sha = load_catalog(catalog_path)
+        via_method = args.via_method or ("POST" if args.body_template else "GET")
+        if via_method == "POST" and not args.body_template:
+            raise SsrfProbeError("--via-method POST exige --body-template")
+        if args.body_template and "{url}" not in args.body_template:
+            raise SsrfProbeError("--body-template debe contener {url}")
+        code, result = probe(
+            args.via,
+            via_method,
+            via_headers,
+            args.body_template,
+            args.encoding,
+            entries,
+            catalog_path,
+            catalog_sha,
+            campaign,
+            out_path,
+            args.timeout,
+            args.baseline_url,
+        )
+    except SsrfProbeError as exc:
+        print(
+            json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+        )
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if code != 0:
+        print(
+            f"ERROR: {result.get('error', 'scope bloqueado')}",
+            file=sys.stderr,
+        )
+        return code
+    counts = result["counts"]
+    print(
+        f"ssrf-probe: targets={counts['total']} probed={counts['probed']} "
+        f"skipped={counts['skipped']} outliers={counts['outliers']} "
+        f"errors={counts['errors']} out={out_path}",
+        file=sys.stderr,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

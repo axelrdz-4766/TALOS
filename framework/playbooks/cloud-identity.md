@@ -21,6 +21,10 @@
 - GCP: `GET http://metadata.google.internal/computeMetadata/v1/` con
   `Metadata-Flavor: Google`.
 - Kubernetes: `~/.kube/config`, service account token y API del cluster.
+- Para no probar un objetivo por vez, `tools/ssrf-probe` recorre el catálogo
+  curado `framework/recon/ssrf-targets.tsv` a través del fetch/SSRF y marca
+  outliers contra una línea base; redacta tokens y omite objetivos que no sean
+  loopback, privados o metadata.
 - Identidad cloud: Graph/Entra, roles IAM, Key Vault, secretos de aplicación,
   OAuth apps y credenciales de servicio.
 

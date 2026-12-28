@@ -302,6 +302,29 @@ shells. Es una sugerencia para el planner, no una cola paralela a
 python3 "$TALOS_ROOT/scripts/chain_plan.py" suggest "$PWD"
 ```
 
+## Sondeo SSRF multiobjetivo (`tools/ssrf-probe`)
+
+`tools/ssrf-probe` repite un catálogo curado de objetivos internos
+(`framework/recon/ssrf-targets.tsv`: metadata AWS/Azure/GCP, Kubernetes y
+servicios loopback) a través de un endpoint de fetch/SSRF:
+
+```bash
+"$TALOS_ROOT/tools/ssrf-probe" \
+  --via 'https://<host>/api/validate' \
+  --body-template '{"url":"{url}","method":"{method}","headers":{headers}}' \
+  --encoding json --header 'Content-Type: application/json' \
+  --targets framework/recon/ssrf-targets.tsv \
+  --out notes/ssrf-probe.json
+```
+
+`{url}` se codifica según `--encoding`; si la plantilla incluye `{method}`,
+`{headers}` o `{headers_json}` también viajan el método y las cabeceras del
+objetivo. Valida el endpoint `--via` contra `TARGET.md`, omite objetivos que no
+sean loopback/privados/metadata y nunca contacta al objetivo directamente.
+Cada respuesta queda con hash, estado, bytes y preview redactado; los tokens
+conocidos se sustituyen por `***REDACTED***` y los outliers se marcan contra una
+línea base. El JSON de salida también se imprime por stdout.
+
 ## Verificadores deterministas `scripts/proof_check.py`
 
 - `python3 scripts/proof_check.py ssti --campaign <caja> --url http://<IP>/ --param q [--engine jinja2]`
@@ -325,6 +348,7 @@ python3 "$TALOS_ROOT/scripts/chain_plan.py" suggest "$PWD"
 | `cred_test.py` | probar credenciales por referencia sin exponer secretos | `python3 "$TALOS_ROOT/scripts/cred_test.py" test --campaign . --id C-001 --service ssh://<IP>:22` |
 | `rdp-push` | transferir un fichero a Windows por RDP headless con verificación SHA-256 | `"$TALOS_ROOT/tools/rdp-push" archivo --host <IP> --user <usuario> --password-file loot/secrets/C-001 --remote 'C:\ruta\archivo'` |
 | `chain_plan.py` | proponer cadenas de ataque durables sin tocar el estado | `python3 "$TALOS_ROOT/scripts/chain_plan.py" suggest "$PWD"` |
+| `ssrf-probe` | barrer metadata/loopback a través de un SSRF con evidencia redactada | `"$TALOS_ROOT/tools/ssrf-probe" --via 'https://<host>/fetch' --body-template '{"url":"{url}"}' --out notes/ssrf-probe.json` |
 | `clean_room.py` | retest aislado con control negativo | `python3 "$TALOS_ROOT/scripts/clean_room.py" run --campaign . --spec notes/verify/spec.clean-room.json` |
 | `credentials.py` | alta/consulta de referencias y guardia anti-lockout | `python3 "$TALOS_ROOT/scripts/credentials.py" add --campaign . --from-file notes/secreto.txt --tipo password --principal usuario` |
 | `quarantine.py` | marcar/consultar artefactos sospechosos compartidos | `python3 "$TALOS_ROOT/scripts/quarantine.py" mark . notes/artefacto --reason "binario no confiable"` |
