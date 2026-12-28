@@ -929,7 +929,12 @@ const collectHosts = (command: string, scope: ScopeData): string[] => {
       if (token.startsWith("-")) continue;
       if (/^https?:\/\//i.test(token)) {
         try {
-          add(new URL(token).hostname);
+          const hostname = new URL(token).hostname;
+          // Un path con variable de shell (`http://10.0.0.5$p`) no es un
+          // host real: el parser lo toma como hostname y bloquea el loop
+          // completo por "fuera de alcance". El IP literal ya lo captura el
+          // regex del segmento; el host expandido no se puede verificar.
+          if (!/[$`{}]/.test(hostname)) add(hostname);
         } catch {
           // Un URL incompleto no es motivo para romper la tool.
         }
