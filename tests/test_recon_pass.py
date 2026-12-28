@@ -19,6 +19,7 @@ RECON = REPO / "scripts" / "recon_pass.py"
 CONTEXT = REPO / "scripts" / "context_digest.py"
 sys.path.insert(0, str(REPO / "scripts"))
 from campaign_lib import read_table, render_table  # noqa: E402
+from recon_pass import edge_timeout, request_delay, seen_error_recent  # noqa: E402
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -211,6 +212,56 @@ class ReconPassTests(unittest.TestCase):
         self.assertEqual(data["records"][0]["mode"], "via")
         self.assertEqual(data["records"][0]["via"]["endpoint"], f"{self.base}/api/validate")
         self.assertEqual(data["records"][0]["outliers"][0]["path"], "/status")
+
+    def test_rps_means_requests_per_second_and_failures_are_cooled_down(self) -> None:
+        self.assertEqual(request_delay(2.0), 0.5)
+        self.assertEqual(request_delay(0), 0.0)
+        self.assertEqual(request_delay(10.0), 0.1)
+        self.assertTrue(
+            seen_error_recent({"status": "error", "ts": 100.0}, 200.0, 1800)
+        )
+        self.assertFalse(
+            seen_error_recent({"status": "error", "ts": 100.0}, 3000.0, 1800)
+        )
+        self.assertFalse(seen_error_recent("2026-12-27T00:00:00-06:00", 200.0, 1800))
+        # 33 rutas del catálogo a 2 rps: 16.5 s de pausa + margen, no 66 s.
+        self.assertEqual(edge_timeout(33, 0.5, 180.0), 36.5)
+        self.assertEqual(edge_timeout(33, 0.5, 10.0), 10.0)
+
+    def test_failed_base_is_not_retried_every_iteration(self) -> None:
+        header, rows = read_table(self.campaign / "ASSETS.md")
+        rows.append(
+            [
+                "A-003",
+                "url",
+                "http://127.0.0.1:1/",
+                "—",
+                "manual",
+                "notes/x",
+                "SIN_PROBAR",
+                "F-001",
+                "—",
+            ]
+        )
+        (self.campaign / "ASSETS.md").write_text(
+            render_table(header, rows) + "\n", encoding="utf-8"
+        )
+        first = self.run_pass()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("errors=1", first.stdout)
+        seen = json.loads(
+            (self.campaign / "logs" / "recon" / "seen.json").read_text(encoding="utf-8")
+        )
+        self.assertTrue(
+            any(
+                isinstance(value, dict) and value.get("status") == "error"
+                for value in seen.values()
+            )
+        )
+        second = self.run_pass()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn("errors=0", second.stdout)
+        self.assertIn("bases=0/2", second.stdout)
 
     def test_run_sh_invokes_pass_and_injects_review(self) -> None:
         fake_pi = self.root / "fake-pi"

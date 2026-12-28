@@ -73,6 +73,61 @@ def env_float(name: str, fallback: float) -> float:
     return value
 
 
+def request_delay(rps: float) -> float:
+    """Convierte una tasa en requests/segundo a la pausa que espera edge-probe.
+
+    ``TALOS_RECON_AUTO_RPS`` se llamó siempre RPS pero se pasaba tal cual a
+    ``edge-probe --rate``, que en realidad es la pausa en segundos entre
+    requests. Con el catálogo de 33 rutas y el perfil agresivo (2.0) eso
+    dormía 66 s por base, por encima del timeout de 60 s: la pasada fallaba
+    en cada iteración y repetía las mismas bases. ``rps<=0`` significa sin
+    límite (pausa 0).
+    """
+
+    if rps <= 0:
+        return 0.0
+    return 1.0 / rps
+
+
+def seen_error_recent(entry: object, now: float, cooldown: float) -> bool:
+    """True si un error reciente debe impedir reintentar la misma base."""
+
+    if not isinstance(entry, dict) or entry.get("status") != "error":
+        return False
+    try:
+        stamp = float(entry.get("ts", 0))
+    except (TypeError, ValueError):
+        return False
+    return cooldown > 0 and now - stamp < cooldown
+
+
+def edge_timeout(entries: int, delay: float, remaining: float) -> float:
+    """Timeout por base con margen para el catálogo completo.
+
+    Se acota a ``remaining`` para respetar el presupuesto global de la pasada.
+    """
+
+    nominal = max(30.0, entries * delay + 20.0)
+    return max(1.0, min(remaining, nominal))
+
+
+def record_has_http_success(record: dict) -> bool:
+    """True si al menos un probe del catálogo obtuvo un status HTTP."""
+
+    probes = record.get("probes")
+    if not isinstance(probes, list):
+        return True
+    for probe in probes:
+        if not isinstance(probe, dict):
+            continue
+        try:
+            if int(probe.get("status") or 0) > 0:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
 def read_target(campaign: Path) -> dict:
     data = read_kv(campaign / "TARGET.md")
     target_ip = ""
@@ -438,15 +493,22 @@ def main(argv: list[str] | None = None) -> int:
     tasks, bases_total, ssrf_total = tasks_for(campaign, result)
     seen = load_seen(campaign)
     max_tasks = env_int("TALOS_RECON_AUTO_MAX_BASES", 5)
-    rate = env_float("TALOS_RECON_AUTO_RPS", 1.0)
+    rps = env_float("TALOS_RECON_AUTO_RPS", 1.0)
+    delay = request_delay(rps)
+    error_cooldown = env_int("TALOS_RECON_AUTO_ERROR_COOLDOWN", 1800)
+    now = time.time()
     total_timeout = env_int("TALOS_RECON_AUTO_TIMEOUT", 180)
     deadline = time.monotonic() + total_timeout
 
     selected: list[dict] = []
     for task in tasks:
         key = task_key(task, catalog["hash"])
-        if key in seen:
-            continue
+        entry = seen.get(key)
+        if entry is not None:
+            if not isinstance(entry, dict) or seen_error_recent(
+                entry, now, error_cooldown
+            ):
+                continue
         selected.append({**task, "_key": key})
         if len(selected) >= max_tasks:
             break
@@ -464,9 +526,20 @@ def main(argv: list[str] | None = None) -> int:
         prefix = "via" if task["mode"] == "via" else "direct"
         slug = re.sub(r"[^a-z0-9._-]+", "-", task["base"].lower())[:40].strip("-")
         artifact = f"{prefix}-{index:02d}-{slug}"
-        rc, record, error = run_edge(campaign, task, artifact, rate, min(remaining, 60))
+        timeout = edge_timeout(len(catalog["entries"]), delay, remaining)
+        rc, record, error = run_edge(campaign, task, artifact, delay, timeout)
+        if rc == 0 and record is not None and not record_has_http_success(record):
+            rc, record, error = 1, None, "sin respuestas HTTP (todos los probes fallaron)"
         if rc != 0 or record is None:
             errors.append(f"{task['mode']} {task['base']}: {error or 'rc=' + str(rc)}")
+            # Un fallo no se reintenta en cada iteración: la corrida real
+            # gastaba 2 min por iteración en dos bases caídas. Se guarda un
+            # cooldown y se reintenta más tarde o cuando cambie el catálogo.
+            seen[task["_key"]] = {
+                "status": "error",
+                "ts": time.time(),
+                "error": (error or ("rc=" + str(rc)))[:200],
+            }
             continue
         record_path = campaign / RECON_DIR / "auto" / artifact / "record.json"
         extract_scope(campaign, record_path)
