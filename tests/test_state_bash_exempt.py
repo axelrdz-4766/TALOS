@@ -60,12 +60,16 @@ TRUE_COMMANDS = [
     "foo=bar python3 scripts/validate.py .",
     "python3 scripts/campaign_state.py fact add --hecho \"x;y|z&w\"",
     "python3 scripts/campaign_state.py state set NEXT x > /dev/null",
+    "cd . && python3 campaign_state.py state set NEXT x",
+    "cd /tmp && python3 scripts/campaign_batch.py --campaign . apply --file notes/ops.json; echo \"batch_rc=$?\"",
+    "python3 scripts/campaign_state.py state set NEXT x; echo \"rc=$?\"",
 ]
 
 FALSE_COMMANDS = [
     'python3 campaign_state.py fact add --hecho "$(cat x)"',
     "python3 campaign_state.py fact add `id`",
-    "cd . && python3 campaign_state.py state set NEXT x",
+    "cd . && echo hi",
+    "cd /tmp && curl http://10.0.0.5/",
     "python3 campaign_batch.py apply --file notes/ops.json && cat FACTS.md",
     "python3 scripts/proof_check.py .",
     "curl http://10.0.0.5/",
@@ -77,6 +81,7 @@ FALSE_COMMANDS = [
     "python3",
     "python3 campaign_state.py fact add --hecho \"`id`\"",
     "python3 scripts/campaign_state.py state set NEXT x 2>&1",
+    "echo \"rc=1\" > notes/rc",
 ]
 
 

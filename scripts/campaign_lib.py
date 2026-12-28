@@ -487,17 +487,34 @@ def is_state_only_bash(command: str) -> bool:
         segments = split_bash_segments(command)
         if not segments:
             return False
+        saw_state_script = False
         for segment in segments:
             tokens = strip_bash_wrappers(bash_words(segment))
-            if len(tokens) < 2:
+            if len(tokens) < 1:
                 return False
             interp = _bash_basename(tokens[0]).lower()
+            if interp == "cd":
+                if (
+                    len(tokens) != 2
+                    or not tokens[1]
+                    or tokens[1].startswith("-")
+                    or re.search(r"[<>|&;`]", tokens[1])
+                ):
+                    return False
+                continue
+            if interp == "echo":
+                if any(re.search(r"[<>]", token) for token in tokens):
+                    return False
+                continue
+            if len(tokens) < 2:
+                return False
             if interp not in STATE_PYTHON_BASENAMES:
                 return False
             script = _bash_basename(tokens[1])
             if script not in STATE_SCRIPT_BASENAMES:
                 return False
-        return True
+            saw_state_script = True
+        return saw_state_script
     except Exception:
         return False
 

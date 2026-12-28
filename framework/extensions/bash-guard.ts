@@ -703,18 +703,44 @@ const isStateOnlyBash = (command: string): boolean => {
     if (!command || command.includes("`") || command.includes("$(")) return false;
     const segments = splitShellSegments(command);
     if (segments.length === 0) return false;
+    let sawStateScript = false;
     for (const segment of segments) {
       const tokens = stripWrappers(shellWords(segment));
-      if (tokens.length < 2) return false;
+      if (tokens.length < 1) return false;
       const interp = baseName(tokens[0]).toLowerCase();
+      if (interp === "cd") {
+        if (
+          tokens.length !== 2 ||
+          !tokens[1] ||
+          tokens[1].startsWith("-") ||
+          /[<>|&;`]/.test(tokens[1])
+        ) {
+          return false;
+        }
+        continue;
+      }
+      if (interp === "echo") {
+        if (tokens.some((token) => /[<>]/.test(token))) return false;
+        continue;
+      }
+      if (tokens.length < 2) return false;
       if (!STATE_PYTHON_BASENAMES.has(interp)) return false;
       const script = baseName(tokens[1]);
       if (!STATE_SCRIPT_BASENAMES.has(script)) return false;
+      sawStateScript = true;
     }
-    return true;
+    return sawStateScript;
   } catch {
     return false;
   }
+};
+
+const stateClosureCommand = (): string => {
+  const root = (process.env.TALOS_ROOT ?? "").trim();
+  const script = root
+    ? resolve(root, "scripts", "campaign_batch.py")
+    : resolve(process.cwd(), "scripts", "campaign_batch.py");
+  return `python3 ${shellQuote(script)} --campaign ${shellQuote(process.cwd())} apply --file notes/ops.json`;
 };
 
 const ipv4ToInt = (ip: string): number | null => {
@@ -1044,6 +1070,7 @@ const destructiveDescription = (rule: string): string => {
 export default function (pi: ExtensionAPI) {
   let actionCalls = 0;
   let warned = false;
+  let closureWarned = false;
   const warningIds = new Set<string>();
   const policyWarnings = new Map<string, string[]>();
   const scopeAllowsLogged = new Set<string>();
@@ -1053,6 +1080,7 @@ export default function (pi: ExtensionAPI) {
     startedAt = Date.now();
     actionCalls = 0;
     warned = false;
+    closureWarned = false;
     warningIds.clear();
   });
 
@@ -1189,8 +1217,8 @@ export default function (pi: ExtensionAPI) {
     if (isAction && MAX_ACTION_CALLS > 0 && actionCalls >= MAX_ACTION_CALLS) {
       return blockReason(
         `Presupuesto de acción agotado (${actionCalls}/${MAX_ACTION_CALLS} llamadas bash/read). ` +
-          "No abras otra línea de investigación: actualizá FACTS/INTENTS/STATE con write/edit " +
-          "y emití el bloque final.",
+          "No abras otra línea de investigación: los scripts de estado siguen exentos. " +
+          "Cierre puro: " + stateClosureCommand() + ". Emití el bloque final.",
       );
     }
 
@@ -1504,6 +1532,15 @@ export default function (pi: ExtensionAPI) {
         warningIds.add(event.toolCallId);
         warned = true;
       }
+      const closureWarnAt = MAX_ACTION_CALLS > 0 ? MAX_ACTION_CALLS - 2 : 0;
+      if (
+        !closureWarned &&
+        closureWarnAt > 0 &&
+        actionCalls >= closureWarnAt
+      ) {
+        warningIds.add(event.toolCallId);
+        closureWarned = true;
+      }
     }
   });
 
@@ -1576,8 +1613,9 @@ export default function (pi: ExtensionAPI) {
           type: "text",
           text:
             `\n\n[AVISO TALOS] Usaste ${actionCalls}/${MAX_ACTION_CALLS} llamadas de acción ` +
-            `(bash/read). Quedan ${left}. No abras otra línea de investigación: cerrá con ` +
-            "write/edit para actualizar el estado y emitir el bloque final.",
+            `(bash/read). Quedan ${left}. No abras otra línea de investigación: los scripts ` +
+            "de estado (campaign_batch.py, etc.) siguen exentos. Cierre puro: " +
+            stateClosureCommand() + ". Emití el bloque final.",
         },
       ] as typeof content;
       warningIds.delete(event.toolCallId);

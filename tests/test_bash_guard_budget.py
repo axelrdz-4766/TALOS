@@ -50,7 +50,9 @@ class BashGuardBudgetSourceTests(unittest.TestCase):
 
 @unittest.skipUnless(RUNTIME is not None, "requiere Pi (jiti) y Node instalados")
 class BashGuardBudgetTests(unittest.TestCase):
-    def _run_scenarios(self, scenarios: list[dict]) -> dict[str, list[dict]]:
+    def _run_scenarios(
+        self, scenarios: list[dict], env_updates: dict[str, str] | None = None
+    ) -> dict[str, list[dict]]:
         assert RUNTIME is not None
         package_root, jiti = RUNTIME
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,9 +91,24 @@ for (const scenario of scenarios) {{
       toolCallId: `t${{seq}}`,
       input: {{ command }},
     }});
+    let result = null;
+    if (!call || !call.block) {{
+      result = await handlers.tool_result({{
+        toolName: "bash",
+        toolCallId: `t${{seq}}`,
+        input: {{ command }},
+        content: [{{ type: "text", text: "ok" }}],
+      }});
+    }}
     results.push({{
       blocked: Boolean(call && call.block),
       reason: call && call.reason ? call.reason : "",
+      text: result
+        ? result.content
+            .filter((block) => block.type === "text")
+            .map((block) => block.text)
+            .join("\\n")
+        : "",
     }});
   }}
   out[scenario.id] = results;
@@ -106,6 +123,7 @@ console.log(JSON.stringify(out));
                 "TALOS_TOOL_WARN_AT": "999",
                 "TALOS_MAX_TOOL_CALLS": "16",
             }
+            env.update(env_updates or {})
             proc = subprocess.run(
                 ["node", str(script)],
                 cwd=root,
@@ -165,6 +183,59 @@ console.log(JSON.stringify(out));
         self.assertTrue(policy[1]["blocked"])
         self.assertIn("[TALOS POLICY]", policy[1]["reason"])
         self.assertFalse(policy[2]["blocked"], policy[2]["reason"])
+
+    def test_closure_command_is_exempt_at_budget_and_shows_hint(self) -> None:
+        closure = (
+            'cd /tmp && python3 "$TALOS_ROOT/scripts/campaign_batch.py" '
+            '--campaign "$PWD" apply --file notes/ops.json; echo "batch_rc=$?"'
+        )
+        scenarios = [
+            {
+                "id": "closure",
+                "reset": True,
+                "commands": ["nmap -sV 10.0.0.5"] * 20 + [closure],
+            },
+            {
+                "id": "mixed",
+                "reset": True,
+                "commands": ["nmap -sV 10.0.0.5"] * 20
+                + ["cd /tmp && curl http://10.0.0.99/"],
+            },
+            {
+                "id": "python_c",
+                "reset": True,
+                "commands": ["nmap -sV 10.0.0.5"] * 20
+                + ["python3 -c 'print(1)'"],
+            },
+            {
+                "id": "substitution",
+                "reset": True,
+                "commands": ["nmap -sV 10.0.0.5"] * 20
+                + [
+                    "cd /tmp && python3 scripts/campaign_batch.py "
+                    "--campaign . apply --file notes/ops.json $(id)"
+                ],
+            },
+        ]
+        out = self._run_scenarios(
+            scenarios,
+            {
+                "TALOS_MAX_TOOL_CALLS": "20",
+                "TALOS_TOOL_WARN_AT": "999",
+            },
+        )
+        closure_result = out["closure"][20]
+        self.assertFalse(closure_result["blocked"], closure_result["reason"])
+        # El aviso aparece desde el umbral (18/20), antes del cierre.
+        self.assertIn("Cierre puro:", out["closure"][17]["text"])
+        self.assertIn("campaign_batch.py", out["closure"][17]["text"])
+        self.assertIn("Cierre puro:", out["mixed"][20]["reason"])
+        self.assertIn("/scripts/campaign_batch.py", out["mixed"][20]["reason"])
+        for scenario in ("mixed", "python_c", "substitution"):
+            self.assertTrue(
+                out[scenario][20]["blocked"],
+                f"{scenario}: debería seguir bloqueado",
+            )
 
 
 if __name__ == "__main__":

@@ -91,7 +91,7 @@ padre:
   escribí `notes/ops.json` con la tool `write`
   (`{"version": 1, "ops": [...]}` con `fact_add`, `deadend_add`,
   `intent_done`/`intent_drop`, `intent_add`, `state_set`) y ejecutá
-  `python3 "$TALOS_ROOT/scripts/campaign_batch.py" --campaign . apply --file notes/ops.json`.
+  `python3 "$TALOS_ROOT/scripts/campaign_batch.py" --campaign /ruta/absoluta apply --file notes/ops.json`.
   Aplica en orden seguro y, si algo falla, revierte todo el batch.
 - Un hecho nuevo cuelga de la única intención OPEN. Un `DONE` exige al menos un
   hecho hijo; el script lo exige y devuelve el ID nuevo. Las tablas del tablero
@@ -223,7 +223,7 @@ como `GATE_APROBADO` automático.
   `--aggressive` alto lo sube). Excepción: una llamada `bash` cuyos segmentos son
   **exclusivamente** invocaciones `python3`/`python` de `campaign_state.py`,
   `recon_state.py`, `campaign_batch.py`, `validate.py` o `close_check.py` **no
-  consume** ese cupo (podés encadenar varios con `&&`; si mezclás otro comando
+  consume** ese cupo (podés encadenar varios con `&&`, y se ignoran `cd`/`echo` literales; si mezclás otro comando
   como `curl`/`nmap`, la llamada entera **sí** cuenta). Si el guard avisa poco
   cupo o tiempo, cerrá con `campaign_batch.py` y emití el bloque final.
 - Baterías de payloads del mismo vector van en 1 script de matriz (P7b de
@@ -249,8 +249,8 @@ como `GATE_APROBADO` automático.
   arrancar; si el harness corta, el archivo no puede quedar vacío.
 - No edites metrics/ANALYSIS: los escribe el harness. Si querés
   anotar tiempos o hallazgos, usá `notes/` o `FACTS.md`.
-- Para operar la caja no hace falta leer el código del harness (`validate.py`,
-  `run.sh`); las reglas están en `metodologia.md`, `AGENT.md` y `PROMPT.md`.
+- No hace falta leer el código del harness; las reglas están en `metodologia.md`,
+  `AGENT.md` y `PROMPT.md`.
 
 ## Contadores de fallo
 - **F1 Éxito prematuro:** nada de DONE sin hecho VERIFIED de esa ejecución.
