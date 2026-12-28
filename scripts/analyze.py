@@ -558,6 +558,11 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
     except Exception:
         budget = {"available": False}
     recon = recon_metrics(campaign, result, deadends, phases, budget)
+    dropped_intents, dropped_classes = metrics_close.dropped_class_counts(campaign)
+    dropped_class_text = metrics_close.format_dropped_classes(
+        dropped_intents, dropped_classes
+    )
+    root_time = metrics_close.root_time_details(campaign)
 
     lines = [
         f"# ANALYSIS — {campaign.name}",
@@ -567,10 +572,13 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         "## Resumen",
         "",
         f"- Estado: **{st['status'] or '—'}** · Fase: {st['phase'] or '—'}",
-        f"- Hechos: {st['facts_total']} totales · {st['facts_verified']} VERIFIED · "
-        f"{st['facts_failed']} FAILED · {st['facts_provisional']} PROVISIONAL",
+        f"- Hechos: {st['facts_non_gate']} sin gates · {st['facts_verified']} VERIFIED · "
+        f"{st['facts_failed']} FAILED · {st['facts_provisional']} PROVISIONAL · "
+        f"{st['facts_gate']} gates ({st['facts_gate_approved']} APROBADO, "
+        f"{st['facts_gate_pending']} PENDIENTE)",
         f"- Intenciones: {st['intents_total']} · {st['intents_done']} DONE · "
         f"{st['intents_dropped']} DROPPED · {st['intents_open']} OPEN",
+        f"- DROPPED por clase de fallo: {dropped_class_text}",
         f"- Activos: {len(assets)} · " + " · ".join(
             f"{name}={asset_coverage.get(name, 0)}"
             for name in ("SIN_PROBAR", "EN_CURSO", "CUBIERTO", "DESCARTADO")
@@ -578,6 +586,8 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
         f"- Tiempo activo (ventanas de run): {format_duration(runs['active_seconds'])} · "
         f"pausas: {format_duration(runs['paused_seconds'])} · reloj total: {format_duration(runs['wall_seconds'])}"
         + (f" · {runs['runs']} run(s)" if runs["runs"] else ""),
+        f"- Tiempo a root: hecho {root_time['fact_id']} ({root_time['fact']}) · "
+        f"artefacto {root_time['artifact_source']} ({root_time['artifact']})",
         f"- Suma de segundos por iteración (metrics): {total_sec:.0f}s"
         + (f" · llamadas registradas: {total_calls:.0f}" if total_calls else ""),
         f"- Iteraciones ejecutadas: {len(executed_rows)} · con rechazo de validación: {len(rejected_rows)} "
@@ -886,7 +896,8 @@ def write_postmortem(campaign: Path, analysis: str, data: dict) -> bool:
         "",
         "## 1. Resultado",
         f"- Estado: {st['status'] or '—'} · Fase: {st['phase'] or '—'}",
-        f"- Hechos: {st['facts_verified']} VERIFIED / {st['facts_total']} · "
+        f"- Hechos: {st['facts_verified']} VERIFIED / {st['facts_non_gate']} sin gates · "
+        f"{st['facts_gate']} gates · "
         f"Intenciones: {st['intents_done']} DONE / {st['intents_total']} · {st['intents_dropped']} DROPPED",
         f"- Tiempo activo (ventanas de run): {format_duration(data['runs']['active_seconds'])} · "
         f"pausas: {format_duration(data['runs']['paused_seconds'])} · reloj total: "

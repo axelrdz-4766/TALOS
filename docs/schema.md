@@ -250,8 +250,10 @@ Primera tabla (una fila por iteración):
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
 Después, `## Cierre` con la tabla de cierre (tiempo a foothold/root, llamadas
-totales, llamadas por hecho, rechazos, DROPPED, flags). Las filas históricas
-pueden usar `—`; el runner escribe los valores reales de las campañas nuevas.
+totales, llamadas por hecho, rechazos, DROPPED, flags). También separa el
+tiempo a root del hecho y del artefacto de prueba, y cuenta los hechos sin
+filas de gate por separado. Las filas históricas pueden usar `—`; el hook de
+`analyze.py` escribe los valores reales de las campañas nuevas.
 
 ## FINDINGS.md / BOARD-*.md
 

@@ -616,11 +616,20 @@ def stats(result: dict) -> dict:
     assets = result.get("assets", {})
     hypotheses = result.get("hypotheses", {})
     state = result["state"]
+    gate_tags = {"GATE_APROBADO", "GATE_PENDIENTE"}
     return {
         "facts_total": len(facts),
         "facts_verified": sum(1 for f in facts.values() if f["tag"] == "VERIFIED"),
         "facts_failed": sum(1 for f in facts.values() if f["tag"] == "FAILED"),
         "facts_provisional": sum(1 for f in facts.values() if f["tag"] == "PROVISIONAL"),
+        "facts_gate": sum(1 for f in facts.values() if f["tag"] in gate_tags),
+        "facts_gate_approved": sum(
+            1 for f in facts.values() if f["tag"] == "GATE_APROBADO"
+        ),
+        "facts_gate_pending": sum(
+            1 for f in facts.values() if f["tag"] == "GATE_PENDIENTE"
+        ),
+        "facts_non_gate": sum(1 for f in facts.values() if f["tag"] not in gate_tags),
         "intents_total": len(intents),
         "intents_open": sum(1 for i in intents.values() if i["estado"] == "OPEN"),
         "intents_done": sum(1 for i in intents.values() if i["estado"] == "DONE"),

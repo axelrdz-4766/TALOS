@@ -20,6 +20,7 @@ from proof_gate import FLAG_RE, PROOF_RE, ROOT_RE  # noqa: E402
 FAILCLASS_RE = re.compile(r"\bFAILCLASS:([A-Za-z0-9_-]+)")
 RUN_RE = re.compile(r"^=== run (\S+)")
 ROOT_FLAG_RE = re.compile(r"\broot\.txt\b", re.I)
+ROOT_ARTIFACT_CANDIDATES = ("loot/rootproof", "notes/root-verify.txt")
 CLOSE_HEADER = ["métrica", "valor"]
 
 
@@ -96,16 +97,17 @@ def first_run_start(campaign: Path) -> datetime | None:
     return best
 
 
-def _proof_ts(
+def _proof_ts_detail(
     fact_rows: list[list[str]],
     fact_header: list[str],
     start: datetime,
     predicate,
-) -> str:
+) -> tuple[str, str]:
     hecho_idx = _col(fact_header, "hecho", 2)
     tag_idx = _col(fact_header, "tag", 1)
     ts_idx = _col(fact_header, "ts", 5)
     best: datetime | None = None
+    best_id = ""
     for row in fact_rows:
         if len(row) <= max(hecho_idx, tag_idx, ts_idx):
             continue
@@ -120,66 +122,85 @@ def _proof_ts(
             continue
         if best is None or ts.timestamp() < best.timestamp():
             best = ts
+            best_id = str(row[0]).strip() if row else ""
     if best is None:
-        return "—"
-    return _fmt_duration(best.timestamp() - start.timestamp())
+        return "—", ""
+    return _fmt_duration(best.timestamp() - start.timestamp()), best_id
 
 
-def compute_close_rows(campaign: Path) -> list[list[str]]:
-    """Derive the eight closure metrics from FACTS/INTENTS/metrics/loot."""
-    metrics_path = campaign / "metrics.md"
-    if not metrics_path.exists():
-        raise TableError("metrics.md no existe")
-    m_header, m_rows = read_table(metrics_path)
+def _proof_ts(
+    fact_rows: list[list[str]],
+    fact_header: list[str],
+    start: datetime,
+    predicate,
+) -> str:
+    return _proof_ts_detail(fact_rows, fact_header, start, predicate)[0]
+
+
+def _root_artifact_time(campaign: Path, start: datetime) -> tuple[str, str]:
+    for relative in ROOT_ARTIFACT_CANDIDATES:
+        path = campaign / relative
+        try:
+            if not path.is_file() or path.stat().st_size <= 0:
+                continue
+            stamp = datetime.fromtimestamp(path.stat().st_mtime, tz=start.tzinfo)
+        except (OSError, OverflowError, ValueError):
+            continue
+        if stamp.timestamp() < start.timestamp():
+            continue
+        return _fmt_duration(stamp.timestamp() - start.timestamp()), relative
+    return "—", "sin artefacto"
+
+
+def _root_details(
+    campaign: Path,
+    start: datetime | None,
+    fact_header: list[str],
+    fact_rows: list[list[str]],
+) -> tuple[str, str, str, str]:
+    if start is None:
+        return "—", "sin hecho", "—", "sin artefacto"
+    root, fact_id = _proof_ts_detail(
+        fact_rows,
+        fact_header,
+        start,
+        lambda hecho: bool(ROOT_RE.search(hecho) or ROOT_FLAG_RE.search(hecho)),
+    )
+    artifact, artifact_source = _root_artifact_time(campaign, start)
+    return root, fact_id or "sin hecho", artifact, artifact_source
+
+
+def root_time_details(campaign: Path) -> dict:
+    """Return the evidence timestamp and the proof-artifact timestamp for root."""
+    start = first_run_start(campaign)
     fact_header, fact_rows = _read_rows(campaign / "FACTS.md")
-    intent_header, intent_rows = _read_rows(campaign / "INTENTS.md")
+    root, fact_id, artifact, artifact_source = _root_details(
+        campaign, start, fact_header, fact_rows
+    )
+    if start is None:
+        return {
+            "start": "",
+            "fact": root,
+            "fact_id": fact_id,
+            "artifact": artifact,
+            "artifact_source": artifact_source,
+        }
+    return {
+        "start": start.isoformat(),
+        "fact": root,
+        "fact_id": fact_id,
+        "artifact": artifact,
+        "artifact_source": artifact_source,
+    }
 
-    fase_idx = _col(m_header, "fase", 1)
-    dropped_idx = _col(m_header, "intents_dropped", 3)
-    calls_idx = _col(m_header, "llamadas", 5)
-    rejects_idx = _col(m_header, "rechazos", 6)
 
-    total_calls = sum(_int(row[calls_idx]) for row in m_rows if len(row) > calls_idx)
-    total_rejects = sum(_int(row[rejects_idx]) for row in m_rows if len(row) > rejects_idx)
-    total_dropped = sum(_int(row[dropped_idx]) for row in m_rows if len(row) > dropped_idx)
-
-    tag_idx = _col(fact_header, "tag", 1)
+def _dropped_classes(
+    fact_header: list[str],
+    fact_rows: list[list[str]],
+    intent_rows: list[list[str]],
+) -> tuple[int, dict[str, int]]:
     hecho_idx = _col(fact_header, "hecho", 2)
     padre_idx = _col(fact_header, "padre", 6)
-    facts_verified = sum(
-        1 for row in fact_rows if len(row) > tag_idx and row[tag_idx].strip() == "VERIFIED"
-    )
-
-    start = first_run_start(campaign)
-    if start is None:
-        foot = root = "—"
-    else:
-        foot = _proof_ts(
-            fact_rows,
-            fact_header,
-            start,
-            lambda hecho: not ROOT_RE.search(hecho) and not FLAG_RE.search(hecho),
-        )
-        root = _proof_ts(
-            fact_rows,
-            fact_header,
-            start,
-            lambda hecho: bool(ROOT_RE.search(hecho) or ROOT_FLAG_RE.search(hecho)),
-        )
-
-    dropped_by_phase: dict[str, int] = defaultdict(int)
-    for row in m_rows:
-        if len(row) <= max(fase_idx, dropped_idx):
-            continue
-        count = _int(row[dropped_idx])
-        if count:
-            dropped_by_phase[row[fase_idx].strip()] += count
-    dropped_phase_text = (
-        ", ".join(f"{key}:{value}" for key, value in sorted(dropped_by_phase.items()))
-        if dropped_by_phase
-        else "ninguno"
-    )
-
     facts_by_parent: dict[str, list[str]] = defaultdict(list)
     for row in fact_rows:
         if len(row) > max(padre_idx, hecho_idx):
@@ -197,12 +218,82 @@ def compute_close_rows(campaign: Path) -> list[list[str]]:
                 found = match.group(1)
                 break
         dropped_classes[found or "sin-etiqueta"] += 1
-    if dropped_intents:
-        dropped_class_text = ", ".join(
-            f"{key}:{value}" for key, value in sorted(dropped_classes.items())
-        )
+    return dropped_intents, dict(dropped_classes)
+
+
+def dropped_class_counts(campaign: Path) -> tuple[int, dict[str, int]]:
+    fact_header, fact_rows = _read_rows(campaign / "FACTS.md")
+    _intent_header, intent_rows = _read_rows(campaign / "INTENTS.md")
+    return _dropped_classes(fact_header, fact_rows, intent_rows)
+
+
+def format_dropped_classes(total: int, counts: dict[str, int]) -> str:
+    if not total:
+        return "ninguno"
+    return ", ".join(f"{key}:{value}" for key, value in sorted(counts.items()))
+
+
+def compute_close_rows(campaign: Path) -> list[list[str]]:
+    """Derive closure metrics from FACTS/INTENTS/metrics/loot."""
+    metrics_path = campaign / "metrics.md"
+    if not metrics_path.exists():
+        raise TableError("metrics.md no existe")
+    m_header, m_rows = read_table(metrics_path)
+    fact_header, fact_rows = _read_rows(campaign / "FACTS.md")
+    _intent_header, intent_rows = _read_rows(campaign / "INTENTS.md")
+
+    fase_idx = _col(m_header, "fase", 1)
+    dropped_idx = _col(m_header, "intents_dropped", 3)
+    calls_idx = _col(m_header, "llamadas", 5)
+    rejects_idx = _col(m_header, "rechazos", 6)
+
+    total_calls = sum(_int(row[calls_idx]) for row in m_rows if len(row) > calls_idx)
+    total_rejects = sum(_int(row[rejects_idx]) for row in m_rows if len(row) > rejects_idx)
+    tag_idx = _col(fact_header, "tag", 1)
+    tags = [
+        row[tag_idx].strip()
+        for row in fact_rows
+        if len(row) > tag_idx
+    ]
+    facts_verified = tags.count("VERIFIED")
+    facts_failed = tags.count("FAILED")
+    facts_provisional = tags.count("PROVISIONAL")
+    facts_gate_approved = tags.count("GATE_APROBADO")
+    facts_gate_pending = tags.count("GATE_PENDIENTE")
+    facts_gate = facts_gate_approved + facts_gate_pending
+    facts_non_gate = len(tags) - facts_gate
+
+    start = first_run_start(campaign)
+    if start is None:
+        foot = "—"
     else:
-        dropped_class_text = "ninguno"
+        foot = _proof_ts(
+            fact_rows,
+            fact_header,
+            start,
+            lambda hecho: not ROOT_RE.search(hecho) and not FLAG_RE.search(hecho),
+        )
+    root, root_fact_id, root_artifact, root_artifact_source = _root_details(
+        campaign, start, fact_header, fact_rows
+    )
+
+    dropped_by_phase: dict[str, int] = defaultdict(int)
+    for row in m_rows:
+        if len(row) <= max(fase_idx, dropped_idx):
+            continue
+        count = _int(row[dropped_idx])
+        if count:
+            dropped_by_phase[row[fase_idx].strip()] += count
+    dropped_phase_text = (
+        ", ".join(f"{key}:{value}" for key, value in sorted(dropped_by_phase.items()))
+        if dropped_by_phase
+        else "ninguno"
+    )
+
+    dropped_intents, dropped_classes = _dropped_classes(
+        fact_header, fact_rows, intent_rows
+    )
+    dropped_class_text = format_dropped_classes(dropped_intents, dropped_classes)
 
     flags: list[str] = []
     for name in ("user.txt", "root.txt"):
@@ -219,8 +310,21 @@ def compute_close_rows(campaign: Path) -> list[list[str]]:
     return [
         ["tiempo a foothold", foot],
         ["tiempo a root", root],
+        ["fuente tiempo a root", root_fact_id],
+        ["tiempo a root (artefacto)", root_artifact],
+        ["fuente tiempo a root (artefacto)", root_artifact_source],
         ["llamadas totales", str(total_calls)],
         ["llamadas por hecho VERIFIED", calls_per_verified],
+        [
+            "hechos sin gates",
+            f"{facts_non_gate} ({facts_verified} VERIFIED, {facts_failed} FAILED, "
+            f"{facts_provisional} PROVISIONAL)",
+        ],
+        [
+            "gates",
+            f"{facts_gate} ({facts_gate_approved} APROBADO, "
+            f"{facts_gate_pending} PENDIENTE)",
+        ],
         ["rechazos de precondición", str(total_rejects)],
         ["DROPPED por fase", dropped_phase_text],
         ["DROPPED por clase de fallo", dropped_class_text],

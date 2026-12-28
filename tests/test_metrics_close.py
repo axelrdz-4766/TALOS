@@ -2,6 +2,7 @@
 """Tests for the closure metrics table written into metrics.md."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -92,8 +93,16 @@ class MetricsCloseTests(unittest.TestCase):
             [
                 ["tiempo a foothold", "5m0s"],
                 ["tiempo a root", "6m0s"],
+                ["fuente tiempo a root", "F-003"],
+                ["tiempo a root (artefacto)", "—"],
+                ["fuente tiempo a root (artefacto)", "sin artefacto"],
                 ["llamadas totales", "22"],
                 ["llamadas por hecho VERIFIED", "7.33"],
+                [
+                    "hechos sin gates",
+                    "5 (3 VERIFIED, 2 FAILED, 0 PROVISIONAL)",
+                ],
+                ["gates", "0 (0 APROBADO, 0 PENDIENTE)"],
                 ["rechazos de precondición", "1"],
                 ["DROPPED por fase", "F2:2"],
                 ["DROPPED por clase de fallo", "SQLI:1, sin-etiqueta:1"],
@@ -153,6 +162,29 @@ class MetricsCloseTests(unittest.TestCase):
         rows = dict(compute_close_rows(self.campaign))
         self.assertEqual(rows["tiempo a foothold"], "5m0s")
         self.assertEqual(rows["tiempo a root"], "11m0s")
+
+    def test_root_artifact_time_is_reported_with_its_source(self) -> None:
+        artifact = self.campaign / "loot" / "rootproof"
+        artifact.write_text("uid=0(root) gid=0(root)\n", encoding="utf-8")
+        start = first_run_start(self.campaign)
+        assert start is not None
+        os.utime(artifact, (start.timestamp() + 420, start.timestamp() + 420))
+        rows = dict(compute_close_rows(self.campaign))
+        self.assertEqual(rows["tiempo a root"], "6m0s")
+        self.assertEqual(rows["fuente tiempo a root"], "F-003")
+        self.assertEqual(rows["tiempo a root (artefacto)"], "7m0s")
+        self.assertEqual(rows["fuente tiempo a root (artefacto)"], "loot/rootproof")
+        artifact.unlink()
+        fallback = self.campaign / "notes" / "root-verify.txt"
+        fallback.parent.mkdir(parents=True, exist_ok=True)
+        fallback.write_text("uid=0(root)\n", encoding="utf-8")
+        os.utime(fallback, (start.timestamp() + 480, start.timestamp() + 480))
+        rows_fallback = dict(compute_close_rows(self.campaign))
+        self.assertEqual(rows_fallback["tiempo a root (artefacto)"], "8m0s")
+        self.assertEqual(
+            rows_fallback["fuente tiempo a root (artefacto)"],
+            "notes/root-verify.txt",
+        )
 
     def test_analyze_hook_writes_close_table(self) -> None:
         proc = subprocess.run(

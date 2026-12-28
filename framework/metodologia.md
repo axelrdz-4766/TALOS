@@ -643,8 +643,13 @@ Cierre de campaña, obligatorio:
 | --- | --- |
 | tiempo a foothold | |
 | tiempo a root | |
+| fuente tiempo a root | |
+| tiempo a root (artefacto) | |
+| fuente tiempo a root (artefacto) | |
 | llamadas totales | |
 | llamadas por hecho VERIFIED | |
+| hechos sin gates | |
+| gates | |
 | rechazos de precondición | |
 | DROPPED por fase | |
 | DROPPED por clase de fallo | |

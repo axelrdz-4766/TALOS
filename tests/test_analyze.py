@@ -155,6 +155,38 @@ class AnalyzeTests(unittest.TestCase):
         self.assertEqual(len(data["assets"]), 2)
         self.assertEqual(len(data["hypotheses"]), 1)
 
+    def test_gate_facts_and_dropped_classes_are_explicit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "box"
+            make_campaign(campaign)
+            facts = [
+                ["F-001", "VERIFIED", "target definido", "—", "TARGET.md", "2026-01-01", "—"],
+                ["F-010", "FAILED", "fallo SQLi; FAILCLASS:SQLI", "curl", "notes/x", "2026-01-01", "I-002"],
+                ["F-011", "FAILED", "fallo sin clase", "curl", "notes/x", "2026-01-01", "I-003"],
+                ["F-GATE-001", "GATE_APROBADO", "gate aprobado", "—", "notes/x", "2026-01-01", "—"],
+                ["F-GATE-002", "GATE_PENDIENTE", "gate pendiente", "—", "notes/x", "2026-01-01", "—"],
+            ]
+            intents = [
+                ["I-002", "DROPPED", "F-001", "probar", "curl", "fallo", "no", "F1", "2026-01-01", "fam-b"],
+                ["I-003", "DROPPED", "F-001", "probar2", "curl", "fallo", "no", "F1", "2026-01-01", "fam-c"],
+            ]
+            (campaign / "FACTS.md").write_text(
+                "# FACTS\n\n" + render_table(FACT_COLUMNS, facts) + "\n",
+                encoding="utf-8",
+            )
+            (campaign / "INTENTS.md").write_text(
+                "# INTENTS\n\n" + render_table(INTENT_COLUMNS, intents) + "\n",
+                encoding="utf-8",
+            )
+            text, data = build_analysis(campaign)
+        self.assertEqual(data["stats"]["facts_non_gate"], 3)
+        self.assertEqual(data["stats"]["facts_gate"], 2)
+        self.assertIn("3 sin gates", text)
+        self.assertIn("2 gates (1 APROBADO, 1 PENDIENTE)", text)
+        self.assertIn(
+            "DROPPED por clase de fallo: SQLI:1, sin-etiqueta:1", text
+        )
+
     def _campaign_with_roles(self, roles: list[str]) -> Path:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
