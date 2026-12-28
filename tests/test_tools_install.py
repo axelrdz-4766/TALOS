@@ -26,6 +26,7 @@ PACKS = [
     "nth",
     "arjun",
     "ad",
+    "win",
     "all",
 ]
 
@@ -184,6 +185,22 @@ class ToolsInstallTests(unittest.TestCase):
             entry = detected["impacket_secretsdump"]
             self.assertTrue(entry["available"])
             self.assertEqual(entry["path"], str(fallback))
+
+    def test_win_pack_dry_run_lists_cli_stack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = {**os.environ, "HOME": str(root / "home")}
+            proc = subprocess.run(
+                ["bash", str(INSTALL), "--pack", "win", "--dry-run"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+            )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("DRY-RUN", proc.stdout)
+        for token in ("impacket==0.13.1", "bloodhound", "certipy", "netexec", "evil-winrm", "kerbrute"):
+            self.assertIn(token, proc.stdout)
 
 
 if __name__ == "__main__":

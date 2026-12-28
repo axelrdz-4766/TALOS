@@ -80,6 +80,17 @@ def doctor_report(campaign: Path | None = None, home_tools: Path | None = None) 
             "Para rutas AD offline sin Neo4j instalar pack ad: "
             "scripts/install-tools.sh --pack ad (opcional; solo Windows/AD)"
         )
+    win_gui = [
+        name
+        for name in ("xfreerdp3", "xvfb", "xdotool")
+        if not (tools.get(name) or {}).get("available")
+    ]
+    if win_gui:
+        advisory.append(
+            "RDP GUI headless incompleto (falta " + ", ".join(win_gui) + "): "
+            "scripts/install-tools.sh --pack win --system; para CLI usá "
+            "'nxc rdp --screenshot/-x' (no necesita X) o el pack win"
+        )
     if (tools.get("ghidra") or {}).get("available") and not shutil.which("java"):
         advisory.append(
             "Ghidra está instalado pero falta java (JDK); instalalo con tu gestor"

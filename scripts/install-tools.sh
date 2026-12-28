@@ -32,7 +32,9 @@ packs (separados por coma):
   nth      name-that-hash vía pipx
   arjun    arjun vía pipx (repo AGPL-3.0; se invoca como proceso externo)
   ad       impacket, bloodhound, ldapdomaindump y certipy-ad (pipx por app; sin Neo4j)
-  all      re, browser, jwt, pwn, crypto, nth, arjun y web (no incluye core ni ad)
+  win      NetExec, Evil-WinRM, Impacket, certipy, BloodHound y kerbrute; stack RDP/CLI
+           (xfreerdp, Xvfb, xdotool, tesseract, ffmpeg, xclip) con --system
+  all      re, browser, jwt, pwn, crypto, nth, arjun y web (no incluye core, ad ni win)
 
 opciones:
   --dry-run             imprime las acciones y no escribe ni descarga nada
@@ -94,7 +96,7 @@ if [ -z "$PACKS" ]; then
 fi
 
 IFS=',' read -ra REQUESTED_PACKS <<< "$PACKS"
-VALID_PACKS="core re browser jwt web pwn crypto nth arjun ad all"
+VALID_PACKS="core re browser jwt web pwn crypto nth arjun ad win all"
 for raw_pack in "${REQUESTED_PACKS[@]}"; do
   pack=$(printf '%s' "$raw_pack" | tr -d '[:space:]')
   [ -n "$pack" ] || continue
@@ -392,6 +394,153 @@ install_pack_ad() {
   return "$rc"
 }
 
+pipx_install_tool() {
+  local spec="$1" bin_name="$2"
+  if command -v "$bin_name" >/dev/null 2>&1; then
+    echo "OK: $bin_name ya está instalado"
+    return 0
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY-RUN: pipx install $spec"
+    return 0
+  fi
+  require_pipx || return 1
+  if pipx install "$spec"; then
+    echo "OK: $bin_name instalado ($spec)"
+    return 0
+  fi
+  echo "ERROR: pipx install $spec falló" >&2
+  return 1
+}
+
+link_local_opt_tool() {
+  local name="$1"
+  local opt="$HOME/.local/opt/usr"
+  local target="$opt/bin/$name"
+  local libdir="$opt/lib"
+  if ! command -v "$name" >/dev/null 2>&1; then
+    if [ ! -x "$target" ]; then
+      return 0
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY-RUN: wrapper $BIN_DIR/$name -> $target (LD_LIBRARY_PATH=$libdir)"
+      return 0
+    fi
+    ensure_dir "$BIN_DIR"
+    {
+      printf '#!/bin/sh\n'
+      printf 'export LD_LIBRARY_PATH="%s${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n' "$libdir"
+      printf 'exec "%s" "$@"\n' "$target"
+    } > "$BIN_DIR/$name"
+    chmod 0755 "$BIN_DIR/$name"
+    echo "OK: wrapper $name -> $target"
+  fi
+}
+
+link_local_opt_tools() {
+  local name
+  for name in xfreerdp3 xfreerdp xdotool Xvfb xvfb-run xclip scrot; do
+    link_local_opt_tool "$name"
+  done
+}
+
+install_pack_win_system() {
+  link_local_opt_tools
+  local missing=()
+  local tool
+  if ! command -v xfreerdp3 >/dev/null 2>&1 && ! command -v xfreerdp >/dev/null 2>&1; then
+    missing+=("xfreerdp")
+  fi
+  for tool in Xvfb xdotool tesseract magick ffmpeg xclip smbclient rpcclient ldapsearch; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      missing+=("$tool")
+    fi
+  done
+  if [ "${#missing[@]}" -eq 0 ]; then
+    echo "OK: dependencias de sistema para Windows/RDP presentes"
+    return 0
+  fi
+  echo "AVISO: faltan binarios de sistema/CLI para Windows/RDP: ${missing[*]}" >&2
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY-RUN: instalar con el gestor de paquetes (requiere --system): freerdp/xvfb/xdotool/tesseract/imagemagick/ffmpeg/xclip/smbclient/ldap"
+    return 0
+  fi
+  if [ "$SYSTEM_INSTALL" -ne 1 ]; then
+    echo "AVISO: repetí con --system para instalarlos, o instalalos con tu gestor. NetExec RDP (nxc rdp) funciona headless sin xfreerdp/Xvfb." >&2
+    return 0
+  fi
+  if command -v pacman >/dev/null 2>&1; then
+    sudo pacman -S --needed --noconfirm freerdp xorg-server-xvfb xdotool tesseract imagemagick ffmpeg xclip smbclient openldap mingw-w64 || return 1
+  elif command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update || return 1
+    sudo apt-get install -y xvfb xdotool tesseract-ocr imagemagick ffmpeg xclip smbclient ldap-utils mingw-w64 || return 1
+    sudo apt-get install -y freerdp3-x11 || sudo apt-get install -y freerdp2-x11 || true
+  elif command -v dnf >/dev/null 2>&1; then
+    sudo dnf install -y freerdp xorg-x11-server-Xvfb xdotool tesseract ImageMagick ffmpeg xclip samba-client openldap-clients mingw64-gcc || return 1
+  elif command -v apk >/dev/null 2>&1; then
+    sudo apk add freerdp xvfb xdotool tesseract imagemagick ffmpeg xclip samba-client openldap-clients mingw-w64-gcc || return 1
+  else
+    echo "AVISO: gestor de paquetes no reconocido; instalá manualmente: ${missing[*]}" >&2
+  fi
+}
+
+install_pack_win() {
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY-RUN: pipx install impacket==0.13.1"
+    echo "DRY-RUN: pipx install bloodhound==1.9.0"
+    echo "DRY-RUN: pipx install ldapdomaindump==0.10.0"
+    echo "DRY-RUN: pipx install certipy-ad==5.1.0"
+    echo "DRY-RUN: pipx install ${TALOS_WIN_NXC_SPEC:-netexec}"
+    echo "DRY-RUN: gem install --user-install evil-winrm (si falta)"
+    echo "DRY-RUN: descargar kerbrute v1.0.3 (linux amd64) en $TOOLS_HOME/bin"
+    install_pack_win_system
+    return 0
+  fi
+  local rc=0
+  pipx_install_tool 'impacket==0.13.1' impacket-secretsdump || rc=1
+  pipx_install_tool 'bloodhound==1.9.0' bloodhound-python || rc=1
+  pipx_install_tool 'ldapdomaindump==0.10.0' ldapdomaindump || rc=1
+  pipx_install_tool 'certipy-ad==5.1.0' certipy || rc=1
+  pipx_install_tool "${TALOS_WIN_NXC_SPEC:-netexec}" nxc || rc=1
+  if ! command -v evil-winrm >/dev/null 2>&1; then
+    if command -v gem >/dev/null 2>&1; then
+      if gem install --user-install evil-winrm; then
+        echo "OK: evil-winrm instalado"
+      else
+        echo "AVISO: evil-winrm no pudo instalarse con gem; usá 'nxc winrm' o 'evil-winrm' de tu gestor" >&2
+      fi
+    else
+      echo "AVISO: falta evil-winrm y gem; usá 'nxc winrm' o instalá Ruby" >&2
+    fi
+  else
+    echo "OK: evil-winrm ya está instalado"
+  fi
+  if ! command -v kerbrute >/dev/null 2>&1; then
+    case "$(uname -m)" in
+      x86_64|amd64)
+        ensure_dir "$TOOLS_HOME/bin"
+        if download_file \
+          "https://github.com/ropnop/kerbrute/releases/download/v1.0.3/kerbrute_linux_amd64" \
+          "$TOOLS_HOME/bin/kerbrute"; then
+          chmod 0755 "$TOOLS_HOME/bin/kerbrute"
+          ensure_dir "$BIN_DIR"
+          ln -sfn "$TOOLS_HOME/bin/kerbrute" "$BIN_DIR/kerbrute"
+          echo "OK: kerbrute instalado"
+        else
+          rc=1
+        fi
+        ;;
+      *)
+        echo "AVISO: kerbrute no tiene asset para $(uname -m); instalalo con tu gestor" >&2
+        ;;
+    esac
+  else
+    echo "OK: kerbrute ya está instalado"
+  fi
+  install_pack_win_system || rc=1
+  return "$rc"
+}
+
 install_zip_binary() {
   local url="$1" inner="$2" dest_name="$3"
   local zip="$TMP_DIR/${url##*/}"
@@ -444,6 +593,7 @@ process_pack() {
     nth) install_pack_nth || errors=$((errors + 1)) ;;
     arjun) install_pack_arjun || errors=$((errors + 1)) ;;
     ad) install_pack_ad || errors=$((errors + 1)) ;;
+    win) install_pack_win || errors=$((errors + 1)) ;;
     all)
       local item
       for item in re browser jwt pwn crypto nth arjun web; do

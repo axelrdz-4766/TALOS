@@ -4,6 +4,10 @@
 # pre: xfreerdp conectado en $DISPLAY, consola cmd enfocada, tesseract+ffmpeg.
 # verifica md5 por bloque en el target (Get-FileHash) y reintenta; ensambla y verifica.
 set -u
+# Los binarios extraídos en ~/.local/opt (caso RDP) necesitan sus libs locales.
+if [ -d "$HOME/.local/opt/usr/lib" ]; then
+  export LD_LIBRARY_PATH="$HOME/.local/opt/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 X=${XDOTOOL:-$HOME/.local/opt/usr/bin/xdotool}
 FF=$(command -v ffmpeg); TS=$(command -v tesseract)
 F=$1; R=$2; W=${3:-$($X search --onlyvisible --name FreeRDP 2>/dev/null | head -1)}

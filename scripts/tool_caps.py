@@ -105,6 +105,41 @@ TOOL_CATALOG: dict[str, dict] = {
         "name": "nxc",
         "hint": "instalar NetExec con el gestor del sistema",
     },
+    "evil_winrm": {
+        "kind": "bin",
+        "name": "evil-winrm",
+        "hint": "ejecutar scripts/install-tools.sh --pack win",
+    },
+    "xfreerdp3": {
+        "kind": "bin",
+        "name": "xfreerdp3",
+        "hint": "ejecutar scripts/install-tools.sh --pack win --system (GUI RDP opcional)",
+    },
+    "xvfb": {
+        "kind": "bin",
+        "name": "Xvfb",
+        "hint": "ejecutar scripts/install-tools.sh --pack win --system (GUI headless opcional)",
+    },
+    "xdotool": {
+        "kind": "bin",
+        "name": "xdotool",
+        "hint": "ejecutar scripts/install-tools.sh --pack win --system",
+    },
+    "kerbrute": {
+        "kind": "bin",
+        "name": "kerbrute",
+        "hint": "ejecutar scripts/install-tools.sh --pack win",
+    },
+    "smbclient": {
+        "kind": "bin",
+        "name": "smbclient",
+        "hint": "instalar samba-client con el gestor del sistema",
+    },
+    "rpcclient": {
+        "kind": "bin",
+        "name": "rpcclient",
+        "hint": "instalar samba-client con el gestor del sistema",
+    },
     "chisel": {
         "kind": "bin",
         "name": "chisel",
