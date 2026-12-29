@@ -19,6 +19,6 @@ privada.
 - [graph.md](graph.md) — grafo hecho/intención
 - [findings.md](findings.md) — reporte de cierre
 - [deadends.md](deadends.md) — vectores descartados
-- [metrics.md](metrics.md) — métricas de la campaña
 - [chain.md](chain.md) — resumen curado de la cadena
+- [metrics.md](metrics.md) — métricas de la campaña
 - [MANIFEST.sha256](MANIFEST.sha256) — integridad de este directorio

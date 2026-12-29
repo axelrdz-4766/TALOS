@@ -2,7 +2,7 @@
 
 Cierre: 2026-12-08. Cadena completa con IDs.
 
-## Cadena de ataque
+## Cadena
 1. F-002: puertos 22/80/443 (Apache 2.4.6, CentOS, PHP 7.4.16).
 2. F-003: FreePBX Administration 16.0.40.7 en /admin (Host <target-host>).
 3. F-005: mapeo CVE → CVE-2025-57819 (FreePBX < 16.0.89, advisory GHSA-m42g-xg4c-5f3h; consulta técnica sin nombre de máquina).

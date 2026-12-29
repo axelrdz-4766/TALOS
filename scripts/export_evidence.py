@@ -280,7 +280,7 @@ def main() -> int:
         "| caso | estado | fase | VERIFIED | intents DONE | intents DROPPED |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
-    for alias, slug, st, _ in cases:
+    for alias, slug, st, _ in sorted(cases, key=lambda item: item[0]):
         lines.append(
             f"| [{alias}]({alias}/README.md) | {st['status']} | {st['phase']} | "
             f"{st['facts_verified']} | {st['intents_done']} | {st['intents_dropped']} |"

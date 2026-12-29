@@ -2,7 +2,7 @@
 
 Fecha cierre: 2026-12-08. Cadena con IDs.
 
-## Cadena de ataque
+## Cadena
 1. F-001: sup. MÍNIMA (22/80/1515). Recon-fast 9s.
 2. F-002: HTML delata RFC1179/LPD + cola + nombre binario; ZIP público da FUENTE COMPLETA del LPD 1515.
 3. F-003: Popen(shell=True) job-name sin sanitize → RCE COMO LP.

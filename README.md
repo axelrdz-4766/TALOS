@@ -5,10 +5,11 @@ autorizados (Hack The Box y similares). No es un "prompt que hackea": es un
 protocolo de control con grafo de hechos, evidencia por artefacto, validación
 antes de ejecutar y gates humanos para acciones destructivas.
 
-**Resultado en 7 campañas reales: 6/7 máquinas resueltas (12 flags), 83 hechos
-`VERIFIED`, 4 resueltas en menos de 30 minutos.** La séptima llegó a foothold y se
-cerró en `BLOCKED` al agotarse el presupuesto de la API (lección incorporada al
-runner). Evidencia sanitizada en [`evidence/`](evidence/README.md).
+**Resultado en 13 campañas reales: 12/13 máquinas resueltas (24 flags) y una
+decimotercera con foothold y flag de usuario (25 flags en total), 364 hechos
+`VERIFIED`, 4 resueltas en menos de 30 minutos.** La pendiente quedó en F6 con la
+cadena de elevación a medio ejecutar y se pausó por presupuesto de la API; es
+reanudable. Evidencia sanitizada en [`evidence/`](evidence/README.md).
 
 ## Por qué existe
 
@@ -909,7 +910,7 @@ disciplina del operador.
 
 ## Evidencia y resultados
 
-- [`evidence/`](evidence/README.md): 7 casos sanitizados (hechos, intenciones,
+- [`evidence/`](evidence/README.md): 13 casos sanitizados (hechos, intenciones,
   grafo Mermaid, métricas, `MANIFEST.sha256` y verificación con
   `scripts/verify-evidence.sh`). Nombres de máquina/IPs/flags/credenciales se
   redactan mientras las máquinas estén activas; el mapeo queda privado.

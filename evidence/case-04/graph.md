@@ -10,30 +10,18 @@ flowchart TD
   F_008["F-008 VERIFIED roundcube DSN: roundcube:<redacted>"]
   F_009["F-009 VERIFIED OliveTin (root) en 127.0.0.1:1337 con acciones SHELL (ping host…"]
   F_010["F-010 VERIFIED /home: haris(750), kevin(750), sarah(750), it(750) — user.txt d…"]
-  F_011["F-011 FAILED bcrypt haris $2y$10$WHf1... tras custom+patterns+100k (2 diccio…"]
+  F_011["F-011 FAILED bcrypt haris <redacted>... tras custom+patterns+100k (2 diccion…"]
   F_012["F-012 VERIFIED uploads directorios files/ y modules/qashellmod: 0777 www-data …"]
   F_GATE_001["F-GATE-001 GATE_PENDIENTE bloque en root: falta haris (user.txt) — decidir: (a) darle int…"]
-  I_001(["I-001 DONE recon de servicios y enumeración NFS"])
-  I_002(["I-002 DONE reutilizar credenciales de onboarding en IMAP/Roundcube"])
-  I_003(["I-003 DONE login admin OpenSTAManager y mapear upload de módulos"])
-  I_004(["I-004 DONE upload_modules race → módulo PHP → RCE www-data"])
-  I_005(["I-005 DONE post-exploit www-data: MySQL, DSN, home, OliveTin"])
-  I_006(["I-006 DONE intento de crack bcrypt de haris"])
-  F_001 --> I_001
-  F_002 --> I_002
-  F_004 --> I_003
-  F_005 --> I_004
-  F_006 --> I_005
-  F_007 --> I_006
-  I_001 --> F_002
-  I_002 --> F_003
-  I_002 --> F_004
-  I_003 --> F_005
-  I_004 --> F_006
-  I_004 --> F_012
-  I_005 --> F_007
-  I_005 --> F_008
-  I_005 --> F_009
-  I_005 --> F_010
-  I_006 --> F_011
+  F_013["F-013 VERIFIED epoch2: <target-ip> viva con servicios identicos a F-001 (22 Op…"]
+  F_014["F-014 VERIFIED epoch2: login OSM en http://<target-ip>/index.php con Host <tar…"]
+  F_015["F-015 VERIFIED epoch2: login admin OK; upload directo de mod-shell.zip a /modu…"]
+  F_016["F-016 VERIFIED PROOF: efecto=user flag leida como haris via su desde webshell …"]
+  F_017["F-017 VERIFIED ROOTSVC: packages=1005 units=186 dbus=present; Ubuntu 24.04.4 k…"]
+  F_018["F-018 VERIFIED PROOF: efecto=acceso inicial www-data via webshell OSM (uid=33)…"]
+  F_019["F-019 VERIFIED ENUM F6 via webshell www-data: sudo www-data sin NOPASSWD (pass…"]
+  F_020["F-020 VERIFIED PROOF: efecto=acceso inicial y ejecucion arbitraria de comandos…"]
+  F_021["F-021 VERIFIED PROOF: efecto=user flag leida como haris via su desde webshell …"]
+  F_022["F-022 VERIFIED OLIVETIN: config.yaml 644 y OliveTin.service leidos via webshel…"]
+  F_023["F-023 VERIFIED PROOF: efecto=root uid=0 via inyeccion en db_pass de accion Oli…"]
 ```

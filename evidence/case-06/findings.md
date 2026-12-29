@@ -2,6 +2,15 @@
 
 Cadena completa, ordenada por fase. Todos los pasos con artefacto.
 
+## Cadena
+| fase | paso | evidencia |
+| --- | --- | --- |
+| F2 | 8443 DeviceHub 4.2.1: /api/status filtra serial | loot/login.html |
+| F4 | password=<redacted> → dashboard expone KioskUser | loot/dashboard.html |
+| F5 | RDP kiosk escape: power off + SCAN BADGE → Edge → cmd | notes/recipe-kiosk-escape.md |
+| F6 | MySQL root en refresh-dates.bat + plugin escribible → UDF sys_eval | loot/hex.png, loot/root_proof2.png |
+| F8 | user/root flags | loot/userchk4.png, loot/root_proof2.png |
+
 ## F1/F2 Recon y fingerprint
 - Puertos: 135, 3389, 5985, 8443 (logs/nmap-allports.txt).
 - 8443: Nexion DeviceHub v4.2.1 sobre http.sys; sin CVE público (vendor ficticio). 5985/3389/135: Windows 11/Server 2025 build 26100.

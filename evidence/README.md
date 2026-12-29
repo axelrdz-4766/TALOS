@@ -9,10 +9,16 @@ trae su `MANIFEST.sha256`.
 | [case-01](case-01/README.md) | DONE | F9 | 6 | 6 | 0 |
 | [case-02](case-02/README.md) | DONE | F8 → F9 (objetivo cumplido, cierre) | 11 | 9 | 1 |
 | [case-03](case-03/README.md) | DONE | F9 | 13 | 14 | 0 |
-| [case-04](case-04/README.md) | BLOCKED | F6 (root) — foothold www-data OK; BLOCKED por presupuesto | 11 | 6 | 0 |
+| [case-04](case-04/README.md) | DONE | F9 | 22 | 13 | 0 |
 | [case-05](case-05/README.md) | DONE | F9 cerrado | 15 | 9 | 0 |
 | [case-06](case-06/README.md) | DONE | F8-DONE | 14 | 4 | 0 |
 | [case-07](case-07/README.md) | DONE | F9 | 13 | 2 | 1 |
+| [case-08](case-08/README.md) | DONE | F9 | 48 | 69 | 1 |
+| [case-09](case-09/README.md) | DONE | F9 | 28 | 20 | 0 |
+| [case-10](case-10/README.md) | DONE | F9 | 44 | 31 | 1 |
+| [case-11](case-11/README.md) | DONE | F9 | 39 | 23 | 0 |
+| [case-12](case-12/README.md) | DONE | F9 | 51 | 25 | 2 |
+| [case-13](case-13/README.md) | RUNNING | F6 | 60 | 43 | 1 |
 
 ## Qué se redactó
 

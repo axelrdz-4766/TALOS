@@ -1,13 +1,14 @@
 # case-04 — resumen curado
 
-- **Estado:** BLOCKED en F6 (11 hechos VERIFIED, 6 intenciones DONE). Sin root.
-- **Superficie:** correo (IMAP/POP/webmail), NFS y una app de gestión de
-  soporte (OpenSTAManager 2.9.8).
+- **Estado:** DONE en época 2 (22 hechos VERIFIED). La época 1 había quedado
+  `BLOCKED` en F6 por créditos de API, sin root.
+- **Superficie:** correo (IMAP/POP/webmail), NFS de onboarding y OpenSTAManager
+  2.9.8; en la época 2, OliveTin local.
 - **Cadena:** export NFS con un PDF de onboarding → credenciales reutilizadas
-  en buzones → acceso admin a la app → race de subida de un módulo → webshell
-  como `www-data` → volcado de MySQL/DSN y enumeración de `/home` y servicios
-  internos. El intento de crack de un hash bcrypt sin GPU no prosperó.
-- **Cierre:** la API se quedó sin créditos; la campaña se cerró `BLOCKED` con
-  `BUDGET:API_CREDITS` y la pregunta concreta en `NEXT`. No se presenta como
-  resuelta.
-- **Lección:** presupuesto y reanudación deben ser parte del runner; hoy lo son.
+  en buzones → admin de OpenSTAManager → race de subida de un módulo → webshell
+  como `www-data` → `su - haris` → flag de usuario → OliveTin 3000.10.0 en
+  loopback (invitados) → acción `backup_database` con inyección en `db_pass` →
+  `uid=0` → flag de root.
+- **Cierre:** la campaña se reanudó en una segunda época y completó el objetivo.
+- **Lección:** el bloqueo era de presupuesto, no técnico; la reanudación con
+  contexto limpio permitió retomar desde el foothold y cerrar la cadena.

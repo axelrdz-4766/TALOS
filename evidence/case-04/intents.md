@@ -2,11 +2,18 @@
 
 Estados: OPEN | DONE | DROPPED. Una por iteración.
 
-| ID | estado | sources | accion | cmd | effect | gate | alineacion | creada |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| I-001 | DONE | F-001 | recon de servicios y enumeración NFS | recon-fast.sh; showmount -e; lectura de /srv/nfs/onboarding | F-002 | — | F1-F2 | 2026-12-08 |
-| I-002 | DONE | F-002 | reutilizar credenciales de onboarding en IMAP/Roundcube | IMAPS/roundcube con credenciales KEVIN | F-003,F-004 | — | F4 | 2026-12-08 |
-| I-003 | DONE | F-004 | login admin OpenSTAManager y mapear upload de módulos | login + acciones.php?id_module=6&op=upload | F-005 | — | F4 | 2026-12-08 |
-| I-004 | DONE | F-005 | upload_modules race → módulo PHP → RCE www-data | carrera de upload de componente; webshell modules/qashellmod/ws.php | F-006,F-012 | — | F4-F5 | 2026-12-08 |
-| I-005 | DONE | F-006 | post-exploit www-data: MySQL, DSN, home, OliveTin | volcado MySQL; lectura de roundcube/config; ss; ls /home | F-007,F-008,F-009,F-010 | — | F5 | 2026-12-08 |
-| I-006 | DONE | F-007 | intento de crack bcrypt de haris | john/hashcat (sin GPU accleration) | F-011 | — | F6 | 2026-12-08 |
+| ID | estado | sources | accion | cmd | effect | gate | alineacion | creada | familia |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| I-001 | DONE | F-001 | recon de servicios y enumeración NFS | recon-fast.sh; showmount -e; lectura de /srv/nfs/onboarding | F-002 | — | F1-F2 | 2026-12-08 | sin-familia |
+| I-002 | DONE | F-002 | reutilizar credenciales de onboarding en IMAP/Roundcube | IMAPS/roundcube con credenciales KEVIN | F-003,F-004 | — | F4 | 2026-12-08 | sin-familia |
+| I-003 | DONE | F-004 | login admin OpenSTAManager y mapear upload de módulos | login + acciones.php?id_module=6&op=upload | F-005 | — | F4 | 2026-12-08 | sin-familia |
+| I-004 | DONE | F-005 | upload_modules race → módulo PHP → RCE www-data | carrera de upload de componente; webshell modules/qashellmod/ws.php | F-006,F-012 | — | F4-F5 | 2026-12-08 | sin-familia |
+| I-005 | DONE | F-006 | post-exploit www-data: MySQL, DSN, home, OliveTin | volcado MySQL; lectura de roundcube/config; ss; ls /home | F-007,F-008,F-009,F-010 | — | F5 | 2026-12-08 | sin-familia |
+| I-006 | DONE | F-007 | intento de crack bcrypt de haris | john/hashcat (sin GPU accleration) | F-011 | — | F6 | 2026-12-08 | sin-familia |
+| I-007 | DONE | F-001 | epoch2 re-baseline: confirmar target <target-ip> y estado del foothold tras reset | nmap -sV --top-ports 100 <target-ip>; curl -H Host:<target-host> ws.php y login OSM | mismos servicios que F-001; webshell qashellmod 404 (reset); support_001 sirve login OpenSTAManager | no | F1 | 2026-12-25 | epoch2-rebaseline |
+| I-008 | DONE | F-013,F-004,F-005 | epoch2: re-login OSM admin y re-subir modulo mod-shell.zip para recuperar RCE www-data | python3 notes/exploit_epoch2.py (POST /index.php?op=login -> editor.php?id_module=6 -> actions.php?id_module=6&op=upload con blob) | F-014 | no | F1-F5 | 2026-12-25 | epoch2-refoothold |
+| I-009 | DONE | F-013,F-014 | epoch2: login OSM admin -> upload directo mod-shell.zip -> webshell -> leer ~/user.txt | python3 notes/exploit_epoch2_b.py (login POST ?op=login; upload directo actions.php?id_module=6&op=upload sin CSRF; ws.php; su - haris pty) | F-015,F-016 | no | F4-F5-F6 | 2026-12-25T03:10 | epoch2-refoothold |
+| I-010 | DONE | F-015,F-016 | F6 inventario de servicios root/D-Bus en target via webshell www-data con tools/f6-inventory | python3 notes/f6_inventory_run.py | nuevo hecho VERIFIED ROOTSVC: packages=... units=... dbus=... con artefacto notes/f6-inventory-*.txt | no | F6 | 2026-12-24T20:42:40-06:00 | f6-inventory |
+| I-011 | DONE | F-017,F-015 | F6 privesc: enumerar SUID/SGID/caps/cron/timers/sudo/writable y config de OliveTin via webshell www-data y su haris | python3 notes/f6_enum_epoch2.py | hecho VERIFIED ENUM: SUID/SGID/caps/cron/timers/sudo/OliveTin con artefacto notes/f6-enum-epoch2.txt | no | F6 | 2026-12-24T20:43:54-06:00 | f6-enum |
+| I-012 | DONE | F-017,F-019,F-015 | F6 privesc: leer /etc/OliveTin/config.yaml y OliveTin.service via webshell; probar acceso a 127.0.0.1:1337 desde php/sh y mapear accion SHELL explotable como root | python3 notes/f6_olivetin.py | hecho VERIFIED OLIVETIN con config y vector de ejecucion root | no | F6 | 2026-12-24T20:45:52-06:00 | f6-olivetin |
+| I-013 | DONE | F-022,F-019,F-015 | F6 OliveTin privesc: diagnosticar por que 127.0.0.1:1337 da timeout, revisar netns/permisos de /opt/backupScript.sh y /etc/OliveTin, y buscar via de ejecucion de accion como root | python3 notes/f6_olivetin2.py (webshell www-data: readlink ns/net pid 1495 vs self; cat /proc/1495/net/tcp; ss -ltnp; ls -la /opt /opt/backupScript.sh /etc/OliveTin; cat /opt/backupScript.sh; curl 127.0.0.1:1337 vias alternativas) | hecho VERIFIED OLIVETIN-DIAG con causa del timeout y vector concreto de ejecucion root en notes/f6-olivetin2.txt | no | F6 | 2026-12-24T20:48:16-06:00 | f6-olivetin |

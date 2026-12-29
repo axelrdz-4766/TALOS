@@ -1,6 +1,6 @@
 # Lecciones aprendidas
 
-Este documento lista defectos reales encontrados al revisar las 7 campañas antes
+Este documento lista defectos reales encontrados al revisar las primeras 7 campañas antes
 de publicarlas y cómo quedaron resueltos. Sirve como registro de ingeniería y
 como guía para no repetirlos.
 
