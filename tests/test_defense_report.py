@@ -30,6 +30,94 @@ def _unix_pipes(line: str) -> int:
 
 
 class DefenseReportPureTests(unittest.TestCase):
+    def test_john_mentions_are_not_invocations(self) -> None:
+        for text in ("echo Hola John", "printf 'hola john'", "cat notes/john.txt",
+                     "echo hashcat", "write:notes/john", "echo 'john"):
+            with self.subTest(text=text):
+                result = defense_report.classify_commands([{"command": text}])
+                self.assertEqual(result["techniques"], [])
+                self.assertEqual(result["other_commands"], 1)
+        for text in ("john --version", "/usr/bin/john --version", "hashcat --version"):
+            with self.subTest(text=text):
+                result = defense_report.classify_commands([{"command": text}])
+                self.assertEqual([t["technique_id"] for t in result["techniques"]], ["T1110.002"])
+
+    def test_cited_excerpt_matches_source_line_and_outcome(self) -> None:
+        # Physical line numbers include blank lines and malformed records.
+        def start(command):
+            return json.dumps({"type": "tool_execution_start", "toolName": "bash",
+                               "toolCallId": "a", "args": {"command": command}})
+
+        for error, expected in ((True, "error"), (False, "finalizada"), (None, "sin cierre")):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                logs = root / "logs"
+                logs.mkdir()
+                other = json.dumps({"type": "tool_execution_end", "toolCallId": "a", "isError": True})
+                (logs / "pi-a.jsonl").write_text(start("echo Hola John") + "\n" + other)
+                source = logs / "pi-b.jsonl"
+                lines = ["", "bad json", start("john --version | tee " + "a" * 32)]
+                if error is not None:
+                    lines.append(json.dumps({"type": "tool_execution_end", "toolCallId": "a",
+                                             "isError": error}))
+                source.write_text("\n".join(lines))
+                report = defense_report.render_report(defense_report._build_data(root))
+                rows = [line for line in report.splitlines() if line.startswith("| T1110.002 ")]
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertIn("logs/pi-b.jsonl:3", row)
+                self.assertIn(expected, row)
+                self.assertIn(r"john --version \| tee <hash>", row)
+                self.assertEqual(_unix_pipes(row), 7)
+                self.assertNotIn("Hola John", row)
+                self.assertNotIn("a" * 32, report)
+                self.assertIn("no confirman", report)
+
+    def test_fact_citation_follows_verified_id_not_row_position(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            facts = root / "FACTS.md"
+            header = "| ID | tag | hecho |\n| --- | --- | --- |\n"
+            decoy = "| F-001 | PROVISIONAL | PROOF: uid=0 señuelo |\n"
+            actual = "| F-017 | VERIFIED | PROOF: uid=0 muestra |\n"
+            for body in (decoy + actual, actual + decoy, decoy):
+                facts.write_text(header + body)
+                report = defense_report.render_report(defense_report._build_data(root))
+                self.assertNotIn("señuelo", report)
+                self.assertEqual("FACTS.md#F-017" in report, actual in body)
+                self.assertEqual("PROOF: uid=0 muestra" in report, actual in body)
+
+    def test_citation_round_trip_and_truncation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "logs").mkdir()
+            source = root / "logs" / "pi-fixture.jsonl"
+            for suffix in ("texto `literal`", "a " * 75):
+                event = {"type": "tool_execution_start", "toolName": "bash",
+                         "args": {"command": "john --version # " + suffix}}
+                source.write_text(json.dumps(event) + "\n")
+                report = defense_report.render_report(defense_report._build_data(root))
+                row = next(line for line in report.splitlines() if line.startswith("| T1110.002 "))
+                ref = re.search(r"(logs/pi-[\w.-]+\.jsonl):(\d+)", row)
+                self.assertIsNotNone(ref)
+                line = (root / ref[1]).read_text().splitlines()[int(ref[2]) - 1]
+                expected = json.loads(line)["args"]["command"].strip()
+                if len(expected) > 100:
+                    expected = expected[:99].rstrip() + "…"
+                self.assertIn(expected, row)
+
+    def test_ambiguous_fact_reference_is_not_cited(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "FACTS.md").write_text(
+                "| ID | tag | hecho |\n| --- | --- | --- |\n"
+                "| F-003 | VERIFIED | PROOF: uid=0 uno |\n"
+                "| F-003 | VERIFIED | PROOF: uid=0 dos |\n"
+            )
+            report = defense_report.render_report(defense_report._build_data(root))
+            self.assertNotIn("FACTS.md#F-003", report)
+            self.assertIn("referencia ambigua", report)
+
     def test_redact_text_and_cell(self) -> None:
         bad_tokens = ("ven" + "ice", "un" + "restricted", "un" + "censored")
         text = (

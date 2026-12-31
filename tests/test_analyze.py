@@ -70,6 +70,58 @@ def make_campaign(root: Path) -> None:
     (root / "logs" / "pi-20260101-iter1.jsonl").write_text(raw + "\n", encoding="utf-8")
 
 
+class TokenCostTests(unittest.TestCase):
+    def analyze_usage(self, *samples):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_campaign(root)
+            messages = [{"role": "user", "usage": {"input": 123456}}]
+            messages.extend({"role": "assistant", "usage": sample} for sample in samples)
+            events = [json.dumps({"type": "message_end", "message": msg}) for msg in messages]
+            (root / "logs" / "pi-20260101-iter1.jsonl").write_text("\n".join(events))
+            text, data = build_analysis(root)
+            return text, data["raw"]["tokens"]
+
+    def test_price_per_million_and_reported_cost_are_independent(self):
+        text, tokens = self.analyze_usage(
+            {"input": 1000000, "output": 0, "cacheRead": 1000000, "cacheWrite": 0, "cost": 0.25},
+            {"input": 0, "output": 1000000, "cacheRead": 0, "cacheWrite": 0,
+             "reasoning": 123, "cost": {"total": 0.125}},
+        )
+        self.assertEqual(tokens["cost"], 0.375)
+        self.assertEqual(tokens["total"], 3000000)
+        self.assertIn("Entrada sin caché | 1000000 | 0.075 | $0.075", text)
+        self.assertIn("Salida | 1000000 | 0.300 | $0.300", text)
+        self.assertIn("Lectura de caché | 1000000 | 0.0037 | $0.0037", text)
+        self.assertIn("Estimación de referencia: $0.3787", text)
+        self.assertIn("Reportado por Pi: $0.375", text)
+
+    def test_cache_write_unpriced_and_missing_cost(self):
+        text, tokens = self.analyze_usage({"input": 0, "output": 0, "cacheRead": 1, "cacheWrite": 9})
+        self.assertEqual(tokens["total"], 10)
+        self.assertIn("Escritura de caché | 9 | sin tarifa", text)
+        self.assertIn("Estimación parcial: $0.0000000037", text)
+        self.assertIn("Reportado por Pi: sin dato", text)
+
+    def test_only_unpriced_tokens_do_not_imply_a_free_run(self):
+        text, tokens = self.analyze_usage({"cacheWrite": 42, "input": -1, "cost": "NaN"})
+        self.assertEqual(tokens["total"], 42)
+        self.assertIn("Estimación no disponible", text)
+        self.assertIn("Reportado por Pi: sin dato", text)
+
+    def test_zero_cost_incomplete_usage_and_no_samples(self):
+        text, _ = self.analyze_usage({"input": 100, "output": 10, "cacheRead": 0,
+                                       "cacheWrite": 0, "cost": {"total": 0}})
+        self.assertIn("Reportado por Pi: $0.00", text)
+        self.assertIn("Estimación de referencia: $0.0000105", text)
+        partial, _ = self.analyze_usage({"input": 100, "output": 10, "cost": 0.1}, None)
+        self.assertIn("Estimación parcial", partial)
+        self.assertIn("Reportado por Pi: $0.10 (parcial", partial)
+        empty, _ = self.analyze_usage(None)
+        self.assertIn("sin datos de tokens", empty)
+        self.assertNotIn("Estimación de referencia: $0", empty)
+
+
 class AnalyzeTests(unittest.TestCase):
     def test_active_time_and_no_progress_exclude_rejections(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

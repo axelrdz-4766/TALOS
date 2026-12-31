@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sys
 import uuid
 from collections import Counter
@@ -159,6 +160,18 @@ def cell(text: str) -> str:
     return redact_text(text).replace("|", "\\|").replace("\n", " ")
 
 
+def _quoted_excerpt(example: str) -> str:
+    """Preserve literal backticks inside the Markdown code span."""
+    text = redact_text(example)
+    if len(text) > 100:
+        text = text[:99].rstrip() + "…"
+    text = text.replace("|", "\\|")
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
 def parse_policy_log(text: str) -> dict:
     counts: Counter[str] = Counter()
     blocked_examples: list[dict] = []
@@ -215,12 +228,21 @@ def extract_tool_commands(campaign: Path, max_events: int = 8000) -> tuple[list[
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
-        for line in lines:
+        pending: dict[str, dict] = {}
+        for line_no, line in enumerate(lines, 1):
             try:
                 event = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(event, dict) or event.get("type") != "tool_execution_start":
+            if not isinstance(event, dict):
+                continue
+            call_id = event.get("toolCallId")
+            if event.get("type") == "tool_execution_end" and isinstance(call_id, str):
+                start = pending.pop(call_id, None)
+                if start is not None:
+                    start["outcome"] = "error" if event.get("isError") else "finalizada"
+                continue
+            if event.get("type") != "tool_execution_start":
                 continue
             tool = str(event.get("toolName", "?") or "?")
             payload = event.get("args") or event.get("input") or {}
@@ -243,6 +265,8 @@ def extract_tool_commands(campaign: Path, max_events: int = 8000) -> tuple[list[
             commands.append(
                 {
                     "seq": seq,
+                    "citation": f"logs/{path.name}:{line_no}",
+                    "outcome": "sin cierre",
                     "tool": tool,
                     "command": command,
                     "raw_command": raw,
@@ -252,6 +276,8 @@ def extract_tool_commands(campaign: Path, max_events: int = 8000) -> tuple[list[
                     "epoch": epoch,
                 }
             )
+            if isinstance(call_id, str) and call_id:
+                pending[call_id] = commands[-1]
             by_tool[tool] += 1
         if truncated:
             break
@@ -277,6 +303,15 @@ def _relative_band(position: int, total: int) -> str:
     return "F7-DONE (post-compromiso/objetivo)"
 
 
+def _direct_program(command: str) -> str:
+    """Read the literal executable only. Never interpret or execute shell text."""
+    try:
+        first = next(iter(shlex.shlex(command, posix=True, punctuation_chars=True)), "")
+    except ValueError:
+        return ""
+    return Path(first).name
+
+
 def classify_commands(commands: list[dict]) -> dict:
     techniques: dict[str, dict] = {}
     other = 0
@@ -286,9 +321,15 @@ def classify_commands(commands: list[dict]) -> dict:
         text = str(item.get("command", "") or "").lower()
         matched = None
         for technique_id, name, pattern, hint, mitigation in TECHNIQUE_RULES:
-            if pattern.search(text):
-                matched = (technique_id, name, hint, mitigation)
-                break
+            if not pattern.search(text):
+                continue
+            # A name in a greeting, argument or file path is not an invocation.
+            if technique_id == "T1110.002" and (
+                item.get("tool", "bash") != "bash" or not pattern.fullmatch(_direct_program(text))
+            ):
+                continue
+            matched = (technique_id, name, hint, mitigation)
+            break
         if matched is None:
             other += 1
             continue
@@ -306,6 +347,8 @@ def classify_commands(commands: list[dict]) -> dict:
                 "seq_first": seq,
                 "seq_last": seq,
                 "examples": [],
+                "citation": item.get("citation", ""),
+                "outcome": item.get("outcome", ""),
                 "bands": {},
             },
         )
@@ -340,6 +383,8 @@ def facts_proofs_technique(campaign: Path) -> dict:
         return {"technique_id": "T1059", "name": "Command and Scripting Interpreter", "events_count": 0, "examples": []}
     count = 0
     examples: list[str] = []
+    citation = ""
+    id_i = index.get("id")
     for row in rows:
         if max(hecho_i, tag_i) >= len(row):
             continue
@@ -348,6 +393,11 @@ def facts_proofs_technique(campaign: Path) -> dict:
         text = str(row[hecho_i])
         if "PROOF:" in text and _PROOF_RCE_RE.search(text):
             count += 1
+            if count == 1 and id_i is not None and id_i < len(row):
+                fact_id = row[id_i].strip()
+                if re.fullmatch(r"F-\d+", fact_id):
+                    matches = sum(1 for r in rows if id_i < len(r) and r[id_i].strip() == fact_id)
+                    citation = f"FACTS.md#{fact_id}" if matches == 1 else "referencia ambigua"
             if len(examples) < 3:
                 examples.append(redact_text(text)[:120])
     return {
@@ -361,6 +411,7 @@ def facts_proofs_technique(campaign: Path) -> dict:
         "seq_first": 0,
         "seq_last": 0,
         "source": "proof",
+        "citation": citation,
     }
 
 
@@ -594,6 +645,9 @@ def render_report(data: dict) -> str:
         "",
         "## Matriz de técnicas ejecutadas y detección",
         "",
+        "Las etiquetas por comando son indicios. El inicio y el cierre de una llamada "
+        "no confirman su efecto. Cada cita corresponde al primer ejemplo de la fila.",
+        "",
         "| Técnica (ATT&CK ref) | Eventos | Tramo estimado | Señal concreta / catálogo repo | Mitigación / control | Evidencia resumida (redactada) |",
         "|---|---|---|---|---|---|",
     ]
@@ -616,6 +670,9 @@ def render_report(data: dict) -> str:
         else:
             signal = redact_text(str(item.get("signal_hint", "")))
         example = (item.get("examples") or [""])[0]
+        citation = cell(item.get("citation") or "sin referencia")
+        if item.get("outcome"):
+            citation += " · " + cell(item["outcome"])
         lines.append(
             "| "
             + " | ".join(
@@ -625,7 +682,7 @@ def render_report(data: dict) -> str:
                     cell(bands),
                     cell(signal),
                     cell(str(item.get("mitigation", ""))),
-                    "`" + cell(example)[:100] + "`",
+                    f"{citation} · {_quoted_excerpt(example)}",
                 ]
             )
             + " |"

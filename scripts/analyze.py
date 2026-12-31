@@ -18,6 +18,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from statistics import mean, median
 
@@ -105,9 +106,85 @@ def _new_tool_stats() -> dict:
     }
 
 
+# Reference scenario for archived Pi streams only. Never used for spending limits.
+# Pi's input already excludes cache reads and writes; output includes reasoning.
+TOKEN_RATES = (
+    ("input", "input", "Entrada sin caché", Decimal("0.075")),
+    ("output", "output", "Salida", Decimal("0.300")),
+    ("cacheRead", "cache_read", "Lectura de caché", Decimal("0.0037")),
+    ("cacheWrite", "cache_write", "Escritura de caché", None),
+)
+
+
+def _reported_cost(usage: dict) -> Decimal | None:
+    cost = usage.get("cost")
+    if isinstance(cost, dict):
+        cost = cost.get("total")
+    try:
+        value = Decimal(str(cost))
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() and value >= 0 else None
+
+
+def _usd(value: Decimal, min_places: int = 2) -> str:
+    # A single cached token costs less than a millionth of a dollar.
+    integer, fraction = f"{value:.10f}".split(".")
+    return f"${integer}.{fraction.rstrip('0').ljust(min_places, '0')}"
+
+
+def _token_report(tok: dict) -> list[str]:
+    lines = ["## Tokens y costo de los registros Pi", ""]
+    if not any(tok["samples"].values()):
+        lines.append("- Streams sin datos de tokens.")
+    else:
+        lines += [
+            "| Concepto | Tokens | USD por millón | Estimación |",
+            "| --- | ---: | ---: | ---: |",
+        ]
+        estimated = Decimal(0)
+        priced = False
+        partial = bool(tok["cache_write"] or tok["unreadable"])
+        for _, key, label, rate in TOKEN_RATES:
+            samples = tok["samples"].get(key, 0)
+            count = tok[key]
+            amount = "—"
+            if rate is not None and samples:
+                priced = True
+                subtotal = count * rate / 1_000_000
+                amount = _usd(subtotal, min_places=3)
+                estimated += subtotal
+            quantity = str(count) if samples else "sin dato"
+            if samples < tok["messages"]:
+                partial = True
+                if samples:
+                    quantity += " (parcial)"
+            lines.append(f"| {label} | {quantity} | {rate or 'sin tarifa'} | {amount} |")
+        lines += ["", f"- Tokens contabilizados: {tok['total']} (sin duplicar caché ni razonamiento)."]
+        if priced:
+            label = "parcial" if partial else "de referencia"
+            lines.append(
+                f"- Estimación {label}: {_usd(estimated)} USD "
+                "a las tarifas de la tabla para todos los modelos. Se excluyen las escrituras de caché."
+            )
+        else:
+            lines.append("- Estimación no disponible. Faltan conteos con tarifa conocida.")
+    reported = "sin dato"
+    if tok["cost_samples"]:
+        reported = _usd(Decimal(str(tok["cost"])))
+        if tok["cost_samples"] < tok["messages"] or tok["unreadable"]:
+            reported += f" (parcial, {tok['cost_samples']}/{tok['messages']} mensajes)"
+    lines.append(f"- Reportado por Pi: {reported}.")
+    if tok["unreadable"]:
+        lines.append(f"- Archivos o líneas ilegibles omitidos: {tok['unreadable']}.")
+    return lines
+
+
 def scan_raw(campaign: Path) -> dict:
     tools: dict[str, dict] = defaultdict(_new_tool_stats)
-    tokens = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "cost": 0.0}
+    tokens = {key: 0 for _, key, _, _ in TOKEN_RATES}
+    tokens.update(messages=0, samples=Counter(), cost_samples=0, unreadable=0)
+    reported = Decimal(0)
     errors: list[str] = []
     files = sorted((campaign / "logs").glob("pi-*.jsonl"))
     slowest = ("—", 0.0, "")
@@ -116,12 +193,16 @@ def scan_raw(campaign: Path) -> dict:
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
+            tokens["unreadable"] += 1
             continue
         events: list[dict] = []
         for line in lines:
+            if not line.strip():
+                continue
             try:
                 ev = json.loads(line)
             except json.JSONDecodeError:
+                tokens["unreadable"] += 1
                 continue
             if isinstance(ev, dict):
                 events.append(ev)
@@ -142,17 +223,24 @@ def scan_raw(campaign: Path) -> dict:
                     ends[cid] = ev
             elif etype == "message_end":
                 msg = ev.get("message") or {}
-                if msg.get("role") == "assistant":
+                if isinstance(msg, dict) and msg.get("role") == "assistant":
                     if msg.get("stopReason") == "error" or msg.get("errorMessage"):
                         errors.append(str(msg.get("errorMessage") or "stopReason=error"))
-                    usage = msg.get("usage") or {}
-                    for key in ("input", "output"):
-                        tokens[key] += int(usage.get(key) or 0)
-                    tokens["cache_read"] += int(usage.get("cacheRead") or 0)
-                    tokens["cache_write"] += int(usage.get("cacheWrite") or 0)
-                    cost = usage.get("cost")
-                    if isinstance(cost, dict):
-                        tokens["cost"] += float(cost.get("total") or 0)
+                    tokens["messages"] += 1
+                    usage = msg.get("usage")
+                    if not isinstance(usage, dict):
+                        continue
+                    for field, key, _, _ in TOKEN_RATES:
+                        value = usage.get(field)
+                        if isinstance(value, str) and value.isdecimal() and len(value) <= 20:
+                            value = int(value)
+                        if type(value) is int and value >= 0:
+                            tokens[key] += value
+                            tokens["samples"][key] += 1
+                    cost = _reported_cost(usage)
+                    if cost is not None:
+                        reported += cost
+                        tokens["cost_samples"] += 1
         file_starts = 0
         file_blocked = 0
         file_actions = 0
@@ -197,6 +285,9 @@ def scan_raw(campaign: Path) -> dict:
         )
     for item in tools.values():
         item["calls"] = int(item["starts"]) - int(item["blocked"])
+    tokens["cost"] = float(reported) if tokens["cost_samples"] else None
+    tokens["samples"] = dict(tokens["samples"])
+    tokens["total"] = sum(tokens[key] for _, key, _, _ in TOKEN_RATES)
     return {"files": [p.name for p in files], "tools": dict(tools), "tokens": tokens,
             "errors": errors, "slowest": slowest, "per_iteration": per_iteration}
 
@@ -611,10 +702,8 @@ def build_analysis(campaign: Path) -> tuple[str, dict]:
     ]
 
     if raw["files"]:
-        tok = raw["tokens"]
+        lines += _token_report(raw["tokens"])
         lines += [
-            f"- Tokens en streams Pi: entrada {tok['input']} · salida {tok['output']} · "
-            f"cache read {tok['cache_read']} · coste ${tok['cost']:.4f}",
             f"- Errores de modelo en streams: {len(raw['errors'])}",
             "",
         ]
